@@ -1,7 +1,0 @@
-# Garage16 (V1.0.2). The pages may be indexed; the API (with the operator's details) may not.
-User-agent: *
-Disallow: /api/
-Disallow: /accounts/
-Disallow: /admin/
-Disallow: /telemetry/
-Allow: /

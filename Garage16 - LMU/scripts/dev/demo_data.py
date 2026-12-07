@@ -1,0 +1,108 @@
+"""A demo database for screenshots and local testing (V1.0.4):
+
+    python -m scripts.dev.demo_data --db demo.db --storage demo_storage
+
+Four invented drivers, three tracks, a team and one longer session per driver — uploaded through the
+real client uploader into the real app (in-process), so every figure is computed by the server as for
+a real lap. The laps are SYNTHETIC (tests/helpers/synthetic_lap.py: an oval with two straights and two
+hairpins) — fine for showing the pages, not for judging the analysis. Start the server on the same
+database afterwards (GARAGE16_DB_URL, GARAGE16_STORAGE_DIR) to look at it; the drivers' passwords are
+printed at the end.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+DRIVERS = ["Alex Weber", "Jonas Keller", "Lena Hoffmann", "Max Brandt"]
+TRACKS = [("Circuit de la Sarthe", 1.00), ("Fuji Speedway", 0.82), ("Spa-Francorchamps", 0.93)]
+CARS = [("Ferrari 499P", "Hypercar"), ("Porsche 963", "Hypercar"), ("BMW M4 GT3", "GT3")]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--db", default="demo.db")
+    parser.add_argument("--storage", default="demo_storage")
+    args = parser.parse_args()
+    db_path, storage = Path(args.db).resolve(), Path(args.storage).resolve()
+    storage.mkdir(parents=True, exist_ok=True)
+    os.environ["GARAGE16_DB_URL"] = f"sqlite:///{db_path}"
+    os.environ["GARAGE16_STORAGE_DIR"] = str(storage)
+    os.environ.setdefault("GARAGE16_ENV", "development")
+    os.environ.setdefault("GARAGE16_ADMIN_TOKEN", "demo-admin")
+    os.environ.setdefault("GARAGE16_NEW_DRIVER_REVIEW_LAPS", "0")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+    from fastapi.testclient import TestClient
+
+    from client.telemetry.recorder import LapRecorder
+    from client.uploader.uploader import Uploader
+    from server.main import app
+    from tests.helpers.synthetic_lap import write_lap
+
+    with TestClient(app) as client:
+        accounts = {}
+        for name in DRIVERS:
+            resp = client.post("/api/v1/accounts/register", params={"display_name": name})
+            resp.raise_for_status()
+            accounts[name] = resp.json()
+            client.post("/api/v1/accounts/accept-terms", json={"accept_terms": True, "confirm_min_age": True},
+                        headers={"Authorization": f"Bearer {accounts[name]['auth_token']}"}).raise_for_status()
+
+        def upload(account, *, track, scale, car, car_class, lap_time, lap_number, recorded_at, seed, started_at):
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_dir = Path(tmp)
+                df = write_lap(tmp_dir / "lap.parquet", lap_time=lap_time, seed=seed, speed_scale=scale)
+                meta = {
+                    "track_name": track, "car_name": f"{car} #{7 + seed % 40}", "car_class": car_class, "car_model": car,
+                    "session_type": 10, "lap_number": lap_number, "lap_time": lap_time,
+                    "sector_times": [round(lap_time * f, 3) for f in (0.31, 0.37, 0.32)], "is_valid": True,
+                    "started_at": started_at, "recorded_at": recorded_at, "ambient_temp": 21.0, "track_temp": 29.0,
+                    "sample_count": len(df), "telemetry_file": "lap.parquet", "uploaded": False,
+                }
+                meta_path = tmp_dir / "lap.json"
+                meta_path.write_text(json.dumps(meta), encoding="utf-8")
+                uploader = Uploader(recorder=LapRecorder(data_dir=str(tmp_dir)), auth_token=account["auth_token"],
+                                    client_secret=account["client_secret"])
+                payload = uploader._build_payload(meta_path)
+                resp = client.post("/api/v1/laps/upload",
+                                   data={"envelope": json.dumps(payload["envelope"]), "signature": payload["signature"]},
+                                   files={"telemetry": ("lap.parquet", payload["telemetry_path"].read_bytes())},
+                                   headers={"Authorization": f"Bearer {account['auth_token']}"})
+                resp.raise_for_status()
+
+        base_time = 1765000000
+        seed = 1
+        for d_index, name in enumerate(DRIVERS):
+            account = accounts[name]
+            for t_index, (track, scale) in enumerate(TRACKS):
+                car, car_class = CARS[(d_index + t_index) % len(CARS)]
+                base = (95.0 if car_class == "GT3" else 88.0) / scale * 0.9 + d_index * 0.35
+                laps = 14 if t_index == 0 else 5
+                started = 0.0
+                for lap in range(1, laps + 1):
+                    wear = 0.04 * lap + (0.6 if lap == 1 else 0.0) + ((seed * 37) % 11) * 0.03
+                    lap_time = round(base + wear, 3)
+                    upload(account, track=track, scale=scale, car=car, car_class=car_class, lap_time=lap_time,
+                           lap_number=lap, recorded_at=base_time + d_index * 86400 + t_index * 7200 + lap * int(lap_time),
+                           seed=seed, started_at=started)
+                    started += lap_time
+                    seed += 1
+        team = client.post("/api/v1/teams", json={"name": "Garage16 Demo Racing"},
+                           headers={"Authorization": f"Bearer {accounts[DRIVERS[0]]['auth_token']}"}).json()
+        for name in DRIVERS[1:3]:
+            client.post("/api/v1/teams/join", json={"invite_code": team["invite_code"]},
+                        headers={"Authorization": f"Bearer {accounts[name]['auth_token']}"})
+    print(f"Demo database: {db_path}  (storage {storage})")
+    for name, account in accounts.items():
+        print(f"  {name}: driver {account['driver_id']}, token {account['auth_token']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,29 @@
+# V1.0.4: dependency updates as pull requests (and security updates, once "Dependabot security updates"
+# is switched on under Settings -> Code security). Weekly, grouped so it is one PR per area.
+#
+# The exact versions the release gate installs are in constraints.txt; Dependabot does not read a
+# file of that name, so the pins there are watched by pip-audit in ci.yml — on every push to main
+# and, since V1.0.4, every Monday (schedule), so a new CVE in a pinned package shows up without a push.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+
+  - package-ecosystem: docker
+    directories: ["/docker"]
+    schedule: {interval: weekly}
+
+  - package-ecosystem: pip
+    directories: ["/", "/server", "/client", "/discord_bot"]
+    schedule: {interval: weekly}
+    groups:
+      python: {patterns: ["*"]}
+
+  - package-ecosystem: npm
+    directory: "/tests/js"
+    schedule: {interval: monthly}
+    groups:
+      test-tools: {patterns: ["*"]}

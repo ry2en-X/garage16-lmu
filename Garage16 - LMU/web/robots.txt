@@ -1,0 +1,9 @@
+# Garage16 (V1.0.2; V1.0.4: sitemap). The pages may be indexed; the API (with the operator's details) may not.
+User-agent: *
+Disallow: /api/
+Disallow: /accounts/
+Disallow: /admin/
+Disallow: /telemetry/
+Allow: /
+
+Sitemap: https://garage16.de/sitemap.xml
