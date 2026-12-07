@@ -1,2 +1,2 @@
-discord.py>=2.4
-sqlalchemy>=2.0
+discord.py>=2.7.1
+sqlalchemy>=2.1.9
