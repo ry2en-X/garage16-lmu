@@ -4,4 +4,4 @@
 #   pywebview   the window, on Microsoft Edge WebView2 (Windows). Pulls in pythonnet on
 #               Windows. The WebView2 runtime itself is part of Windows 11 / updated Windows 10.
 -r requirements.txt
-pywebview>=5.4,<7
+pywebview>=6.2.1,<7

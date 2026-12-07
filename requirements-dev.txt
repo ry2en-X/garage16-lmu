@@ -3,13 +3,13 @@
 # tests/run_stdlib_tests.py deliberately skips). Not needed to run the
 # server/client/bot themselves — see server/, client/, discord_bot/
 # requirements.txt for that.
-pytest>=8.0
-httpx>=0.27  # needed by fastapi.testclient.TestClient — used by V0.6.0's integration/concurrency/moderation tests
-pyyaml>=6.0  # tests/deploy/test_packaging.py and tests/deploy/test_docker_config.py parse docker-compose.yml and the CI workflow
+pytest>=9.2.0
+httpx>=0.29.0  # needed by fastapi.testclient.TestClient — used by V0.6.0's integration/concurrency/moderation tests
+pyyaml>=6.0.4  # tests/deploy/test_packaging.py and tests/deploy/test_docker_config.py parse docker-compose.yml and the CI workflow
 # V0.9.8 — the quality steps of the release gate (scripts/release/release_check.py, CI)
-ruff>=0.17          # linter: errors that are bugs (ruff.toml)
-coverage>=7.10      # line + branch coverage, floors in tests/coverage_floors.json
+ruff>=0.17.6          # linter: errors that are bugs (ruff.toml)
+coverage>=7.18.0      # line + branch coverage, floors in tests/coverage_floors.json
 bandit>=1.9         # static security analysis of the Python code
 pip-audit>=2.9      # known vulnerabilities in the pinned dependencies (needs network)
 # V0.9.9 — property-based tests of the lap decision (tests/laps/test_trackcheck_reference.py)
-hypothesis>=6.135
+hypothesis>=6.170.28
