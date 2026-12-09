@@ -45,6 +45,17 @@ HEADERS = f"""# written by scripts/release/build_web.py — the same security he
 """
 
 
+SERVER_VERSION_META = re.compile(r'(<meta name="garage16-version" content=")[^"]*"')
+
+
+def server_version() -> str:
+    """The server's VERSION (server/main.py), read as text — the build needs no server imports."""
+    found = re.search(r'^VERSION\s*=\s*"([^"]+)"', (ROOT / "server" / "main.py").read_text(encoding="utf-8"), re.M)
+    if not found:
+        raise SystemExit("server/main.py has no VERSION")
+    return found.group(1)
+
+
 def asset_files():
     for path in sorted(WEB.rglob("*")):
         rel = path.relative_to(WEB)
@@ -61,6 +72,10 @@ def content_hash() -> str:
 
 
 def build(out: Path) -> str:
+    from scripts.release import preload_map
+
+    if WEB == preload_map.JS.parent:   # (a test may build from a copy of web/)
+        preload_map.TARGET.write_text(preload_map.render(), encoding="utf-8")
     version = content_hash()
     if out.exists():
         shutil.rmtree(out)
@@ -73,7 +88,10 @@ def build(out: Path) -> str:
         if (WEB / name).exists():
             shutil.copy2(WEB / name, out / name)
     index = (WEB / "index.html").read_text(encoding="utf-8")
-    (out / "index.html").write_text(ASSET_PREFIX.sub(f"/v/{version}/", index), encoding="utf-8")
+    index = ASSET_PREFIX.sub(f"/v/{version}/", index)
+    # V1.0.5: the server's version in the page (the Pages function overwrites it with the NAS's live answer)
+    index = SERVER_VERSION_META.sub(lambda m: f'{m.group(1)}{server_version()}"', index, count=1)
+    (out / "index.html").write_text(index, encoding="utf-8")
     (out / "_headers").write_text(HEADERS, encoding="utf-8")
     routes = {"version": 1, "include": ["/*"], "exclude": ["/v/*", *[f"/{n}" for n in TOP_LEVEL]]}
     (out / "_routes.json").write_text(json.dumps(routes, indent=2) + "\n", encoding="utf-8")

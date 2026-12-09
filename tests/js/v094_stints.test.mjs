@@ -78,10 +78,18 @@ assert.equal(pace.laps, 9);
 close(pace.best, 90.05);
 assert.ok(pace.trend && pace.trend.slope > 0);
 
+// V1.0.5: the warm-up laps (tyre age 1 and 2) are no longer in the line — stint 1 keeps 3 clean
+// laps (ages 4–6) and stint 2 too (ages 3, 5, 6): fewer than 4, no degradation. The slope itself
+// is checked on a longer stint below (and in v105_stints_forecast.test.mjs).
 const deg = S.degradation(LAPS, clean, 1);
-assert.ok(deg.ok);
-close(deg.slope, 0.05, 1e-9);
-assert.equal(S.degradation(LAPS, clean, 2).ok, true);
+assert.equal(deg.ok, false);
+assert.equal(deg.warmup, 2);
+assert.equal(S.degradation(LAPS, clean, 2).ok, false);
+const LONG = Array.from({ length: 8 }, (_, i) => ({ id: 900 + i, lap_time: 90 + 0.05 * (i + 1), stint: 1, tyre_age: i + 1, flags: [] }));
+const longDeg = S.degradation(LONG, new Set(LONG.map((l) => l.id)), 1);
+assert.ok(longDeg.ok);
+close(longDeg.slope, 0.05, 1e-9);
+assert.equal(longDeg.n, 6, "ages 3–8");
 assert.equal(S.degradation(LAPS.slice(0, 3), clean, 1).ok, false, "fewer than 4 clean laps: no degradation");
 
 // tyre age and fuel go down together in one stint -> refused; two stints with refuelling -> separated
@@ -100,12 +108,16 @@ close(sep.per_lap_tyre, 0.06, 1e-6);
 close(sep.per_litre, 0.03, 1e-6);
 assert.equal(sep.estimated, true);
 
-// forecast: needs 5 clean laps in the stint
-const fc = S.forecastStint(LAPS, clean, 1);
+// forecast: V1.0.5 needs 8 clean laps after the warm-up laps (it was 5 with them)
+const fc0 = S.forecastStint(LAPS, clean, 1);
+assert.equal(fc0.ok, false);
+assert.equal(fc0.reason, "too_few");
+const LONGER = Array.from({ length: 12 }, (_, i) => ({ id: 950 + i, lap_time: 90 + 0.05 * (i + 1), stint: 1, tyre_age: i + 1, flags: [] }));
+const fc = S.forecastStint(LONGER, new Set(LONGER.map((l) => l.id)), 1);
 assert.ok(fc.ok && fc.estimated);
-assert.equal(fc.points[0].tyre_age, 7);
+assert.equal(fc.points[0].tyre_age, 13);
 assert.ok(fc.points[0].low < fc.points[0].lap_time && fc.points[0].lap_time < fc.points[0].high);
-assert.equal(S.forecastStint(LAPS, clean, 2).ok, false, "stint 2 has 4 clean laps");
+assert.equal(S.forecastStint(LAPS, clean, 2).ok, false, "stint 2 has 3 clean laps after the warm-up");
 assert.equal(S.forecastStint(LAPS, clean, 2).needed, S.MIN_FORECAST_LAPS);
 
 // fuel plan
@@ -223,7 +235,7 @@ for (const id of ["stint-pace", "stint-stints", "stint-tyres", "stint-fuel", "st
 const pits = root.querySelector("#stint-pits");
 assert.match(text(pits), /\+33\.0 s/);
 assert.ok(pits.querySelector(".stint-tag--estimate"), "the pit loss is marked as an estimate");
-assert.match(text(root.querySelector("#stint-forecast")), /No forecast: 4 clean laps in the last stint, at least 5 needed/);
+assert.match(text(root.querySelector("#stint-forecast")), /No forecast yet: 3 clean laps in the last stint after the warm-up laps, at least 8 needed/);
 assert.match(text(root.querySelector("#stint-traffic")), /Laps in traffic/);
 assert.match(text(root.querySelector("#stint-drivers")), /Mate/);
 assert.match(text(root.querySelector("#stint-tyres")), /cannot be told apart|Too few clean laps|did not vary/);

@@ -75,7 +75,8 @@ def _fill(url: str) -> dict:
                 elif not column.nullable and column.server_default is None:
                     row[column.name] = _value(column, 1)
             conn.execute(table.insert().values(**row))
-            counts[table.name] = 1
+            # a table the migrations seeded (app_settings) holds more than the one row added here
+            counts[table.name] = conn.execute(sa.text(f'select count(*) from "{table.name}"')).scalar()
     engine.dispose()
     return counts
 

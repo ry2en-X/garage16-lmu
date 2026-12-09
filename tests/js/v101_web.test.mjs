@@ -19,8 +19,8 @@ localStorage.setItem("garage16_language", lang);
 const VENUES = [
   { venue: "Portimão (Algarve)", lap_count: 40, layouts: [{ track_name: "Algarve International Circuit", lap_count: 40 }] },
   { venue: "Silverstone", lap_count: 11, layouts: [
-    { track_name: "Silverstone National Circuit", lap_count: 6 },
-    { track_name: "Silverstone Grand Prix Circuit - ELMS", lap_count: 5 },
+    { track_name: "Silverstone National Circuit", lap_count: 6, layout: "National" },
+    { track_name: "Silverstone Grand Prix Circuit - ELMS", lap_count: 5, layout: "ELMS" },
   ] },
   { venue: "Lusail International Circuit", lap_count: 0, layouts: [] },
 ];
@@ -72,11 +72,12 @@ const text = (n) => n.textContent.replace(/\s+/g, " ").trim();
 const app = document.getElementById("app");
 
 // ---------------------------------------------------------------- tracks.js
+await (await import("../../web/js/core/i18n.js")).initLanguage();   // V1.0.5: German texts load on demand
 const { loadTrackNames, trackLabel, _resetTrackNames } = await import("../../web/js/core/tracks.js");
 assert.equal(trackLabel("Algarve International Circuit"), "Algarve International Circuit", "before loading: LMU's name, never blank");
 await loadTrackNames();
 assert.equal(trackLabel("Algarve International Circuit"), "Portimão (Algarve)", "one layout: the venue name, like the leaderboard");
-assert.equal(trackLabel("Silverstone National Circuit"), "Silverstone National Circuit", "several layouts: the layout's own name");
+assert.equal(trackLabel("Silverstone National Circuit"), "Silverstone · National", "several layouts: the venue plus the layout (V1.0.5 WP-E; before: the LMU string)");
 assert.equal(trackLabel("Unknown Ring"), "Unknown Ring");
 const n = calls.filter((c) => c === "/api/v1/public/catalog/venues").length;
 await loadTrackNames();
@@ -138,7 +139,8 @@ const classSelect = app.querySelector("#classSelect");
 assert.equal(classSelect.value, "Hypercar");
 assert.deepEqual([...classSelect.querySelectorAll("optgroup option")].map((o) => o.value), ["GT3"]);
 const heads = [...app.querySelectorAll(".timing-table thead th")].map((th) => th.textContent);
-assert.deepEqual(heads.slice(5), de ? ["Status", "Gefahren", "Analyse"] : ["Status", "Set", "Analysis"], "every column has a heading");
+// V1.0.5 WP-E: a column "Theoretical best" sits between the sectors and the status
+assert.deepEqual(heads.slice(5), de ? ["Theoretische Bestzeit", "Status", "Gefahren", "Analyse"] : ["Theoretical best", "Status", "Set", "Analysis"], "every column has a heading");
 assert.equal(app.querySelector(".timing-table tbody tr .lap-gap").textContent, "—", "P1's gap");
 assert.equal(text(app.querySelector(".board-title")), "Portimão (Algarve) · Hypercar");
 
@@ -153,18 +155,23 @@ const best = app.querySelector(".best-table");
 assert.ok(best, "Your Best is a table");
 assert.ok(best.closest(".dash-grid__col--wide"), "over the full width");
 // V1.0.1: one row per track AND class (the GT3 lap is no longer hidden behind the Hypercar)
-const bestRows = [...best.querySelectorAll("tbody tr")].map((tr) => [...tr.children].slice(0, 3).map((td) => text(td)));
-assert.deepEqual(bestRows, [
-  ["Portimão (Algarve)", "Hypercar", "499P"],
-  ["", "GT3", "911 GT3 R"],
-  ["Silverstone National Circuit", "Hypercar", "499P"],
+// V1.0.5 WP-F: grouped by track (a heading row, the track name once), the track driven last first
+assert.deepEqual([...best.querySelectorAll("tbody tr.best-table__group")].map((tr) => text(tr)), ["Portimão (Algarve)", "Silverstone · National"]);
+const entryRows = [...best.querySelectorAll("tbody tr:not(.best-table__group)")];
+assert.deepEqual(entryRows.map((tr) => [...tr.children].slice(0, 2).map((td) => text(td))), [
+  ["Hypercar", "499P"],
+  ["GT3", "911 GT3 R"],
+  ["Hypercar", "499P"],
 ]);
-const bestCells = [...best.querySelectorAll("tbody tr")].map((tr) => text(tr.children[4]));
+// the last column heading row: Class, Car, Your time, Garage16 Best, Set, link (not every row is your record)
+assert.deepEqual([...best.querySelectorAll("thead th")].map((th) => text(th)).slice(0, 5), de
+  ? ["Klasse", "Fahrzeug", "Deine Zeit", "Garage16 Best", "Gefahren"] : ["Class", "Car", "Your time", "Garage16 Best", "Set"]);
+const bestCells = entryRows.map((tr) => text(tr.children[3]));
 assert.equal(bestCells[0], de ? "Dein Rekord" : "Your record", "own class record marked");
 assert.equal(bestCells[1], "1:51.900 +0.500", "the GT3 lap against the GT3 record, not the Hypercar time");
 assert.equal(bestCells[2], "1:01.200 +0.800");
 // V1.0.2: a readable address — the track, the car model and "the class's best lap"
-assert.equal(best.querySelectorAll("tbody tr")[1].querySelector("a").getAttribute("href"), "/analysis/algarve-international-circuit/911-gt3-r/vs/class-best");
+assert.equal(entryRows[1].querySelector("a").getAttribute("href"), "/analysis/algarve-international-circuit/911-gt3-r/vs/class-best");
 const { parseAnalysisExtras } = await import("../../web/js/pages/analysis.js");
 assert.equal(parseAnalysisExtras("#/analysis?quick=wr&track=X&model=Y&scope=class").scope, "class");
 assert.equal(parseAnalysisExtras("#/analysis?quick=wr&track=X&scope=evil").scope, null);

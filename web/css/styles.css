@@ -900,6 +900,24 @@ button.delta-fact { cursor: pointer; }
   .stint-body { grid-template-columns: 1fr; }
   .stint-form { grid-template-columns: 1fr 1fr; }
 }
+/* V1.0.5 WP-A: Stint Analyzer — head, section bar, folded sections, "n.s.", fixed first column */
+.stint-summary__figures { margin: 4px 0 8px; }
+.stint-summary__points { margin: 0; padding-left: 18px; font-size: 13px; }
+.stint-summary__points li + li { margin-top: 2px; }
+.stint-nav { position: sticky; top: 0; z-index: 12; display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 12px 0 0; padding: 8px 12px; background: var(--panel); border: 1px solid var(--hairline); font-size: 13px; }
+.stint-nav__link { color: var(--text-muted); text-decoration: none; white-space: nowrap; }
+.stint-nav__link:hover, .stint-nav__link:focus-visible { color: var(--text); }
+.stint-card, .stint-summary { scroll-margin-top: 56px; }
+.stint-card__toggle { background: none; border: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: left; display: inline-flex; align-items: baseline; gap: 6px; }
+.stint-card__chevron::before { content: "▾"; display: inline-block; color: var(--text-muted); font-size: 12px; transition: transform 0.15s; }
+.stint-card--folded .stint-card__chevron::before { transform: rotate(-90deg); }
+.stint-card--folded .stint-card__title { margin-bottom: 0; }
+.stint-card__summary { color: var(--text-muted); font-size: 13px; font-family: inherit; }
+.stint-ns { color: var(--text-muted); cursor: help; border-bottom: 1px dotted var(--text-muted); }
+.stint-table th:first-child, .stint-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+.stint-row--best td:first-child { background: linear-gradient(rgba(76, 167, 113, 0.15), rgba(76, 167, 113, 0.15)), var(--panel); }
+.stint-row--own td:first-child { background: linear-gradient(rgba(224, 71, 43, 0.10), rgba(224, 71, 43, 0.10)), var(--panel); }
+@media (max-width: 860px) { .stint-nav { top: 53px; } .stint-card, .stint-summary { scroll-margin-top: 110px; } }
 
 /* ---------- V0.9.4: LapTime Analyzer — racing lines, corner detail, sectors, extra laps ---------- */
 .linemap__controls { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; font-size: 13px; }
@@ -1012,6 +1030,11 @@ button.delta-fact { cursor: pointer; }
 .not-found .inline-form { margin-top: 16px; }
 .lap-gap { color: var(--text-muted); font-family: var(--font-mono); white-space: nowrap; }
 .sector-cells { color: var(--text-muted); white-space: nowrap; font-size: 13px; }
+/* V1.0.5 WP-E: the fastest sector of each number in the table */
+.sector--best { color: #B77DF0; font-weight: 700; }
+.board-filters { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0; }
+.lap-theory { color: var(--text-muted); font-family: var(--font-mono); white-space: nowrap; }
+.driver-records__track { margin: 16px 0 6px; }
 [aria-busy="true"] { opacity: 0.6; transition: opacity 0.15s; }
 
 /* Lap picker: grouped per track, the whole row selects, the best lap marked */
@@ -1204,3 +1227,116 @@ select, input, textarea { max-width: 100%; }
 .screens__item img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
 .screens__item figcaption { padding: 8px 12px; font-size: 13px; color: var(--text-muted); }
 @media (max-width: 900px) { .screens { grid-template-columns: 1fr; } }
+
+/* V1.0.5 WP-F: dashboard — session report, "My Sessions", compact "Your Best" */
+.report { margin: 16px 0 0; padding: 16px 20px; }
+.report__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.report__head h2 { margin: 0; }
+.report__head .subtitle { margin: 0; overflow-wrap: anywhere; }
+.report__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 24px; margin: 14px 0; }
+.report__stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.report__label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.report__stat strong { font-weight: 500; font-size: 16px; overflow-wrap: anywhere; }
+.report__gap { color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+.report__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.report__share-note:empty { display: none; }
+.dash-sessions__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.dash-sessions__switch { display: flex; gap: 6px; }
+.sessions { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.session { background: var(--panel); border: 1px solid var(--hairline); }
+.session[open] { border-color: var(--text-muted); }
+.session__summary { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: 8px 20px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.session__summary::-webkit-details-marker { display: none; }
+.session__what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+.session__car, .session__when { color: var(--text-muted); font-size: 13px; }
+.session__figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-variant-numeric: tabular-nums; }
+.session__fig { display: flex; flex-direction: column; min-width: 0; }
+.session__fig small { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.session__links { display: flex; flex-direction: column; gap: 2px; text-align: right; white-space: nowrap; }
+.session .table-scroll { padding: 0 14px 12px; }
+.lap-time--best { color: var(--gold); }
+.sessions__more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 16px; }
+.sessions__more .subtitle { margin: 0; }
+.best-table__group th { text-align: left; padding: 10px 8px 4px; font-family: var(--font-display); font-weight: 500; font-size: 13px; letter-spacing: 0.04em; color: var(--text); border-top: 1px solid var(--hairline); background: transparent; }
+.best-table td { white-space: nowrap; }
+.best-table__car { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) {
+  .report { padding: 12px 14px; }
+  .report__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .session__summary { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .session__figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .session__links { flex-direction: row; gap: 16px; text-align: left; }
+  .best-table th, .best-table td { padding-left: 6px; padding-right: 6px; font-size: 13px; }
+  .best-table__car { max-width: 110px; }
+
+/* ---- V1.0.5 WP-C: the "?" explanations, ready-made views, the Laps menu, a compact phone start ---- */
+.help-note { margin: 6px 0 0; }
+.help-note__btn { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--hairline); background: transparent; color: var(--text-muted); font-size: 13px; line-height: 1; cursor: pointer; }
+.help-note__btn:hover, .help-note__btn[aria-expanded="true"] { color: var(--gold); border-color: var(--gold); }
+.help-note__text { margin: 6px 0 0; max-width: 70ch; }
+.help-note__text[hidden] { display: none; }
+@media (pointer: coarse) { .help-note__btn { width: 32px; height: 32px; } }
+
+.analysis-views { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.analysis-views__btn { background: transparent; color: var(--text-muted); border: 1px solid var(--hairline); padding: 5px 12px; font-family: var(--font-display); font-size: 13px; letter-spacing: 0.04em; cursor: pointer; }
+.analysis-views__btn:hover { color: var(--text); }
+.analysis-views__btn--on { color: var(--text); border-color: var(--gold); background: rgba(216, 168, 62, 0.1); }
+
+.analysis-lapmenu { display: contents; }
+.analysis-lapmenu__toggle { display: none; }
+.awin--physics .analysis-physics:not([open]) { min-height: 0; }
+.awin--physics .analysis-physics:not([open]) > summary { padding: 8px 14px; }
+
+@media (max-width: 700px) {
+  .analysis-toolbar { flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+  .analysis-customize { margin-left: 0; }
+  .analysis-lapmenu { display: block; position: relative; }
+  .analysis-lapmenu__toggle { display: inline-block; }
+  .analysis-lapmenu__items { display: none; position: absolute; z-index: 30; left: 0; top: calc(100% + 4px); min-width: 210px; flex-direction: column; background: var(--panel); border: 1px solid var(--hairline); }
+  .analysis-lapmenu--open .analysis-lapmenu__items { display: flex; }
+  .btn-group.analysis-lapmenu__items > .btn + .btn { margin-left: 0; margin-top: -1px; }
+  .analysis-lapmenu__items .btn { text-align: left; padding: 10px 12px; }
+  .analysis-views { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 8px; }
+  .analysis-views__btn { flex: 0 0 auto; padding: 6px 10px; }
+  /* the two laps side by side, the difference as one row under them: the delta chart starts on the first screen */
+  .analysis-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .analysis-summary .card { padding: 8px 10px; }
+  .analysis-summary .analysis-lap__who { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .analysis-summary .analysis-lap__time { font-size: 22px; }
+  .analysis-summary .analysis-lap__sectors { gap: 8px; margin-top: 4px; font-size: 11px; }
+  .analysis-summary .card > .subtitle { margin: 0 0 4px !important; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .analysis-summary .card:nth-child(3) { grid-column: 1 / -1; }
+  .analysis-summary .card:nth-child(3) .sector-title { display: none; }
+  .analysis-summary__quality { grid-column: 1 / -1; }
+}
+/* V1.0.5 WP-G: set-up diary, goals, training history */
+.session-note { font-size: 13px; }
+.session-note__head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.session-note__text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); margin-top: 2px; }
+.session-note input, .session-note textarea { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
+.goal { display: grid; gap: 6px; }
+.goal__head { display: flex; gap: 10px; align-items: baseline; }
+.goal__target { font-size: 20px; }
+.goal__bar { height: 8px; background: var(--hairline); border-radius: 4px; overflow: hidden; }
+.goal__fill { height: 100%; background: var(--signal); }
+.goal__fill--reached { background: #4CA771; }
+.goal__sectors { display: flex; gap: 6px; flex-wrap: wrap; }
+.goal__sector-inputs { display: flex; gap: 6px; margin-top: 6px; }
+.goal__sector-inputs input { width: 6em; }
+.goal-list { display: grid; gap: 12px; }
+.goal-list__item { display: grid; gap: 4px; color: inherit; text-decoration: none; }
+.training-table td, .training-table th { vertical-align: top; }
+.training-table .session-note { min-width: 14em; max-width: 28em; }
+.training-better { color: #4CA771; }
+.training-worse { color: var(--signal); }
+.training-grid { display: grid; gap: 16px; margin-top: 16px; }
+
+/* V1.0.5: set-up note + history link on your own Lap 1 — one compact line, so on a phone the delta chart
+   still starts on the first screen */
+.analysis-lap__extras { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: 12px; }
+.analysis-lap__extras .session-note { margin: 0; }
+.analysis-lap__extras .btn { padding: 2px 8px; font-size: 12px; min-height: 0; }
+@media (max-width: 600px) {
+  /* phone: the delta chart comes first; the note is in the Stint Analyzer's head */
+  .analysis-lap__extras { display: none; }
+}

@@ -70,7 +70,7 @@ export const TILE_SPECS = {
   sectors:       { min: [6, 4], def: [12, 7],  presets: [[6, 7], [12, 6], [12, 9]] },
   events:        { min: [4, 4], def: [6, 9],   presets: [[4, 7], [6, 9], [12, 5]] },
   cursor_table:  { min: [3, 4], def: [6, 9],   presets: [[4, 9], [6, 9], [6, 12], [12, 8]] },
-  physics:       { min: [6, 6], def: [12, 9],  presets: [[6, 10], [8, 9], [12, 9]] },
+  physics:       { min: [6, 2], def: [12, 9],  presets: [[6, 10], [8, 9], [12, 9], [12, 2]] },   // V1.0.5: 2 rows = the closed, thin row
   tyres:         { min: [6, 6], def: [12, 9],  presets: [[6, 10], [12, 9]] },
   damper:        { min: [6, 5], def: [12, 7],  presets: [[6, 9], [12, 7]] },
   health:        { min: [4, 6], def: [12, 9],  presets: [[6, 12], [12, 9], [12, 12]] },   // V0.9.7

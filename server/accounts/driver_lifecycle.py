@@ -35,6 +35,8 @@ from sqlalchemy.orm import Session
 
 from server.core.models import (
     ApiKey,
+    SessionNote,
+    TrackGoal,
     DeviceToken,
     DiscordChannel,
     Driver,
@@ -68,6 +70,8 @@ HANDLED_DRIVER_REFERENCES = frozenset(
         ("link_codes", "driver_id"),
         ("device_tokens", "driver_id"),
         ("api_keys", "driver_id"),
+        ("session_notes", "driver_id"),   # V1.0.5 WP-G
+        ("track_goals", "driver_id"),
     }
 )
 
@@ -98,6 +102,9 @@ def delete_driver_rows(db: Session, driver: Driver) -> List[str]:
     db.query(LinkCode).filter(LinkCode.driver_id == driver_id).delete(synchronize_session=False)
     db.query(DeviceToken).filter(DeviceToken.driver_id == driver_id).delete(synchronize_session=False)
     db.query(ApiKey).filter(ApiKey.driver_id == driver_id).delete(synchronize_session=False)
+    # V1.0.5 WP-G: set-up diary and goals
+    db.query(SessionNote).filter(SessionNote.driver_id == driver_id).delete(synchronize_session=False)
+    db.query(TrackGoal).filter(TrackGoal.driver_id == driver_id).delete(synchronize_session=False)
     # The upload log of this driver (no FK — it is a log — but it is their data)
     db.query(UploadEvent).filter(UploadEvent.driver_id == driver_id).delete(synchronize_session=False)
     # No FK here (registered_by is a plain string) but it's the driver's data.

@@ -77,8 +77,8 @@ EQUIVALENT = {
     ("lap_decision", "_motion", "line 212: > -> >="): "|ratio - 1| is a multiple of 2^-53 and never exactly the float 0.05",
     # _crossing: the caller passes i = the first sample at/above the threshold, so values[i-1] is
     # below it and values[i] above it — these guards only protect against a broken call
-    ("crossings", "_crossing", "line 142: >= -> >"): "values[i-1] == threshold cannot happen (i is the FIRST sample at/above it)",
-    ("crossings", "_crossing", "line 142: <= -> <"): "values[i] == values[i-1] cannot happen (one is below, one at/above the threshold)",
+    ("crossings", "_crossing", "line 143: >= -> >"): "values[i-1] == threshold cannot happen (i is the FIRST sample at/above it)",
+    ("crossings", "_crossing", "line 143: <= -> <"): "values[i] == values[i-1] cannot happen (one is below, one at/above the threshold)",
     # distance_axis: tolerances against float noise and bounds that cannot bind
     ("distance_axis", "distance_axis", "line 73: > -> >="): "two frames exactly 1e-9 s apart do not occur",
     ("distance_axis", "distance_axis", "line 80: > -> >="): "an advance of exactly 1e-6 m does not occur",

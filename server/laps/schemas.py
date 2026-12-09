@@ -299,7 +299,7 @@ class LapSummary(BaseModel):
     session_type: int
     lap_number: int
     lap_time: float
-    sector_times: List[float]
+    sector_times: List[Optional[float]]
     is_valid: bool
     invalid_reason: Optional[List[str]] = None
     ambient_temp: Optional[float] = None
@@ -323,10 +323,15 @@ class LeaderboardEntry(BaseModel):
     driver_id: int
     driver_name: str
     lap_time: float
-    sector_times: List[float]
+    # V1.0.5: a sector LMU did not time is null (not 0)
+    sector_times: List[Optional[float]]
     is_valid: bool
     uploaded_at: str
     data_level: Optional[str] = None  # See LapSummary.data_level
+    # V1.0.5 WP-E (public leaderboards only): the driver's fastest valid sector 1-3 in THIS combination
+    # (null where there is none) and, only when all three exist, their sum — the theoretical best lap
+    best_sectors: Optional[List[Optional[float]]] = None
+    theoretical_best: Optional[float] = None
 
 
 class RecentActivityEntry(BaseModel):
@@ -344,6 +349,8 @@ class RecentActivityEntry(BaseModel):
     # The lap behind the entry (link to the analysis, one row per lap) and the car model
     lap_id: Optional[int] = None
     car_model: Optional[str] = None
+    # V1.0.5 WP-E: the readable track name (venue, plus the layout where the venue has several)
+    track_display: Optional[str] = None
     # The records this lap set ("WR" = Garage16 Best, "TEAM_BEST", "PR"), most important first
     records: List[str] = []
 
@@ -435,6 +442,21 @@ class AdminReviewDecision(BaseModel):
 
     decision: str = Field(pattern="^(clear|invalidate)$")
     note: Optional[str] = Field(default=None, max_length=500)
+
+
+class AdminReviewBatch(BaseModel):
+    """POST /admin/review/batch: one decision for several laps (V1.0.5)."""
+
+    lap_ids: List[int] = Field(min_length=1, max_length=300)
+    decision: str = Field(pattern="^(clear|invalidate)$")
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class AdminAutoRelease(BaseModel):
+    """PUT /admin/review/auto-release: release laps that only show four_wheels_off after `days` (off by default)."""
+
+    enabled: bool
+    days: int = Field(ge=1, le=90)
 
 
 class RaceRules(BaseModel):

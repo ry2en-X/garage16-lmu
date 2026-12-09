@@ -29,18 +29,19 @@ from server.accounts.team_lifecycle import (
 )
 from server.catalog import car_identity
 from server.core.config import settings
-from server.core.database import acquire_record_lock, get_db
+from server.core.database import get_db
 from server.core.models import CarAlias, Driver, Lap, LapReport, RaceRuleSet
 from server.core.request_context import current_request_id
-from server.laps import integrity, track_limits
+from server.laps import integrity, review, track_limits
 from server.laps.official import HELD, QUARANTINED
-from server.laps.records import evaluate_and_record
 from server.laps.schemas import (
     AdminDriverOut,
     AdminInvalidateRequest,
     AdminLapReportOut,
     AdminLapSummary,
+    AdminAutoRelease,
     AdminLockRequest,
+    AdminReviewBatch,
     AdminReviewDecision,
     RaceRuleSetIn,
     RaceRuleSetOut,
@@ -191,34 +192,60 @@ def review_lap(lap_id: int, body: AdminReviewDecision, db: Session = Depends(get
     lap = db.query(Lap).filter(Lap.id == lap_id).one_or_none()
     if lap is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lap not found.")
-    if lap.review_status == QUARANTINED:
-        raise HTTPException(status.HTTP_409_CONFLICT, {
-            "code": "QUARANTINED", "message": "The lap's file failed its integrity check — verify and release it first."})
-    note = (body.note or "").strip()
-    previous = lap.review_status
-    records = []
-    if body.decision == "clear":
-        lap.review_status = "cleared"
-        if previous == HELD and lap.is_valid:
-            db.flush()
-            acquire_record_lock(db, lap.track_name, lap.car_model or lap.car_name)
-            records = evaluate_and_record(db, lap)
-    else:
-        lap.review_status = "invalidated"
-        lap.is_valid = False
-        reasons = [f"admin review: {note}" if note else "admin review: track limits"]
-        lap.invalid_reason = reasons
-    verdict = dict(lap.validation or {})
-    verdict["review"] = {"decision": body.decision, "note": note or None, "at": datetime.now(timezone.utc).isoformat()}
-    lap.validation = verdict
-    db.add(lap)
-    audit.append(db, "lap.reviewed", actor="admin", lap_id=lap.id, driver_id=lap.driver_id,
-                 request_id=current_request_id(),
-                 detail={"decision": body.decision, "previous": previous, "note": note or None,
-                         "records": [e.record_type for e in records]})
+    try:
+        records = review.apply_review(db, lap, body.decision, (body.note or "").strip())
+    except review.ReviewError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": exc.code, "message": exc.message})
     db.commit()
-    return {"status": "ok", "lap_id": lap_id, "review_status": lap.review_status,
-            "records": [e.record_type for e in records]}
+    return {"status": "ok", "lap_id": lap_id, "review_status": lap.review_status, "records": records}
+
+
+# ---------------------------------------------------------------- V1.0.5: review in bulk, map, automatic release
+
+@router.get("/review/groups", dependencies=[Depends(require_admin)])
+def review_groups(db: Session = Depends(get_db)) -> dict:
+    """The open laps (held + pending) grouped by session and by the place on the track, with the
+    automatic-release setting. Opening this list also runs the automatic release when it is switched on
+    (it is off by default) — `auto_released` lists the laps it released just now."""
+    auto = review.auto_release(db)
+    return {**review.review_groups(db), "auto_release": {"enabled": auto["enabled"], "days": auto["days"],
+                                                         "default_days": review.AUTO_DEFAULT_DAYS},
+            "auto_released": auto["released"], "data_hints": review.whole_second_laps(db)}
+
+
+@router.post("/review/batch", dependencies=[Depends(require_admin)])
+def review_batch(body: AdminReviewBatch, db: Session = Depends(get_db)) -> dict:
+    """One decision (clear | invalidate) for a list of laps, e.g. a group of the groups view. Each lap
+    gets its own audit event (detail.batch = true). Laps that do not wait for a decision are skipped."""
+    out = review.decide_many(db, body.lap_ids, body.decision, (body.note or "").strip())
+    db.commit()
+    return {"status": "ok", **out}
+
+
+@router.get("/review/auto-release", dependencies=[Depends(require_admin)])
+def review_auto_release_get(db: Session = Depends(get_db)) -> dict:
+    return review.auto_settings(db)
+
+
+@router.put("/review/auto-release", dependencies=[Depends(require_admin)])
+def review_auto_release_set(body: AdminAutoRelease, db: Session = Depends(get_db)) -> dict:
+    try:
+        return review.set_auto_settings(db, body.enabled, body.days)
+    except review.ReviewError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, exc.message)
+
+
+@router.post("/review/auto-release/run", dependencies=[Depends(require_admin)])
+def review_auto_release_run(db: Session = Depends(get_db)) -> dict:
+    """Runs the automatic release now (nothing happens while it is switched off)."""
+    return review.auto_release(db)
+
+
+@router.get("/review/outline", dependencies=[Depends(require_admin)])
+def review_outline(track_name: str = Query(min_length=1, max_length=200), db: Session = Depends(get_db)) -> dict:
+    """The outline of a layout for the map of a review group (the one the circuit library draws)."""
+    from server.api.v1.circuits import circuit_outline
+    return circuit_outline(track_name=track_name, viewer=None, db=db, _rl=None)
 
 
 # ---------------------------------------------------------------- V0.9.9: integrity + audit

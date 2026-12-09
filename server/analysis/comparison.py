@@ -25,12 +25,14 @@ from server.analysis.telemetry_analysis import (
     channel_span,
     channel_values,
     common_range,
+    delta_calibration,
     delta_series,
     json_series,
     make_grid,
     resample,
     sector_distances,
     spikes,
+    start_report,
     time_at,
 )
 from server.analysis.telemetry_channels import (
@@ -155,11 +157,19 @@ def _compute_comparison(
         out_channels[key] = entry
 
     reference = series_b if series_b is not None else series_a
+    # V1.0.5 (F3a): the delta is calibrated to the official difference of the lap times; header,
+    # delta chart, "where the time is" and the corner table then show the same total
+    calibration = (delta_calibration(series_a, series_b, lap_a_row.lap_time, lap_b_row.lap_time)
+                   if series_b is not None and lap_b_row is not None else None)
+    rate = calibration.pop("_rate") if calibration else 0.0
     times = {side: json_series(time_at(series, grid)) for side, series in laps.items() if series is not None}
     times.setdefault("b", None)
     result = {
         "grid": {"start": round(float(grid[0]), 3), "step": round(float(used_step), 4), "count": int(len(grid))},
-        "delta": json_series(delta_series(series_a, series_b, grid)) if series_b is not None else None,
+        "delta": json_series(delta_series(series_a, series_b, grid, rate)) if series_b is not None else None,
+        "delta_calibration": calibration,
+        # V1.0.5 (F3b): where each recording begins, and whether its first metres were left out
+        "start": {side: (start_report(series) if series is not None else None) for side, series in laps.items()},
         "time": times,
         "recording": {side: (_recording(laps[side].available, rows[side]) if laps[side] is not None else None)
                       for side in laps},
@@ -174,13 +184,19 @@ def _compute_comparison(
         },
         # Every corner of the common stretch, measured on the raw samples (whole lap only;
         # a zoom stretch has no corners of its own). V0.9.4: + phases and braking/throttle details
-        "corners": corner_analysis(series_a, series_b) if series_b is not None and whole_lap else [],
-        "delta_facts": delta_facts(series_a, series_b) if series_b is not None and whole_lap else None,
+        "corners": corner_analysis(series_a, series_b, rate) if series_b is not None and whole_lap else [],
+        "delta_facts": delta_facts(series_a, series_b, rate) if series_b is not None and whole_lap else None,
         "analysis_version": ANALYSIS_CACHE_VERSION,
     }
     # The additional laps' delta to the reference lap (Lap 2, or Lap 1 without one)
     if extras:
-        result["extra_delta"] = {side: json_series(delta_series(series, reference, grid)) for side, series, _ in extras}
+        ref_row = lap_b_row if series_b is not None else lap_a_row
+
+        def extra_rate(series, row) -> float:
+            cal = delta_calibration(series, reference, getattr(row, "lap_time", None), getattr(ref_row, "lap_time", None))
+            return cal["_rate"] if cal else 0.0
+        result["extra_delta"] = {side: json_series(delta_series(series, reference, grid, extra_rate(series, row)))
+                                 for side, series, row in extras}
         result["extra_sides"] = [side for side, _, _ in extras]
     return result
 

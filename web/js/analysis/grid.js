@@ -353,6 +353,20 @@ export function renderGrid(host, layout, ctx, { catalog, editing, onLayoutChange
     showGhost,
     hideGhost,
     isStacked: stacked,
+    // V1.0.5: move / resize the tiles already drawn to another layout of the SAME tiles (ids) — no tile is
+    // rebuilt. Used when the thin car-physics row is opened or closed.
+    relayout(next) {
+      grid.style.setProperty("--rows", String(Math.max(layoutRows(next), 1) + (editing ? EMPTY_ROWS_EDITING : 0)));
+      for (const widget of next.widgets) {
+        const wrapper = wrappers.find((node) => node.getAttribute("data-widget") === widget.id);
+        if (!wrapper) continue;
+        wrapper.style.gridColumn = `${widget.x + 1} / span ${widget.w}`;
+        wrapper.style.gridRow = `${widget.y + 1} / span ${widget.h}`;
+        wrapper.style.setProperty("--h", `${rowsToPx(widget.h)}px`);
+        for (const [key, value] of Object.entries({ x: widget.x, y: widget.y, w: widget.w, h: widget.h })) wrapper.setAttribute(`data-${key}`, String(value));
+        wrapper.setAttribute("data-size", `${widget.w}x${widget.h}`);
+      }
+    },
     // for a drop from outside (the picker): which box would a w x h tile take with the
     // pointer at (clientX, clientY)? (the pointer holds the tile's top-left cell)
     boxAt(clientX, clientY, w, h) {

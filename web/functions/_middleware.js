@@ -103,6 +103,8 @@ async function withMeta(response, env, url) {
     .on('meta[property="og:image"]', new SetAttribute("content", `${url.origin}/og-image.png`))
     .on('link[rel="canonical"]', new SetAttribute("href", absolute))
     .on("main#app", new SetHtml(meta.body || ""))
+    .on('meta[name="garage16-version"]', new SetAttribute("content", meta.site ? meta.site.version : ""))
+    .on('meta[name="garage16-links"]', new SetAttribute("content", meta.site ? JSON.stringify(meta.site.links || {}) : ""))
     .transform(plain);
 }
 

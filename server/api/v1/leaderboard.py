@@ -20,9 +20,10 @@ appear in either of these views — they still show up in a driver's own
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -31,16 +32,18 @@ from server.catalog.catalog import (
     class_sort_key,
     known_class_names,
     known_venue_names,
+    layout_label,
     venue_for,
     venue_matches_query,
 )
+from server.catalog.display import track_display_map
 from server.catalog.schemas import (
     CatalogClassOptionOut,
     CatalogLayoutOut,
     CatalogVenueOut,
 )
 from server.core.database import get_db
-from server.core.models import Driver, Lap, RecordEvent
+from server.core.models import Driver, Lap, RecordEvent, TeamMembership
 from server.laps.leaderboard_ranking import ranked_leaderboard
 from server.laps.official import official_filter
 from server.laps.schemas import LeaderboardEntry, RecentActivityEntry
@@ -74,9 +77,10 @@ def recent_activity(limit: int = 15, db: Session = Depends(get_db)) -> List[Rece
             types = records.setdefault(rec_lap_id, [])
             if rec_type not in types:
                 types.append(rec_type)
+    displays = track_display_map(db, {row[2] for row in rows}) if rows else {}   # V1.0.5 WP-E
     return [
         RecentActivityEntry(
-            driver_id=driver_id, driver_name=name, track_name=track, car_name=car,
+            driver_id=driver_id, driver_name=name, track_name=track, car_name=car, track_display=displays.get(track),
             lap_time=lap_time, uploaded_at=uploaded_at.isoformat(), lap_id=lap_id, car_model=car_model,
             records=sorted(records.get(lap_id, []), key=lambda r: _RECORD_RANK.get(r, 9)),
         )
@@ -88,27 +92,74 @@ def recent_activity(limit: int = 15, db: Session = Depends(get_db)) -> List[Rece
 _RECORD_RANK = {"WR": 0, "TEAM_BEST": 1, "PR": 2}
 
 
+def _board_filters(days: Optional[int], team_id: Optional[int]) -> list:
+    """V1.0.5 WP-E: the optional filters of the public leaderboards — laps uploaded in the last `days` days
+    and/or only the drivers of one team (team membership is public: the driver profiles list it)."""
+    filters: list = []
+    # called as a plain function (server/llm/digest.py) the FastAPI Query() defaults are not resolved
+    days = days if isinstance(days, int) else None
+    team_id = team_id if isinstance(team_id, int) else None
+    if days:
+        filters.append(Lap.uploaded_at >= datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days))
+    if team_id:
+        filters.append(Lap.driver_id.in_(select(TeamMembership.driver_id).where(TeamMembership.team_id == team_id)))
+    return filters
+
+
+@router.get("/leaderboards/default")
+def default_leaderboard(days: int = Query(default=30, ge=1, le=365), db: Session = Depends(get_db)) -> dict:
+    """V1.0.5 WP-E: the combination (track + class) the leaderboard opens with: the one with the most
+    different drivers — then the most laps — in the last `days` days. Without any lap in that time: the
+    combination of the newest official lap ("latest"); on an empty server all fields are null.
+    {track_name, car_class, drivers, laps, source: "busiest" | "latest" | null}. One aggregating query."""
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
+    row = db.execute(
+        select(Lap.track_name, Lap.car_class, func.count(func.distinct(Lap.driver_id)), func.count(Lap.id))
+        .where(official_filter(), Lap.car_class.is_not(None), Lap.uploaded_at >= cutoff)
+        .group_by(Lap.track_name, Lap.car_class)
+        .order_by(func.count(func.distinct(Lap.driver_id)).desc(), func.count(Lap.id).desc(),
+                  func.max(Lap.uploaded_at).desc(), Lap.track_name)
+        .limit(1)
+    ).first()
+    if row is not None:
+        return {"track_name": row[0], "car_class": row[1], "drivers": row[2], "laps": row[3], "source": "busiest"}
+    row = db.execute(
+        select(Lap.track_name, Lap.car_class).where(official_filter(), Lap.car_class.is_not(None))
+        .order_by(Lap.uploaded_at.desc(), Lap.id.desc()).limit(1)
+    ).first()
+    if row is None:
+        return {"track_name": None, "car_class": None, "drivers": 0, "laps": 0, "source": None}
+    return {"track_name": row[0], "car_class": row[1], "drivers": None, "laps": None, "source": "latest"}
+
+
 @router.get("/leaderboards/class/{track_name}/{car_class}", response_model=List[LeaderboardEntry])
 def class_leaderboard(
-    track_name: str, car_class: str, limit: int = 20, db: Session = Depends(get_db)
+    track_name: str, car_class: str, limit: int = 20,
+    days: Optional[int] = Query(default=None, ge=1, le=3650), team_id: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
 ) -> List[LeaderboardEntry]:
     """Main leaderboard: best valid lap per driver for this track, across
     every car model within `car_class` (e.g. all Hypercars together,
-    regardless of manufacturer)."""
+    regardless of manufacturer). V1.0.5 WP-E: `days` = only laps of the last N days, `team_id` = only that
+    team's drivers; every row also carries the driver's best sectors and theoretical best lap."""
     return ranked_leaderboard(
-        db, [Lap.track_name == track_name, Lap.car_class == canonical_class(car_class)], limit
+        db, [Lap.track_name == track_name, Lap.car_class == canonical_class(car_class), *_board_filters(days, team_id)],
+        limit, sectors=True,
     )
 
 
 @router.get("/leaderboards/car/{track_name}/{car_model}", response_model=List[LeaderboardEntry])
 def car_leaderboard(
-    track_name: str, car_model: str, limit: int = 20, db: Session = Depends(get_db)
+    track_name: str, car_model: str, limit: int = 20,
+    days: Optional[int] = Query(default=None, ge=1, le=3650), team_id: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
 ) -> List[LeaderboardEntry]:
     """Sub-leaderboard: best valid lap per driver for this exact track +
     car model, ignoring team/livery/car number (those live in car_name,
-    not car_model — see server/core/models.py)."""
+    not car_model — see server/core/models.py). Filters and sector columns as in class_leaderboard."""
     return ranked_leaderboard(
-        db, [Lap.track_name == track_name, Lap.car_model == car_model], limit
+        db, [Lap.track_name == track_name, Lap.car_model == car_model, *_board_filters(days, team_id)],
+        limit, sectors=True,
     )
 
 
@@ -185,7 +236,7 @@ def catalog_venues(q: Optional[str] = None, db: Session = Depends(get_db)) -> Li
     ).all()
     by_venue: dict = {}
     for track_name, count in rows:
-        by_venue.setdefault(venue_for(track_name), []).append(CatalogLayoutOut(track_name=track_name, lap_count=count))
+        by_venue.setdefault(venue_for(track_name), []).append(CatalogLayoutOut(track_name=track_name, lap_count=count, layout=layout_label(track_name)))
     for known in known_venue_names():
         by_venue.setdefault(known, [])
 

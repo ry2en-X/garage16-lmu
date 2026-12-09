@@ -1,4 +1,5 @@
-// V1.0.3: leaderboard starts at the track of the most recent activity; the activity feed of the
+// V1.0.3: leaderboard starts at the track of the most recent activity (V1.0.5 WP-E: now the busiest
+// combination of the last 30 days, GET /leaderboards/default — the activity feed stays the fallback, see v105_driver_leaderboard); the activity feed of the
 // dashboard collapses consecutive records at one track into one line.
 import { JSDOM } from "jsdom";
 import assert from "node:assert/strict";
@@ -21,6 +22,7 @@ globalThis.fetch = async (url) => {
   const u = new URL(url, "http://x");
   const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
   if (u.pathname === "/api/v1/public/catalog/venues") return json(VENUES);
+  if (u.pathname === "/api/v1/public/leaderboards/default") return json({ track_name: "Spa-Francorchamps", car_class: "Hypercar", drivers: 2, laps: 9, source: "busiest" });
   if (u.pathname === "/api/v1/public/activity") return json([{ driver_id: 1, driver_name: "A", track_name: "Spa-Francorchamps", car_name: "x", lap_time: 100, uploaded_at: "2026-11-20T10:00:00" }]);
   if (u.pathname === "/api/v1/public/catalog/class-options") return json([{ name: "GT3", lap_count: 1 }, { name: "Hypercar", lap_count: 2 }]);
   if (u.pathname === "/api/v1/public/catalog/cars") return json(["Car"]);
@@ -39,7 +41,8 @@ const root = document.getElementById("root");
 await renderLeaderboard(root);
 await new Promise((r) => setTimeout(r, 50));
 
-// 1. the track of the newest lap wins over the busiest track; the class most driven there is chosen
+// 1. the combination with the most drivers in the last 30 days wins over the busiest track (V1.0.5 WP-E; before: the track of
+//    the newest lap)
 assert.equal(root.querySelector("#venueSelect").value, "Spa-Francorchamps");
 assert.equal(root.querySelector("#classSelect").value, "Hypercar");
 assert.equal(window.location.pathname, "/leaderboard/spa-francorchamps/hypercar");

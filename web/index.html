@@ -7,6 +7,12 @@
 <!-- V1.0.1: what search engines and link previews (Discord, WhatsApp, …) show -->
 <meta name="description" content="Garage16 records your Le Mans Ultimate laps, checks them and puts them in leaderboards — with lap and stint analysis, teams and Discord announcements." />
 <meta name="theme-color" content="#14171A" />
+<!-- V1.0.5: the server's version and footer links, written into the page when it is served (the NAS:
+     server/api/v1/pages.py fill_index; Cloudflare Pages: web/functions/_middleware.js from the NAS's
+     answer; the build writes the version). The footer reads them here instead of asking
+     /api/v1/public/stats on every page; empty -> it asks as before. -->
+<meta name="garage16-version" content="1.0.5" />
+<meta name="garage16-links" content="" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Garage16" />
 <meta property="og:title" content="Garage16 — Le Mans Ultimate telemetry &amp; leaderboards" />
@@ -21,13 +27,13 @@
 <!-- V0.9.6: the fonts are served from here (web/fonts, SIL Open Font License) — no request to
      Google: faster through the tunnel, works offline in the desktop app, no third-party
      connection for the visitor (DSGVO). -->
-<link rel="preload" href="/v/1.0.4/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="preload" href="/v/1.0.4/fonts/oswald-latin-wght.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/v/1.0.5/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/v/1.0.5/fonts/oswald-latin-wght.woff2" as="font" type="font/woff2" crossorigin />
 <!-- V1.0.2: the files of this release live under /v/<version>/ and may be kept for a year
      (Cache-Control: immutable) — a new release has a new address, so no browser ever mixes old and
      new files. Only this page itself is asked for again every time. The version is written here
      by scripts/release/build_web.py (Cloudflare Pages) and checked by the release gate. -->
-<link rel="stylesheet" href="/v/1.0.4/css/styles.css" />
+<link rel="stylesheet" href="/v/1.0.5/css/styles.css" />
 <!-- V0.9.4: the Garage16 icon — an angular "16" -->
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -90,7 +96,8 @@
     <footer class="site-footer site-footer--global" id="siteFooter"></footer>
   </div>
 
-  <script src="/v/1.0.4/config.js"></script>
-  <script type="module" src="/v/1.0.4/js/main.js"></script>
+  <script src="/v/1.0.5/config.js"></script>
+  <link rel="modulepreload" href="/v/1.0.5/js/core/router.js" />
+  <script type="module" src="/v/1.0.5/js/main.js"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ import { applyStaticTranslations, createLanguageSwitch, ensureLanguageChosen, t 
 import { checkTerms } from "./terms_gate.js";
 import { legacyHashToPath, matchRoute, MOVED, syncQuery } from "./routes.js";
 import { el } from "./format.js";
+import { PRELOAD_MAP } from "./preload_map.js";
 
 const byId = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
 
@@ -84,6 +85,27 @@ function renderNotFound(container) {
   ]));
 }
 
+// V1.0.5 (A1): the modules a page needs, asked for all at once (<link rel="modulepreload">) instead of one
+// import after the other. The list is generated (scripts/release/preload_map.py); paths are relative to js/,
+// so the same code works under /v/<version>/ and /v/<hash>/.
+const preloaded = new Set();
+export function preloadPage(name, doc = typeof document !== "undefined" ? document : null) {
+  const modules = PRELOAD_MAP[name];
+  if (!doc || !doc.head || !modules) return 0;
+  let added = 0;
+  for (const rel of modules) {
+    const href = new URL(`../${rel}`, import.meta.url).href;
+    if (preloaded.has(href)) continue;
+    preloaded.add(href);
+    const link = doc.createElement("link");
+    link.rel = "modulepreload";
+    link.href = href;
+    doc.head.appendChild(link);
+    added += 1;
+  }
+  return added;
+}
+
 let renderSeq = 0;
 export async function render() {
   const app = byId("app");
@@ -94,6 +116,7 @@ export async function render() {
     return render();
   }
   const found = matchRoute(path);
+  if (found) preloadPage(found.route.name);
   const seq = ++renderSeq;
   updateNavActive(found && found.route);
   if (pitwall) pitwall.classList.remove("open");

@@ -80,15 +80,19 @@ def _lap(id_, lap_time, segments, step=50.0):
             "profile": {"step": step, "start": 0.0, "end": step * len(segments), "cum": cum}}
 
 
-def test_theoretical_best_takes_the_fastest_real_segment_from_each_lap():
+def test_theoretical_best_takes_real_segments_and_only_clear_single_lap_gains():
+    # V1.0.5 (changed expectation): no longer the MINIMUM of every segment over all laps — that grew
+    # with the number of laps from measurement noise alone (tests/analysis/test_v105_theoretical_best.py).
+    # With two laps a segment of the other lap counts only where it was clearly faster (here 0.4 s in
+    # segment 2); the 0.05 s difference in segment 3 is not taken, and lap 2 is within 1.5 % of lap 1.
     a = _lap(1, 10.0, [2.0, 3.0, 2.5, 2.5])
-    b = _lap(2, 10.2, [2.2, 2.6, 2.7, 2.7])
+    b = _lap(2, 10.1, [2.2, 2.6, 2.45, 2.85])
     r = li.theoretical_best([a, b])
     assert r["time"] == pytest.approx(2.0 + 2.6 + 2.5 + 2.5)
     assert r["gain"] == pytest.approx(10.0 - 9.6)
     assert r["from_laps"] == {"1": 3, "2": 1}
     assert [s[0] for s in r["segment_best"]] == [1, 2, 1, 1]
-    assert r["best_lap_id"] == 1 and r["laps_used"] == 2
+    assert r["best_lap_id"] == 1 and r["laps_used"] == 2 and r["fastest_laps"] == 2 and r["clear_gains"] == 1
 
 
 def test_theoretical_best_never_beats_the_best_lap_with_a_single_lap():

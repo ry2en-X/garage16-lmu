@@ -12,20 +12,29 @@ Who sees what (same rule as the LapTime Analyzer)
     gaps where a lap was invalid, and says so ("partial": true)
   * the team comparison: you and the drivers who share a team with you, valid laps only
   * rule sets: readable for every signed-in driver, changed by an admin (routers/admin.py)
+
+V1.0.5 (A4) — read only what is needed
+  * finding a session needs the lap ids, times and session keys only: the first query reads those
+    slim columns (up to MAX_LAPS_READ laps); the full figures (lap_stats, lap_context, sectors …)
+    are read in a second query for the laps of the session(s) shown — never validation /
+    check_inputs, never the laps of other sessions
+  * /session?include=rule_sets,compare,team brings what the page asks for next (the rule sets, your
+    sessions on this track and car for the comparison, the team comparison) in the same answer —
+    the page needs one request instead of five. Without include the answer is as before.
 """
 
 from __future__ import annotations
 
 import statistics
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
 from server.analysis.lap_insights import consistency, group_sessions
-from server.analysis.stints import analyse_session
+from server.analysis.stints import analyse_session, session_trend
 from server.core.database import get_db
 from server.core.models import Driver, Lap, RaceRuleSet, TeamMembership
 from server.core.rate_limit import rate_limit
@@ -35,15 +44,30 @@ router = APIRouter(prefix="/stints", tags=["stints"])
 
 MAX_LAPS_READ = 1500
 TEAM_COMPARISON_MAX_DRIVERS = 30
+COMPARE_SESSIONS = 30          # the sessions offered for the comparison (include=compare)
+INCLUDES = ("rule_sets", "compare", "team", "note")
+_ID_CHUNK = 500                # ids per "IN (...)" (SQLite allows 999 parameters on old builds)
+
+# what finding a session needs (no JSON columns)
+_SLIM = (Lap.id, Lap.lap_number, Lap.lap_time, Lap.is_valid, Lap.recorded_at, Lap.session_type, Lap.track_name,
+         Lap.car_model, Lap.car_name)
+# what the Stint Analyzer shows of a lap (not validation, check_inputs, file paths …)
+_FULL = _SLIM + (Lap.sector_times, Lap.track_temp, Lap.lap_stats, Lap.lap_context, Lap.invalid_reason)
+
+
+def _team_info(db: Session, viewer: Driver) -> Tuple[bool, List[int]]:
+    """(the viewer is in a team, the ids of the drivers who share a team with them) — one query."""
+    teams = select(TeamMembership.team_id).where(TeamMembership.driver_id == viewer.id)
+    members = {int(r) for r in db.execute(select(TeamMembership.driver_id).where(TeamMembership.team_id.in_(teams))).scalars()}
+    return viewer.id in members, sorted(members - {viewer.id})
 
 
 def _teammate_ids(db: Session, viewer: Driver) -> List[int]:
-    teams = select(TeamMembership.team_id).where(TeamMembership.driver_id == viewer.id)
-    rows = db.execute(select(TeamMembership.driver_id).where(TeamMembership.team_id.in_(teams)).distinct()).scalars()
-    return sorted({int(r) for r in rows} - {viewer.id})
+    return _team_info(db, viewer)[1]
 
 
-def _lap_dict(lap: Lap, with_stats: bool = True) -> dict:
+def _lap_dict(lap, with_stats: bool = True) -> dict:
+    """lap: a Lap or a row of the _FULL columns."""
     return {"id": lap.id, "lap_number": lap.lap_number, "lap_time": lap.lap_time, "is_valid": lap.is_valid,
             "recorded_at": lap.recorded_at, "session_type": lap.session_type, "track_name": lap.track_name,
             "car_model": lap.car_model or lap.car_name, "sector_times": lap.sector_times,
@@ -53,15 +77,60 @@ def _lap_dict(lap: Lap, with_stats: bool = True) -> dict:
             "invalid_reason": lap.invalid_reason if not lap.is_valid else None}
 
 
-def _driver_laps(db: Session, driver_id: int, viewer: Driver, track_name=None, car_model=None) -> List[Lap]:
-    stmt = select(Lap).where(Lap.driver_id == driver_id)
+def _slim_dict(row) -> dict:
+    return {"id": row.id, "lap_number": row.lap_number, "lap_time": row.lap_time, "is_valid": row.is_valid,
+            "recorded_at": row.recorded_at, "session_type": row.session_type, "track_name": row.track_name,
+            "car_model": row.car_model or row.car_name, "stats": None}
+
+
+def _car_filter(car_model: str):
+    return or_(Lap.car_model == car_model, Lap.car_name == car_model)
+
+
+def _same_car(row, car_model: str) -> bool:
+    return row.car_model == car_model or row.car_name == car_model
+
+
+def _slim_rows(db: Session, driver_id: int, viewer: Driver, track_name=None, car_model=None) -> list:
+    """Stage 1: the driver's laps (another driver's: visible ones only), newest first, slim columns."""
+    stmt = select(*_SLIM).where(Lap.driver_id == driver_id)
     if driver_id != viewer.id:
         stmt = stmt.where(visible_filter())
     if track_name:
         stmt = stmt.where(Lap.track_name == track_name)
     if car_model:
-        stmt = stmt.where(or_(Lap.car_model == car_model, Lap.car_name == car_model))
-    return db.execute(stmt.order_by(Lap.id.desc()).limit(MAX_LAPS_READ)).scalars().all()
+        stmt = stmt.where(_car_filter(car_model))
+    return db.execute(stmt.order_by(Lap.id.desc()).limit(MAX_LAPS_READ)).all()
+
+
+def _full_rows(db: Session, ids: List[int]) -> dict:
+    """Stage 2: the full figures of exactly these laps (ids from stage 1, so already visible)."""
+    out = {}
+    for k in range(0, len(ids), _ID_CHUNK):
+        for row in db.execute(select(*_FULL).where(Lap.id.in_(ids[k:k + _ID_CHUNK]))).all():
+            out[row.id] = row
+    return out
+
+
+def _combination_best(db: Session, rows, driver_id: int, viewer: Driver, track_name: str,
+                      car_model: Optional[str]) -> Optional[float]:
+    """V1.0.5: the driver's best valid lap on this track with this car — the floor of the stint
+    forecast (a forecast faster than that is not believable). From the laps already read for the
+    session (rows: the driver's laps on this track, newest first); only when that read stopped at
+    MAX_LAPS_READ one aggregate query asks the database (driver + track index)."""
+    if not car_model:
+        return None
+    if len(rows) >= MAX_LAPS_READ:
+        stmt = select(func.min(Lap.lap_time)).where(
+            Lap.driver_id == driver_id, Lap.track_name == track_name, Lap.is_valid.is_(True), Lap.lap_time > 0,
+            _car_filter(car_model))
+        if driver_id != viewer.id:
+            stmt = stmt.where(visible_filter())
+        best = db.execute(stmt).scalar()
+    else:
+        times = [r.lap_time for r in rows if r.is_valid and r.lap_time and r.lap_time > 0 and _same_car(r, car_model)]
+        best = min(times) if times else None
+    return round(float(best), 3) if best else None
 
 
 def _check_driver(db: Session, viewer: Driver, driver_id: Optional[int]) -> int:
@@ -73,83 +142,52 @@ def _check_driver(db: Session, viewer: Driver, driver_id: Optional[int]) -> int:
     return driver_id
 
 
-@router.get("/sessions")
-def stint_sessions(
-    driver_id: Optional[int] = Query(default=None, ge=1),
-    track_name: Optional[str] = Query(default=None, max_length=200),
-    car_model: Optional[str] = Query(default=None, max_length=100),
-    limit: int = Query(default=20, ge=1, le=50),
-    viewer: Driver = Depends(get_current_driver),
-    db: Session = Depends(get_db),
-    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
-) -> dict:
-    """The sessions of a driver (you, or a team mate: valid laps only), newest first, each with
-    the id of its last lap (the key to open it), and the drivers you may look at."""
-    target = _check_driver(db, viewer, driver_id)
-    laps = _driver_laps(db, target, viewer, track_name, car_model)
-    sessions = group_sessions([_lap_dict(lap) for lap in laps])
-    mates = _teammate_ids(db, viewer)
-    names = dict(db.execute(select(Driver.id, Driver.display_name).where(Driver.id.in_([viewer.id, *mates]))).all())
+def _add_figures(db: Session, sessions: List[dict]) -> None:
+    """Stage 2 of the session list: consumption, wear and (V1.0.5) the lap-time trend of the
+    sessions shown, from the full figures of their laps only."""
+    full = _full_rows(db, [item["id"] for session in sessions for item in session["laps"]])
+    for session in sessions:
+        laps = [_lap_dict(full[item["id"]]) for item in session["laps"] if item["id"] in full]
+        again = group_sessions(laps)   # the laps of one session form that one session again
+        if len(again) == 1:
+            for key in ("fuel_per_lap_l", "energy_per_lap_pct", "wear_per_lap_pct"):
+                session[key] = again[0][key]
+        # V1.0.5: the trend by the same rule as the session page (without the warm-up laps,
+        # "significant" only when its 95 % range does not contain 0)
+        session["trend"] = session_trend(analyse_session(laps, session_type=session["session_type"])["laps"])
+
+
+def _sessions_payload(db: Session, viewer: Driver, target: int, rows, mates: List[int], limit: int,
+                      figures: bool = True) -> dict:
+    sessions = group_sessions([_slim_dict(r) for r in rows])
     for session in sessions:
         session["key_lap_id"] = session["laps"][-1]["id"]
+    shown = sessions[:limit]
+    if figures:
+        _add_figures(db, shown)
+    else:   # the list for the comparison picker: no consumption figures (not read, so not sent)
+        for session in shown:
+            for key in ("fuel_per_lap_l", "energy_per_lap_pct", "wear_per_lap_pct"):
+                session.pop(key, None)
+    names = dict(db.execute(select(Driver.id, Driver.display_name).where(Driver.id.in_([viewer.id, *mates]))).all())
     return {
         "driver_id": target,
         "own": target == viewer.id,
-        "sessions": sessions[:limit],
+        "sessions": shown,
         "total": len(sessions),
         "drivers": [{"id": i, "name": names.get(i), "own": i == viewer.id} for i in [viewer.id, *mates] if i in names],
     }
 
 
-@router.get("/session")
-def stint_session(
-    lap_id: int = Query(ge=1),
-    viewer: Driver = Depends(get_current_driver),
-    db: Session = Depends(get_db),
-    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
-) -> dict:
-    """One session (the one this lap belongs to): every lap with its flags, the stints, the pit
-    stops, the tyre sets and the session's figures — see server/analysis/stints.py."""
-    lap = db.get(Lap, lap_id)
-    if lap is None or (lap.driver_id != viewer.id and not lap.is_valid):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Lap {lap_id} not found.")
-    laps = _driver_laps(db, lap.driver_id, viewer, lap.track_name)
-    sessions = group_sessions([_lap_dict(row, with_stats=False) for row in laps])
-    session = next((s for s in sessions if any(item["id"] == lap.id for item in s["laps"])), None)
-    if session is None:   # the lap is older than what was read
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Lap {lap_id} not found.")
-    ids = [item["id"] for item in session["laps"]]
-    by_id = {row.id: row for row in laps if row.id in set(ids)}
-    result = analyse_session([_lap_dict(by_id[i]) for i in ids], session_type=session["session_type"])
-    driver = db.get(Driver, lap.driver_id)
-    result.update({
-        "driver": {"id": lap.driver_id, "name": driver.display_name if driver else None, "own": lap.driver_id == viewer.id},
-        "partial": lap.driver_id != viewer.id,
-        "track_name": session["track_name"],
-        "car_model": session["car_model"],
-        "session_type": session["session_type"],
-        "started": session["started"],
-        "ended": session["ended"],
-    })
-    return result
-
-
-@router.get("/drivers")
-def team_comparison(
-    track_name: str = Query(min_length=1, max_length=200),
-    car_model: Optional[str] = Query(default=None, max_length=100),
-    viewer: Driver = Depends(get_current_driver),
-    db: Session = Depends(get_db),
-    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
-) -> dict:
-    """You and your team mates on one track (and car model): valid laps only, robust figures
-    (median of the clean laps, spread, best), consumption and wear per lap (medians)."""
-    ids = [viewer.id, *_teammate_ids(db, viewer)][:TEAM_COMPARISON_MAX_DRIVERS]
+def _team_payload(db: Session, viewer: Driver, track_name: str, car_model: Optional[str], in_team: bool,
+                  mates: List[int]) -> dict:
+    ids = [viewer.id, *mates][:TEAM_COMPARISON_MAX_DRIVERS]
     names = dict(db.execute(select(Driver.id, Driver.display_name).where(Driver.id.in_(ids))).all())
-    stmt = select(Lap).where(Lap.driver_id.in_(ids), Lap.track_name == track_name, visible_filter())
+    stmt = select(Lap.id, Lap.driver_id, Lap.lap_time, Lap.recorded_at, Lap.car_model, Lap.car_name, Lap.lap_stats).where(
+        Lap.driver_id.in_(ids), Lap.track_name == track_name, visible_filter())
     if car_model:
-        stmt = stmt.where(or_(Lap.car_model == car_model, Lap.car_name == car_model))
-    laps = db.execute(stmt.order_by(Lap.id.desc()).limit(MAX_LAPS_READ * 2)).scalars().all()
+        stmt = stmt.where(_car_filter(car_model))
+    laps = db.execute(stmt.order_by(Lap.id.desc()).limit(MAX_LAPS_READ * 2)).all()
     out = []
     for driver_id in ids:
         own = [lap for lap in laps if lap.driver_id == driver_id]
@@ -179,7 +217,116 @@ def team_comparison(
             "wear_per_lap_pct": round(statistics.median(wear), 3) if wear else None,
             "last_recorded_at": own[-1].recorded_at,
         })
-    return {"track_name": track_name, "car_model": car_model, "drivers": out, "valid_laps_only": True}
+    # V1.0.5 (E3): whether the viewer is in a team at all ("join a team" only when not)
+    return {"track_name": track_name, "car_model": car_model, "drivers": out, "valid_laps_only": True, "in_team": in_team}
+
+
+def _rule_sets_payload(db: Session, track_name: Optional[str]) -> List[dict]:
+    stmt = select(RaceRuleSet)
+    if track_name:
+        stmt = stmt.where(or_(RaceRuleSet.track_name == track_name, RaceRuleSet.track_name.is_(None)))
+    rows = db.execute(stmt.order_by(RaceRuleSet.name)).scalars().all()
+    return [{"id": r.id, "name": r.name, "description": r.description, "track_name": r.track_name,
+             "car_class": r.car_class, "rules": r.rules} for r in rows]
+
+
+def _includes(include) -> set:
+    """"rule_sets,compare,team" -> the known names. Anything else (also the Query default when the
+    endpoint is called as a function, e.g. by server/llm/digest.py) -> nothing extra."""
+    if not isinstance(include, str):
+        return set()
+    return {part.strip() for part in include.split(",")} & set(INCLUDES)
+
+
+@router.get("/sessions")
+def stint_sessions(
+    driver_id: Optional[int] = Query(default=None, ge=1),
+    track_name: Optional[str] = Query(default=None, max_length=200),
+    car_model: Optional[str] = Query(default=None, max_length=100),
+    limit: int = Query(default=20, ge=1, le=50),
+    viewer: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """The sessions of a driver (you, or a team mate: valid laps only), newest first, each with
+    the id of its last lap (the key to open it), and the drivers you may look at."""
+    target = _check_driver(db, viewer, driver_id)
+    rows = _slim_rows(db, target, viewer, track_name, car_model)
+    return _sessions_payload(db, viewer, target, rows, _teammate_ids(db, viewer), limit)
+
+
+@router.get("/session")
+def stint_session(
+    lap_id: int = Query(ge=1),
+    include: Optional[str] = Query(default=None, max_length=100,
+                                   description="Comma-separated: rule_sets, compare, team (V1.0.5)"),
+    viewer: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """One session (the one this lap belongs to): every lap with its flags, the stints, the pit
+    stops, the tyre sets and the session's figures — see server/analysis/stints.py. With include:
+    rule_sets (the strategy calculator), compare (your sessions on this track and car, and the
+    drivers you may look at — as /sessions, without consumption figures), team (as /drivers)."""
+    lap = db.execute(select(Lap.id, Lap.driver_id, Lap.is_valid, Lap.track_name).where(Lap.id == lap_id)).first()
+    if lap is None or (lap.driver_id != viewer.id and not lap.is_valid):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Lap {lap_id} not found.")
+    rows = _slim_rows(db, lap.driver_id, viewer, lap.track_name)
+    sessions = group_sessions([_slim_dict(row) for row in rows])
+    session = next((s for s in sessions if any(item["id"] == lap.id for item in s["laps"])), None)
+    if session is None:   # the lap is older than what was read
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Lap {lap_id} not found.")
+    ids = [item["id"] for item in session["laps"]]
+    full = _full_rows(db, ids)
+    result = analyse_session([_lap_dict(full[i]) for i in ids if i in full], session_type=session["session_type"])
+    result.setdefault("summary", {})["combination_best"] = _combination_best(
+        db, rows, lap.driver_id, viewer, lap.track_name, session["car_model"])
+    driver = db.get(Driver, lap.driver_id)
+    result.update({
+        "driver": {"id": lap.driver_id, "name": driver.display_name if driver else None, "own": lap.driver_id == viewer.id},
+        "partial": lap.driver_id != viewer.id,
+        "track_name": session["track_name"],
+        "car_model": session["car_model"],
+        "session_type": session["session_type"],
+        "started": session["started"],
+        "ended": session["ended"],
+    })
+    wanted = _includes(include)
+    if "rule_sets" in wanted:
+        result["rule_sets"] = _rule_sets_payload(db, session["track_name"])
+    if wanted & {"compare", "team"}:
+        in_team, mates = _team_info(db, viewer)
+        car = session["car_model"]
+        if "compare" in wanted:
+            if lap.driver_id == viewer.id and len(rows) < MAX_LAPS_READ:
+                own = [row for row in rows if not car or _same_car(row, car)]   # already read: no query
+            else:
+                own = _slim_rows(db, viewer.id, viewer, session["track_name"], car)
+            result["compare"] = _sessions_payload(db, viewer, viewer.id, own, mates, COMPARE_SESSIONS, figures=False)
+        if "team" in wanted:
+            result["team"] = _team_payload(db, viewer, session["track_name"], car, in_team, mates)
+    if "note" in wanted:
+        # V1.0.5 (C1): the set-up diary note of this session (null when none or not readable for you:
+        # your own sessions and your team mates'). The session is already known — no second read of the laps.
+        from server.analysis import training_history as th
+        readable = lap.driver_id == viewer.id or lap.driver_id in _teammate_ids(db, viewer)
+        note = th.find_note(th.read_notes(db, lap.driver_id, session["track_name"]), session) if readable else None
+        result["session_note"] = {"setup_name": note.setup_name, "text": note.text} if note else None
+    return result
+
+
+@router.get("/drivers")
+def team_comparison(
+    track_name: str = Query(min_length=1, max_length=200),
+    car_model: Optional[str] = Query(default=None, max_length=100),
+    viewer: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """You and your team mates on one track (and car model): valid laps only, robust figures
+    (median of the clean laps, spread, best), consumption and wear per lap (medians)."""
+    in_team, mates = _team_info(db, viewer)
+    return _team_payload(db, viewer, track_name, car_model, in_team, mates)
 
 
 @router.get("/rule-sets")
@@ -190,9 +337,4 @@ def rule_sets(
 ) -> dict:
     """The race rule sets an admin defined; with track_name, the ones for that track and the
     general ones (no track) — for the strategy calculator."""
-    stmt = select(RaceRuleSet)
-    if track_name:
-        stmt = stmt.where(or_(RaceRuleSet.track_name == track_name, RaceRuleSet.track_name.is_(None)))
-    rows = db.execute(stmt.order_by(RaceRuleSet.name)).scalars().all()
-    return {"rule_sets": [{"id": r.id, "name": r.name, "description": r.description, "track_name": r.track_name,
-                           "car_class": r.car_class, "rules": r.rules} for r in rows]}
+    return {"rule_sets": _rule_sets_payload(db, track_name)}

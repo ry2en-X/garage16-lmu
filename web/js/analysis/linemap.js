@@ -27,6 +27,7 @@ import { el } from "../core/format.js";
 import { cssVar, onResize } from "./charts.js";
 import { clamp, distanceAt, formatMetres, indexForDistance, lapColor, lapName, LAP_DASH } from "./model.js";
 
+import { helpNote } from "./help.js";
 import { t } from "../core/i18n.js";
 
 export const CAR_WIDTH_M = 2.0;
@@ -210,7 +211,7 @@ export function createLineMap(state, opts = {}) {
     corners.length ? chips : null,
     canvas,
     el("div", { class: "linemap__foot" }, [legend, info]),
-    el("div", { class: "subtitle linemap__caption" }, t("Lines: where the cars drove, from LMU's positions. Track: edges and kerbs rebuilt from LMU's track data of several laps — approximate; a dashed edge is estimated. ▲ braking point · ◆ turn-in (estimated from the steering) · ● apex · ▼ full throttle. Inside = towards the inside of the nearest corner.")),
+    helpNote(t("Lines: where the cars drove, from LMU's positions. Track: edges and kerbs rebuilt from LMU's track data of several laps — approximate; a dashed edge is estimated. ▲ braking point · ◆ turn-in (estimated from the steering) · ● apex · ▼ full throttle. Inside = towards the inside of the nearest corner.")),
   ]);
 
   let width = 0;

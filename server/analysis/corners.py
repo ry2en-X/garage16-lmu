@@ -44,18 +44,19 @@ THROTTLE_FULL_PCT = 95.0     # throttle point: first sample after the apex with 
 FACT_STEP_M = 0.5
 
 
-def delta_facts(a: "LapSeries", b: "LapSeries") -> Optional[dict]:
+def delta_facts(a: "LapSeries", b: "LapSeries", rate: float = 0.0) -> Optional[dict]:
     """Where Lap A gained and lost the most time over a stretch of about one corner, and the net.
 
       -> {"window", "gain": {"seconds", "from", "to"} | None, "loss": {...} | None, "net"};
          seconds are magnitudes (> 0), metres; net = delta at the end (A − B, negative = A ahead).
-    The stretch is FACT_WINDOW_FRACTION of the common range, clamped to [MIN, MAX] metres."""
+    The stretch is FACT_WINDOW_FRACTION of the common range, clamped to [MIN, MAX] metres.
+    `rate`: the delta calibration (telemetry_analysis.delta_calibration, s per metre), V1.0.5."""
     lo, hi = common_range(a, b)
     if not hi > lo:
         return None
     grid = np.arange(lo, hi + FACT_STEP_M / 2, FACT_STEP_M)
     grid[-1] = min(grid[-1], hi)
-    delta = delta_series(a, b, grid)
+    delta = delta_series(a, b, grid, rate)
     if not np.isfinite(delta).any():
         return None
     finite = np.flatnonzero(np.isfinite(delta))
@@ -388,6 +389,11 @@ def _find_corners(grid: np.ndarray, v: np.ndarray, step: float) -> List[Tuple[in
     padded = np.pad(smooth, (w, w), mode="edge")
     windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * w + 1)
     candidates = np.flatnonzero(smooth <= windows.min(axis=1) + 1e-9)
+    # V1.0.5 (F3c): a minimum AT the start or the end of the stretch is no corner — the car is
+    # accelerating away from the line (the corner was before it) or braking for a corner after it.
+    # Imola: "corner 1" at 29 m, 269 km/h flat out on the start/finish straight, with a "+0.089 s at
+    # the apex" hint. The straight belongs to the first real corner's stretch (see corner_analysis).
+    candidates = candidates[(candidates > 0) & (candidates < len(smooth) - 1)]
     # one candidate per flat bottom
     candidates = [int(c) for i, c in enumerate(candidates) if i == 0 or c - candidates[i - 1] > w]
 
@@ -438,7 +444,7 @@ def _finite_interp(grid: np.ndarray, x: np.ndarray, values: np.ndarray) -> np.nd
     return np.interp(grid, x[ok], values[ok])
 
 
-def corner_analysis(a: "LapSeries", b: "LapSeries") -> List[dict]:
+def corner_analysis(a: "LapSeries", b: "LapSeries", rate: float = 0.0) -> List[dict]:
     """Corners of the common stretch and, for each, how both laps drove it (V0.9.1; phases and
     the braking / throttle details since V0.9.4).
 
@@ -454,6 +460,9 @@ def corner_analysis(a: "LapSeries", b: "LapSeries") -> List[dict]:
          start..end is the stretch the time is measured over, entry where the braking zone begins;
          delta = time A − time B (negative = Lap 1 faster in that corner); speeds km/h, positions
          metres; phases: see corner_phases (they add up to delta).
+    `rate` (V1.0.5): the delta calibration (s per metre, telemetry_analysis.delta_calibration) — each
+    corner's and phase's delta gets its share, so the table adds up to the official difference
+    like the delta chart; the laps' own "time" per corner stays as measured.
     """
     speed_a, speed_b = channel_values(a, "speed"), channel_values(b, "speed")
     if speed_a is None or speed_b is None:
@@ -472,7 +481,7 @@ def corner_analysis(a: "LapSeries", b: "LapSeries") -> List[dict]:
     if not found:
         return []
     chan_a, chan_b = _corner_channels(a), _corner_channels(b)
-    time_a = lambda x: float(np.interp(x, a.dist, a.raw["t"]))  # noqa: E731
+    time_a = lambda x: float(np.interp(x, a.dist, a.raw["t"])) + rate * x  # noqa: E731
     time_b = lambda x: float(np.interp(x, b.dist, b.raw["t"]))  # noqa: E731
     corners = []
     for j, (apex, entry_index) in enumerate(found):
@@ -487,7 +496,7 @@ def corner_analysis(a: "LapSeries", b: "LapSeries") -> List[dict]:
         corner = {
             "n": len(corners) + 1, "start": round(start, 1), "entry": round(entry, 1),
             "apex": round(ref_apex, 1), "end": round(end, 1),
-            "delta": round(lap_a["time"] - lap_b["time"], 3), "a": lap_a, "b": lap_b,
+            "delta": round(lap_a["time"] - lap_b["time"] + rate * (end - start), 3), "a": lap_a, "b": lap_b,
         }
         corner["phases"] = corner_phases(corner, lap_a, lap_b, time_a, time_b)
         corners.append(corner)

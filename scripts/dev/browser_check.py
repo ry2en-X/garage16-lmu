@@ -30,6 +30,7 @@ PAGES = [
     ("download", "/download"), ("setup", "/setup"), ("legal", "/impressum"), ("driver", "/driver/alex-weber"),
     ("dashboard", "/dashboard"), ("teams", "/teams"), ("laptime", "/analysis/1/vs/2"), ("stints", "/stints/lap/14"),
     ("account", "/account"), ("not-found", "/gibt-es-nicht"),
+    ("training", "/training/circuit-de-la-sarthe/ferrari-499p"),   # V1.0.5: the training history
 ]
 SIZES = {"desktop": {"width": 1440, "height": 900}, "phone": {"width": 390, "height": 844}}
 

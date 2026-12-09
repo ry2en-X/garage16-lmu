@@ -271,11 +271,15 @@ def setup_data(db: Session, viewer: Driver, lap_ids: Sequence[int]) -> dict:
         "damper": {"edges_mm_s": [int(e) for e in DAMPER_EDGES], "knee_mm_s": DAMPER_KNEE,
                    **{p: _damper(on_track, f"damper_vel_{p}") for p in POS}},
     }
+    # V1.0.5 WP-G: the driver's set-up diary note of the session(s) these laps belong to
+    session_note, session_notes = _session_notes(db, viewer, [row for row, _p, _n in opened])
     lockups = {p: sum(1 for e in events if e["type"] == "lockup" and e["wheel"] == p) for p in POS}
     spins = {p: sum(1 for e in events if e["type"] == "wheelspin" and e["wheel"] == p) for p in POS}
     return {
         "track": first.track_name, "car": first.car_model or first.car_name, "class": first.car_class,
         "laps": laps_out,
+        "session_note": session_note,
+        **({"session_notes": session_notes} if session_notes else {}),
         "notes": ("Computed from every sample (time-weighted), on track only (> 60 km/h). Balance = mean "
                   "|slip angle| front − rear in degrees: + front slides more (understeer tendency), − rear "
                   "slides more. Damper: bump = +. LMU does not report the set-up values themselves (springs, "
@@ -298,3 +302,17 @@ def _balance_overall(pool: _Pool) -> Optional[float]:
     if None in front or None in rear:
         return None
     return _r((front[0]["mean"] + front[1]["mean"]) / 2 - (rear[0]["mean"] + rear[1]["mean"]) / 2, 2)
+
+
+def _session_notes(db: Session, viewer: Driver, laps):
+    """(note of the first lap's session or None, the list of every session's note when the laps span
+    more than one session). A note is {setup_name, text} — the driver's own words about the set-up."""
+    from server.analysis.training_history import notes_for_laps
+    from server.api.v1.stints import _teammate_ids
+
+    sessions = notes_for_laps(db, viewer.id, _teammate_ids(db, viewer), laps)
+    if not sessions:
+        return None, None
+    first = next((s for s in sessions if laps[0].id in s["lap_ids"]), sessions[0])
+    return first["note"], ([{"lap_ids": s["lap_ids"], **(s["note"] or {"setup_name": None, "text": None})} for s in sessions]
+                           if len(sessions) > 1 else None)

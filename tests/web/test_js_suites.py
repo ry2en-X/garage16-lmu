@@ -195,3 +195,20 @@ def test_v103_driver_progress():
     result = _run("v103_driver_progress.test.mjs")
     assert "V103-DRIVER-PROGRESS-OK" in result.stdout, result.stdout + result.stderr
     assert "Error" not in result.stderr, result.stderr
+
+
+# V1.0.5: every tests/js/v105_*.test.mjs runs here (one test per file) — a new suite needs no entry
+# of its own. Each file ends with console.log("<NAME>-OK"), NAME = the file name without
+# ".test.mjs" in capitals (v105_stints_forecast.test.mjs -> "V105_STINTS_FORECAST-OK").
+V105_SUITES = sorted(p.name for p in JS_DIR.glob("v105_*.test.mjs"))
+
+
+@needs_jsdom
+@pytest.mark.parametrize("suite", V105_SUITES or ["(none)"])
+def test_v105_suites(suite):
+    if suite == "(none)":
+        pytest.skip("no V1.0.5 suites")
+    marker = suite.removesuffix(".test.mjs").upper() + "-OK"
+    result = _run(suite)
+    assert result.returncode == 0 and marker in result.stdout, result.stdout + result.stderr
+    assert "Error" not in result.stderr, result.stderr

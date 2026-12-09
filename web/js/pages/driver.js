@@ -14,7 +14,8 @@ import { progressSection } from "./driver_progress.js";
 export async function renderDriverProfile(container, driverId) {
   let profile;
   try {
-    [profile] = await Promise.all([api.driverProfile(driverId), loadTrackNames()]);
+    // V1.0.5 WP-E: profile, records and the progress overview in ONE request (before: profile, then progress)
+    [profile] = await Promise.all([api.driverProfile(driverId, "progress"), loadTrackNames()]);
   } catch (err) {
     container.appendChild(el("div", { class: "notice notice--error" }, err.message));
     return;
@@ -28,9 +29,10 @@ export async function renderDriverProfile(container, driverId) {
   setTitle(profile.display_name);
 
   // --- Statistics ---
+  // V1.0.5 WP-E: "Laps" was the number of OFFICIAL laps — the API shows all uploaded ones. Say which is which.
   container.appendChild(
     el("div", { class: "card", style: "display:flex; gap:24px; flex-wrap:wrap;" }, [
-      _stat(profile.total_laps, t("Laps")),
+      _stat(profile.total_laps, t("Official laps"), officialLapsHelp(profile), lapsDetail(profile)),
       _stat(profile.tracks_driven, t("Tracks")),
       _stat(profile.cars_driven, t("Cars")),
       _stat(profile.personal_records.length, t("Personal Records")),
@@ -52,30 +54,24 @@ export async function renderDriverProfile(container, driverId) {
     container.appendChild(teamsCard);
   }
 
-  // --- Personal Records ---
+  // --- Personal Records: one block per track, the track driven last first ---
   container.appendChild(el("h2", {}, t("Personal Records")));
   if (!profile.personal_records.length) {
     container.appendChild(el("div", { class: "empty-state" }, t("No valid laps recorded yet.")));
   } else {
-    const rows = profile.personal_records.map((r) =>
-      el("tr", {}, [
-        el("td", {}, trackLabel(r.track_name)),
-        el("td", {}, r.car_name),
-        el("td", {}, r.car_class || "—"),
-        el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time))),
-        el("td", {}, formatDate(r.set_at)),
-      ])
-    );
-    container.appendChild(
-      el("table", { class: "timing-table" }, [
-        el("thead", {}, el("tr", {}, [t("Track"), t("Car"), t("Class"), t("Time"), t("Set")].map((h) => el("th", {}, h)))),
-        el("tbody", {}, rows),
-      ])
-    );
+    for (const group of groupRecords(profile.personal_records)) {
+      container.appendChild(el("h3", { class: "driver-records__track" }, group.label));
+      container.appendChild(
+        el("table", { class: "timing-table driver-records" }, [
+          el("thead", {}, el("tr", {}, [t("Car"), t("Class"), t("Time"), t("Gap to Garage16 Best"), t("Set")].map((h) => el("th", {}, h)))),
+          el("tbody", {}, group.records.map(recordRow)),
+        ])
+      );
+    }
   }
 
   // --- Progress (V1.0.3) ---
-  container.appendChild(progressSection(profile.driver_id || driverId));
+  container.appendChild(progressSection(profile.driver_id || driverId, profile.progress));
 
   // --- Recent Activity ---
   container.appendChild(el("h2", {}, t("Recent Activity")));
@@ -83,9 +79,59 @@ export async function renderDriverProfile(container, driverId) {
   container.appendChild(renderActivityList(profile.recent_activity, { limit: 15 }));
 }
 
-function _stat(value, label) {
+function _stat(value, label, help, detail) {
   return el("div", { style: "min-width:90px;" }, [
     el("div", { style: "font-size:1.6em; font-weight:700;" }, String(value)),
-    el("div", { class: "subtitle" }, label),
+    el("div", { class: "subtitle", title: help || null }, help ? `${label} ?` : label),
+    detail ? el("div", { class: "subtitle", style: "font-size:0.85em;" }, detail) : null,
+  ]);
+}
+
+// V1.0.5 WP-E: what "official" means, and (where the profile says so) how many laps were uploaded / valid
+export function officialLapsHelp() {
+  return t("Official laps are valid laps that LMU and the server accepted and that no admin is holding back. Only they count for leaderboards and records.");
+}
+
+export function lapsDetail(profile) {
+  if (!Number.isFinite(profile.laps_all) || profile.laps_all <= profile.total_laps) return null;
+  return t("{0} uploaded · {1} valid", [profile.laps_all, profile.laps_valid]);
+}
+
+// V1.0.5 WP-E: records -> [{ label, records }] — one group per track (raw LMU string = one layout),
+// the track driven last first. The server already sends them in this order; groups keep it.
+export function groupRecords(records) {
+  const groups = [];
+  const byTrack = new Map();
+  for (const r of records) {
+    let group = byTrack.get(r.track_name);
+    if (!group) {
+      group = { track_name: r.track_name, label: trackLabel(r.track_name, r.track_display), records: [] };
+      byTrack.set(r.track_name, group);
+      groups.push(group);
+    }
+    group.records.push(r);
+  }
+  return groups;
+}
+
+// the gap to the Garage16 Best of the track and class: "Garage16 Best" for the holder, else "+0.532"
+export function gapCell(r) {
+  if (!Number.isFinite(r.class_best_time)) return el("td", {}, "—");
+  const gap = r.lap_time - r.class_best_time;
+  if (gap < 0.0005) return el("td", {}, el("span", { class: "tag tag--valid" }, t("Garage16 Best")));
+  const who = r.class_best_driver_name ? `${t("Garage16 Best")}: ${formatLapTime(r.class_best_time)} · ${r.class_best_driver_name}` : null;
+  return el("td", { class: "lap-gap", title: who }, `+${gap.toFixed(3)}`);
+}
+
+// V1.0.5 WP-E: the car MODEL is the name (as in the leaderboard); the livery of that lap sits small below it
+export function recordRow(r) {
+  const model = r.car_model || r.car_name;
+  const livery = r.car_name && r.car_name !== model ? r.car_name : null;
+  return el("tr", {}, [
+    el("td", {}, [el("div", {}, model), livery ? el("div", { class: "subtitle", style: "font-size:0.8em; margin:0;" }, livery) : null]),
+    el("td", {}, r.car_class || "—"),
+    el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time))),
+    gapCell(r),
+    el("td", {}, formatDate(r.set_at)),
   ]);
 }

@@ -186,6 +186,8 @@ RULES: Dict[str, Rule] = {
                            "For at least 0.5 s the time advanced while speed, revs, inputs and lap distance stayed exactly the same at speed — repeated samples, as if a stretch had been replaced."),
     "telemetry_reused": Rule(TIER_QUALITY, REVIEW, True,
                              "Exactly this file was already uploaded by another driver."),
+    "lap_time_whole_seconds": Rule(TIER_QUALITY, INFO, False,
+                                   "The lap time is exactly whole seconds (to the millisecond) and the sector times add up to it exactly. LMU's own times are almost never that round — the time may be a fallback value, not a measurement. A data-quality warning (V1.0.5): the lap stays valid and keeps counting, but the admin review lists it as a data hint."),
     "check_failed": Rule(TIER_QUALITY, REVIEW, True,
                          "The track-limits check could not run on this file (an error inside the check)."),
     "unsupported_inputs": Rule(TIER_QUALITY, REVIEW, True,
@@ -251,6 +253,7 @@ MESSAGES = {
     "implausible_acceleration": "implausible acceleration",
     "frozen_samples": "repeated samples while the time advanced",
     "telemetry_reused": "file already uploaded by another driver",
+    "lap_time_whole_seconds": "lap time exactly whole seconds",
     "check_failed": "the track-limits check failed",
     "unsupported_inputs": "check inputs from a newer server",
 }

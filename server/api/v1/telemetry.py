@@ -76,6 +76,7 @@ from server.laps.lap_check import (
     stored_validation,
 )
 from server.laps.records import evaluate_and_record
+from server.laps.sector_times import clean_sector_times
 from server.laps.schemas import (
     LapMetadata,
     LapReportOut,
@@ -369,7 +370,8 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
             session_type=metadata.session_type,
             lap_number=metadata.lap_number,
             lap_time=metadata.lap_time,
-            sector_times=metadata.sector_times,
+            # V1.0.5: a sector time of 0 is "missing" (None), never stored as 0
+            sector_times=clean_sector_times(metadata.sector_times),
             is_valid=is_valid,
             client_claimed_valid=metadata.is_valid,
             invalid_reason=check.invalid_reason(),

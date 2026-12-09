@@ -7,6 +7,7 @@ hier beschreibt den aktuellen Stand — dafür gelten `README.md`, `CHANGELOG.md
 |---|---|
 | `UPDATES_V0_9_BIS_V1_0.md` | die Update-Abschnitte „Neu in V0.9 … V1.0“ des Admin-Leitfadens, mit den damaligen NAS-Befehlen und Rückwegen |
 | `UPDATES_V1_0_2.md` | der Update-Abschnitt „Neu in V1.0.2“ des Admin-Leitfadens (in V1.0.4 hierher verschoben) |
+| `UPDATES_V1_0_3.md` | die Update-Abschnitte „V1.0.3.1“ und „Neu in V1.0.3“ des Admin-Leitfadens (in V1.0.5 hierher verschoben) |
 | `UPDATES_V1_0_1.md` | der Update-Abschnitt „Neu in V1.0.1“ des Admin-Leitfadens (in V1.0.3 hierher verschoben) |
 | `CHANGELOG_BIS_V0_8.md` | Changelog-Einträge V0.5.1 bis V0.8.10 |
 | `CHANGES_V0.5.1.md`, `CHANGES_V0.5.2.md`, `CHANGES_V0.5.3.md` | die ersten Änderungsnotizen |

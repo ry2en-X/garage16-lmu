@@ -36,6 +36,8 @@ from server.accounts.team_lifecycle import (
 from server.core.database import get_db
 from server.core.models import (
     ApiKey,
+    SessionNote,
+    TrackGoal,
     DeviceToken,
     Driver,
     Lap,
@@ -187,6 +189,14 @@ def export_my_data(
         api_keys=[{"name": k.name, "prefix": k.prefix, "created_at": _iso(k.created_at),
                    "last_used_at": _iso(k.last_used_at), "revoked_at": _iso(k.revoked_at)}
                   for k in db.query(ApiKey).filter(ApiKey.driver_id == driver.id).order_by(ApiKey.id)],
+        # V1.0.5 WP-G: set-up diary and goals
+        session_notes=[{"track": n.track_name, "car_model": n.car_model, "session_type": n.session_type,
+                        "session_start": n.session_start, "setup_name": n.setup_name, "text": n.text,
+                        "updated_at": _iso(n.updated_at)}
+                       for n in db.query(SessionNote).filter(SessionNote.driver_id == driver.id).order_by(SessionNote.id)],
+        track_goals=[{"track": g.track_name, "car_model": g.car_model, "target_time": g.target_time,
+                      "sector_times": g.sector_times, "updated_at": _iso(g.updated_at)}
+                     for g in db.query(TrackGoal).filter(TrackGoal.driver_id == driver.id).order_by(TrackGoal.id)],
     )
 
 

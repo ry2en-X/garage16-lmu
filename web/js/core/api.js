@@ -19,6 +19,20 @@ import { t } from "./i18n.js";
 const configured = typeof window.GARAGE16_API_BASE_URL === "string" ? window.GARAGE16_API_BASE_URL : window.GARAGE16_API_BASE_URL;
 export const API_BASE_URL = typeof configured === "string" ? configured : "http://localhost:8000";
 
+// V1.0.5 WP-H: a file of web/ under the release folder this page was loaded from (/v/<version>/...),
+// which is cached for a year. The folder is read from the page's own config.js <script>; without one
+// (tests, a page drawn on its own) the plain path is returned.
+export function assetUrl(path) {
+  const clean = String(path).replace(/^\/+/, "");
+  if (typeof document !== "undefined") {
+    for (const node of document.querySelectorAll("script[src]")) {
+      const found = /^(?:https?:\/\/[^/]+)?(\/v\/[^/]+)\//.exec(node.getAttribute("src") || "");
+      if (found) return `${found[1]}/${clean}`;
+    }
+  }
+  return `/${clean}`;
+}
+
 class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -26,12 +40,84 @@ class ApiError extends Error {
   }
 }
 
-async function request(path, { method = "GET", params, body, auth = false, adminToken, headers: extraHeaders } = {}) {
+function queryString(params) {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    if (Array.isArray(value)) value.forEach((v) => { if (v !== undefined && v !== null && v !== "") qs.append(key, v); });
+    else if (value !== undefined && value !== null && value !== "") qs.append(key, value);
+  }
+  return qs.toString();
+}
+
+// V1.0.5 WP-H: GET cache. (1) Identical GETs running at the same time share ONE request (a page
+// and the footer asking for the same thing). (2) Public catalog answers (/public/catalog/*: venues,
+// class options, cars, ...) are kept for 60 s. (3) Any POST/PUT/PATCH/DELETE and every sign-out empty
+// the cache; personal answers (auth: true) are shared while running only, never kept.
+const CATALOG_TTL_MS = 60_000;
+const PUBLIC_CATALOG = /\/api\/v1\/public\/catalog\//;
+const inflight = new Map();   // key -> Promise of the parsed answer
+const kept = new Map();       // key -> { at, data } (public catalog only)
+let generation = 0;           // bumped by clearApiCache(): an answer from before it is not kept
+
+export function clearApiCache() {
+  generation += 1;
+  inflight.clear();
+  kept.clear();
+}
+
+// signing in or out: nothing personal may survive in the cache
+store.subscribe(() => clearApiCache());
+
+const copy = (data) => (data !== null && typeof data === "object" && typeof structuredClone === "function" ? structuredClone(data) : data);
+
+function cacheKey(url, auth) {
+  if (!auth) return `P ${url}`;
+  const session = store.getSession();
+  return `A ${session?.authToken ? `t:${session.authToken}` : `c:${session?.driverId ?? ""}`} ${url}`;
+}
+
+async function request(path, options = {}) {
+  const { method = "GET", params, auth = false, adminToken } = options;
+  if (method !== "GET") {
+    // a change: whatever was read before may be stale now
+    clearApiCache();
+    try {
+      return await send(path, options);
+    } finally {
+      clearApiCache();
+    }
+  }
+  if (adminToken) return send(path, options);   // admin reads: always fresh
+  let url = path;
+  if (params) {
+    const qs = queryString(params);
+    if (qs) url += `?${qs}`;
+  }
+  const key = cacheKey(url, auth);
+  const isCatalog = !auth && PUBLIC_CATALOG.test(path);
+  if (isCatalog) {
+    const hit = kept.get(key);
+    if (hit && Date.now() - hit.at < CATALOG_TTL_MS) return copy(hit.data);
+    kept.delete(key);
+  }
+  let running = inflight.get(key);
+  if (!running) {
+    const started = generation;
+    running = send(path, options).then((data) => {
+      if (isCatalog && started === generation) kept.set(key, { at: Date.now(), data });
+      return data;
+    });
+    inflight.set(key, running);
+    const forget = () => { if (inflight.get(key) === running) inflight.delete(key); };
+    running.then(forget, forget);
+  }
+  return running.then(copy);
+}
+
+async function send(path, { method = "GET", params, body, auth = false, adminToken, headers: extraHeaders } = {}) {
   let url = `${API_BASE_URL}${path}`;
   if (params) {
-    const qs = new URLSearchParams(
-      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
-    ).toString();
+    const qs = queryString(params);
     if (qs) url += `?${qs}`;
   }
 
@@ -75,6 +161,7 @@ async function request(path, { method = "GET", params, body, auth = false, admin
   }
 
   if (res.status === 401 && !adminToken) {
+    clearApiCache();
     store.signOut();
     throw new ApiError(t("Session expired — sign in again."), 401);
   }
@@ -97,6 +184,10 @@ async function request(path, { method = "GET", params, body, auth = false, admin
   if (res.status === 204) return null;
   return res.json();
 }
+
+// V1.0.5: driver profiles that came along with a /driver/<name> lookup (driverBySlug(..., "profile")),
+// handed to the page's driverProfile() call once
+const primedProfiles = new Map();
 
 export const api = {
   registerDriver(displayName, registrationSecret) {
@@ -190,8 +281,12 @@ export const api = {
 
   // Operator details, minimum age and registration mode for the legal pages
   // Readable links — the driver / team a /driver/<name> or /team/<name> address names
-  driverBySlug(slug) {
-    return request(`/api/v1/public/drivers/by-slug/${encodeURIComponent(slug)}`);
+  // V1.0.5: include="profile" brings the whole profile along — kept for the driver page's own call
+  // (driverProfile below), so /driver/<name> needs one request instead of two in a row
+  async driverBySlug(slug, include) {
+    const found = await request(`/api/v1/public/drivers/by-slug/${encodeURIComponent(slug)}`, { params: { include } });
+    if (found && found.profile) primedProfiles.set(String(found.driver_id), found.profile);
+    return found;
   },
 
   teamBySlug(slug) {
@@ -241,16 +336,22 @@ export const api = {
     });
   },
 
-  classLeaderboard(trackName, carClass, limit = 20) {
+  // V1.0.5 WP-E: `filters` = { days, teamId } — only laps of the last N days / only that team's drivers
+  classLeaderboard(trackName, carClass, limit = 20, filters = {}) {
     return request(`/api/v1/public/leaderboards/class/${encodeURIComponent(trackName)}/${encodeURIComponent(carClass)}`, {
-      params: { limit },
+      params: { limit, days: filters.days, team_id: filters.teamId },
     });
   },
 
-  carLeaderboard(trackName, carModel, limit = 20) {
+  carLeaderboard(trackName, carModel, limit = 20, filters = {}) {
     return request(`/api/v1/public/leaderboards/car/${encodeURIComponent(trackName)}/${encodeURIComponent(carModel)}`, {
-      params: { limit },
+      params: { limit, days: filters.days, team_id: filters.teamId },
     });
+  },
+
+  // V1.0.5 WP-E: the combination the leaderboard opens with (most drivers, then laps, in the last 30 days)
+  defaultLeaderboard(days = 30) {
+    return request("/api/v1/public/leaderboards/default", { params: { days } });
   },
 
   // Real track/class/car names, discovered from actual uploads — see
@@ -372,8 +473,14 @@ export const api = {
     return request("/api/v1/invitations/mine", { auth: true });
   },
 
-  driverProfile(driverId) {
-    return request(`/api/v1/public/drivers/${driverId}`);
+  // V1.0.5 WP-E: include="progress" adds the progress overview to the same answer (one request for the driver page)
+  driverProfile(driverId, include) {
+    const primed = include === "progress" ? primedProfiles.get(String(driverId)) : undefined;
+    if (primed) {
+      primedProfiles.delete(String(driverId));   // used once: the next visit asks the server again
+      return Promise.resolve(primed);
+    }
+    return request(`/api/v1/public/drivers/${driverId}`, { params: { include } });
   },
 
   // V1.0.3: best lap per day for one track + car model (no arguments: the most recently driven one)
@@ -477,6 +584,23 @@ export const api = {
     return request(`/api/v1/admin/laps/${lapId}/review`, { method: "POST", adminToken, body: { decision, note } });
   },
 
+  // V1.0.5: review in bulk, the map of a place, the automatic release
+  adminReviewGroups(adminToken) {
+    return request("/api/v1/admin/review/groups", { adminToken });
+  },
+
+  adminReviewBatch(adminToken, lapIds, decision, note) {
+    return request("/api/v1/admin/review/batch", { method: "POST", adminToken, body: { lap_ids: lapIds, decision, note } });
+  },
+
+  adminReviewOutline(adminToken, trackName) {
+    return request("/api/v1/admin/review/outline", { adminToken, params: { track_name: trackName } });
+  },
+
+  adminSetAutoRelease(adminToken, enabled, days) {
+    return request("/api/v1/admin/review/auto-release", { method: "PUT", adminToken, body: { enabled, days } });
+  },
+
   // Upload outcomes and the database/file consistency
   adminOperations(adminToken, hours = 24, { clientVersion, requestId } = {}) {
     return request("/api/v1/admin/operations", { adminToken, params: { hours, client_version: clientVersion || undefined, request_id: requestId || undefined } });
@@ -544,12 +668,15 @@ export const api = {
   // `maxPoints` bounds the points per series (server-side downsampling);
   // `start`/`end` (metres) ask for just one stretch of track.
   // `extra` = up to two more lap ids drawn over Lap 1 / Lap 2 (sides "c", "d").
-  analysisCompare({ lapA, lapB, channels, step, maxPoints, start, end, extra }) {
+  // V1.0.5: `include` = ["health", "events", "corner_history"] adds those answers to the response
+  // (`included`) — one request instead of four.
+  analysisCompare({ lapA, lapB, channels, step, maxPoints, start, end, extra, include }) {
     return request("/api/v1/analysis/compare", {
       auth: true,
       params: {
         lap_a: lapA, lap_b: lapB, channels: channels ? channels.join(",") : undefined, step, max_points: maxPoints, start, end,
         extra: extra && extra.length ? extra.join(",") : undefined,
+        include: include && include.length ? include.join(",") : undefined,
       },
     });
   },
@@ -630,6 +757,15 @@ export const api = {
     return request("/api/v1/analysis/sessions", { auth: true, params: { track_name: trackName, car_model: carModel, limit } });
   },
 
+  // ---- V1.0.5 — dashboard sessions + session report (server/api/v1/dashboard.py)
+  dashboardSessions({ limit = 10, offset = 0 } = {}) {
+    return request("/api/v1/dashboard/sessions", { auth: true, params: { limit, offset } });
+  },
+
+  shareSessionReport(keyLapId) {
+    return request("/api/v1/dashboard/session-report/share", { method: "POST", auth: true, body: { key_lap_id: keyLapId } });
+  },
+
   // ---- V0.9.4 — Stint Analyzer (server/api/v1/stints.py)
   stintSessions({ driverId, trackName, carModel, limit } = {}) {
     return request("/api/v1/stints/sessions", {
@@ -637,8 +773,9 @@ export const api = {
     });
   },
 
-  stintSession(lapId) {
-    return request("/api/v1/stints/session", { auth: true, params: { lap_id: lapId } });
+  // V1.0.5: include = "rule_sets,compare,team,note" brings what the page needs in the same answer
+  stintSession(lapId, { include } = {}) {
+    return request("/api/v1/stints/session", { auth: true, params: { lap_id: lapId, include } });
   },
 
   stintDrivers({ trackName, carModel }) {
@@ -663,9 +800,15 @@ export const api = {
     return request(`/api/v1/admin/rule-sets/${id}`, { method: "DELETE", adminToken });
   },
 
+  // V1.0.5: outline + my best lap of several layouts in one answer (server/api/v1/circuits.py)
+  circuitCards(trackNames) {
+    return request("/api/v1/circuits/cards", { auth: true, params: { track_name: trackNames } });
+  },
+
   analysisOutline(trackName) {
     return request("/api/v1/circuits/outline", { auth: true, params: { track_name: trackName } });
   },
 };
 
 export { ApiError };
+export { request as apiRequest };   // V1.0.5 WP-G: for core/training_api.js

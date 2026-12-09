@@ -222,10 +222,49 @@ class LapSeries:
     orientation: Orientation
     available: set = field(default_factory=set)  # logical columns the file offers
     axis: dict = field(default_factory=dict)      # Distance_axis() stats
+    # V1.0.5: where the lap's time base becomes plausible (see clean_start); None = from dist[0]
+    clean_from: Optional[float] = None
 
     @property
     def length(self) -> float:
         return float(self.dist[-1] - self.dist[0])
+
+    @property
+    def start(self) -> float:
+        """First metre with a trustworthy time base (comparisons start here)."""
+        first = float(self.dist[0])
+        return first if self.clean_from is None else max(first, float(self.clean_from))
+
+
+# V1.0.5 (F3): a recording that begins late. The client starts a lap's clock at its first sample;
+# usually that sample lies 2–12 m after the line. Some laps begin much later (Imola lap 1864: 28.9 m)
+# and their first samples run implausibly fast (16 m in 0.069 s ≙ 830 km/h) — LMU's distance and
+# the telemetry clock disagree for a moment after the line. Compared from there, the other lap
+# seemed to lose 0.15 s on the start/finish straight. Such a stretch is left out of comparisons.
+START_LATE_M = 20.0          # a recording that begins further than this after the line is flagged
+START_CHECK_M = 100.0        # implausible speeds are looked for this far after the first sample
+MAX_PLAUSIBLE_MPS = 125.0    # 450 km/h: faster than any car in LMU — the time base is wrong there
+
+
+def clean_start(dist: np.ndarray, t: np.ndarray) -> Optional[float]:
+    """The distance after the last implausibly fast step (> MAX_PLAUSIBLE_MPS between two kept samples)
+    within START_CHECK_M of the first sample; None when the start is plausible."""
+    if len(dist) < 3:
+        return None
+    near = int(np.searchsorted(dist, float(dist[0]) + START_CHECK_M, "right"))
+    d, tt = dist[:max(near, 2)], t[:max(near, 2)]
+    dt, dd = np.diff(tt), np.diff(d)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        fast = (dt <= 0) | (dd / np.where(dt > 0, dt, np.nan) > MAX_PLAUSIBLE_MPS)
+    hits = np.flatnonzero(fast & (dd > 0))
+    return float(d[hits[-1] + 1]) if len(hits) else None
+
+
+def start_report(series: "LapSeries") -> dict:
+    """{"start_offset_m", "clean_from_m", "late", "implausible"} for the views and the LLM digest."""
+    first = float(series.dist[0])
+    return {"start_offset_m": round(first, 1), "clean_from_m": round(series.start, 1),
+            "late": first > START_LATE_M, "implausible": series.clean_from is not None}
 
 
 def _monotonic_axis(lap_dist: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -322,7 +361,8 @@ def _load_lap_uncached(path: Path, wanted: Sequence[str]) -> LapSeries:
     if np.any(np.diff(t) < -1e-6):
         raise AnalysisError("Telemetry timestamps are not increasing.")
 
-    return LapSeries(dist=dist, raw=raw, orientation=calibrate_orientation(raw), available=available, axis=axis_stats)
+    return LapSeries(dist=dist, raw=raw, orientation=calibrate_orientation(raw), available=available, axis=axis_stats,
+                     clean_from=clean_start(dist, t))
 
 
 # ---------------------------------------------------------------------------
@@ -347,7 +387,8 @@ def make_grid(lo: float, hi: float, step: float, max_points: int = MAX_GRID_POIN
 
 
 def common_range(a: LapSeries, b: LapSeries) -> Tuple[float, float]:
-    return max(float(a.dist[0]), float(b.dist[0])), min(float(a.dist[-1]), float(b.dist[-1]))
+    """The stretch both laps cover — V1.0.5: from where BOTH time bases are plausible (LapSeries.start)."""
+    return max(a.start, b.start), min(float(a.dist[-1]), float(b.dist[-1]))
 
 
 def resample(series: LapSeries, values: np.ndarray, grid: np.ndarray, discrete: bool) -> np.ndarray:
@@ -377,17 +418,49 @@ def time_at(series: LapSeries, grid: np.ndarray) -> np.ndarray:
     return np.interp(grid, series.dist, series.raw["t"])
 
 
-def delta_series(a: LapSeries, b: LapSeries, grid: np.ndarray) -> np.ndarray:
-    """See the module docstring for the convention."""
+def delta_series(a: LapSeries, b: LapSeries, grid: np.ndarray, rate: float = 0.0) -> np.ndarray:
+    """See the module docstring for the convention. `rate` (s per metre, V1.0.5): the calibration of
+    delta_calibration, spread linearly over the distance."""
     raw_delta = time_at(a, grid) - time_at(b, grid)
-    return raw_delta - raw_delta[0]
+    out = raw_delta - raw_delta[0]
+    return out + rate * (grid - grid[0]) if rate else out
+
+
+# V1.0.5 (F3a): the measured delta at the end of the lap and the official difference of the lap times
+# differ a little (where each recording begins and ends, the time base of the first samples). Up to
+# V1.0.4 the header showed the official −0.321 s, the delta chart −0.170 s and the corner table
+# −0.168 s for the same two laps. Now the residual is spread linearly over the common stretch, so
+# all three show the official difference, and the residual is reported as the measurement
+# uncertainty. A residual above CALIBRATION_MAX_S is not spread (the laps are then not comparable
+# that way — a pit stop, a reset); it is reported, and the views say so.
+CALIBRATION_MAX_S = 0.5
+
+
+def delta_calibration(a: LapSeries, b: LapSeries, lap_time_a: Optional[float], lap_time_b: Optional[float]) -> Optional[dict]:
+    """-> {"official_s", "measured_s", "residual_s", "applied", "rate_s_per_km", "from_m", "to_m"} or None
+    (no lap times, no common stretch). measured = delta at the end of the common stretch."""
+    if not (lap_time_a and lap_time_b and lap_time_a > 0 and lap_time_b > 0):
+        return None
+    lo, hi = common_range(a, b)
+    if not hi - lo > 10.0:
+        return None
+    ends = np.array([lo, hi])
+    raw = time_at(a, ends) - time_at(b, ends)
+    measured = float(raw[1] - raw[0])
+    official = float(lap_time_a) - float(lap_time_b)
+    residual = official - measured
+    applied = abs(residual) <= CALIBRATION_MAX_S
+    return {"official_s": round(official, 3), "measured_s": round(measured, 3), "residual_s": round(residual, 3),
+            "applied": bool(applied), "rate_s_per_km": round(residual / (hi - lo) * 1000.0, 4) if applied else 0.0,
+            "from_m": round(lo, 1), "to_m": round(hi, 1),
+            "_rate": residual / (hi - lo) if applied else 0.0}
 
 
 def sector_distances(series: LapSeries, sector_times: Sequence[float]) -> List[float]:
     """Track distance at which the lap crossed sector 1 and sector 2, from the
     sector times the game reported (S1, S2, S3 — see client/telemetry/parser.py).
     Empty when the sector data is missing or does not fit the lap."""
-    if len(sector_times) < 2:
+    if len(sector_times) < 2 or sector_times[0] is None or sector_times[1] is None:  # None = missing (V1.0.5)
         return []
     s1, s2 = float(sector_times[0]), float(sector_times[1])
     if not (s1 > 0 and s2 > 0):

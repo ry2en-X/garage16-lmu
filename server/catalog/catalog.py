@@ -132,6 +132,43 @@ def venue_for(raw_track: str) -> str:
     return cleaned
 
 
+# V1.0.5 WP-E: words that say nothing about WHICH layout a raw track string is
+_LAYOUT_NOISE = {
+    "circuit", "international", "internacional", "nazionale", "autodromo", "autodrom", "raceway", "speedway",
+    "grand", "prix", "gp", "road", "course", "de", "la", "le", "of", "the", "do", "di", "des", "du", "and", "e",
+}
+
+
+def layout_label(raw_track: str) -> str:
+    """V1.0.5 WP-E: the short layout name of a raw LMU track string, "" for the plain/main layout.
+
+    "Silverstone Grand Prix Circuit - WEC/ELMS" -> "WEC/ELMS" (text after " - "), "Silverstone National
+    Circuit" -> "National", "Circuit de la Sarthe Mulsanne" -> "Mulsanne", "Bahrain Paddock Circuit" ->
+    "Paddock"; "Circuit de la Sarthe" / "Bahrain International Circuit" -> "". A track the catalog
+    does not know is its own venue and has no layout label."""
+    cleaned = (raw_track or "").strip()
+    venue = venue_for(cleaned)
+    if not cleaned or venue == cleaned:
+        return ""
+    if " - " in cleaned:
+        return cleaned.rsplit(" - ", 1)[1].strip()
+    known = _tokens(venue)
+    for display, keywords in VENUES:
+        if display == venue:
+            known |= set(keywords)
+    words = [w for w in re.split(r"[\s_]+", cleaned) if w]
+    rest = [w for w in words if not (_tokens(w) <= (known | _LAYOUT_NOISE)) or not _tokens(w)]
+    return " ".join(rest)
+
+
+def track_display_name(raw_track: str, venue_layout_count: int = 1) -> str:
+    """V1.0.5 WP-E: the one name every page shows for a raw track string: the venue name; where the
+    venue has several layouts that were driven, with the layout as an addition ("Silverstone · WEC")."""
+    venue = venue_for(raw_track)
+    layout = layout_label(raw_track) if venue_layout_count > 1 else ""
+    return f"{venue} · {layout}" if layout else venue
+
+
 def known_venue_names() -> List[str]:
     return [display for display, _ in VENUES]
 

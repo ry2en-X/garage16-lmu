@@ -21,7 +21,9 @@ import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import * as S from "../stints/stats.js";
 import { link } from "../core/link.js";
 import { navigate, routeQuery } from "../core/router.js";
-import { FLAG_HELP, FLAG_LABELS, createGroup, dash, dateOf, loadCharts, note } from "../stints/ui.js";
+import { FLAG_HELP, FLAG_LABELS, createGroup, dash, dateOf, loadCharts, makeCollapsible, note, slopeText } from "../stints/ui.js";
+import { navBar, summaryCard } from "../stints/section_summary.js";
+import { sessionNoteBox } from "../core/session_note.js";
 
 // ------------------------------------------------------------------ query
 
@@ -83,6 +85,7 @@ async function renderSessionList(container, driverId) {
   };
   for (const session of data.sessions) {
     const c = sessionCard(session);
+    sessionTrendStat(c, session);
     const open = el("a", { class: "btn", href: sessionLink(session) }, t("Open in the Stint Analyzer"));
     c.insertBefore(el("div", { class: "stint-open" }, open), c.children[1] || null);
     container.appendChild(c);
@@ -92,17 +95,39 @@ async function renderSessionList(container, driverId) {
   }
 }
 
+// V1.0.5: the "Trend" of a session card by the rule of the session page (server: /stints/sessions
+// "trend" — without the warm-up laps, "n.s." when its 95 % range includes 0). The card itself comes
+// from pages/sessions.js; only its Trend value is replaced. Without a "trend" (old server) it stays.
+export function sessionTrendStat(cardNode, session) {
+  if (!("trend" in session)) return;
+  const statNode = [...cardNode.querySelectorAll(".sess__stat")].find((n) => {
+    const label = n.querySelector(".sess__stat-label");
+    return label && label.textContent === t("Trend");
+  });
+  const value = statNode && statNode.querySelector(".sess__stat-value");
+  if (!value) return;
+  const tr = session.trend;
+  value.textContent = "";
+  if (!tr) value.appendChild(el("span", { class: "subtitle", title: t("At least {0} clean laps after the warm-up laps needed.", [S.MIN_DEGRADATION_LAPS]) }, dash));
+  else value.appendChild(slopeText({ slope: tr.per_lap, ci: tr.ci, significant: tr.significant }, { perLap: true }));
+  statNode.title = t("Theil–Sen slope of the clean lap times over the session, without the first two laps on each tyre set (warm-up): + = getting slower. In brackets: the 95 % range of the slope; n.s. = the range includes 0, no trend.");
+}
+
 // ------------------------------------------------------------------ one session
 
+export const SESSION_INCLUDE = "rule_sets,compare,team,note";
+
 const DEFAULT_STATE = () => ({ exclude: [...S.NOT_CLEAN_DEFAULT], outlierPct: S.DEFAULT_OUTLIER_PCT, window: 5, stint: null,
-  paceMode: "time", wheelValue: "temp", wearLimit: 50, fuelMargin: 1, compare: null });
+  paceMode: "time", wheelValue: "temp", wearLimit: 50, fuelMargin: 1, compare: null, open: {} });
 
 async function renderSession(container, lapId, compareLap) {
   const status = el("div", { class: "notice" }, t("Loading …"));
   container.appendChild(status);
   let data;
   try {
-    const [session] = await Promise.all([api.stintSession(lapId), loadCharts()]);
+    // V1.0.5 (A4): rule sets, the session list for the comparison and the team comparison come
+    // with the session — one request instead of five
+    const [session] = await Promise.all([api.stintSession(lapId, { include: SESSION_INCLUDE }), loadCharts()]);
     data = session;
   } catch (err) {
     status.className = "notice notice--error";
@@ -115,7 +140,14 @@ async function renderSession(container, lapId, compareLap) {
     back,
     el("div", {}, [
       el("h2", { class: "stint-head__title" }, `${trackLabel(data.track_name)} · ${data.car_model || dash}`),
-      el("div", { class: "subtitle" }, `${data.driver.name || ""} · ${dateOf(data.started)} – ${dateOf(data.ended)} · ${tp("{0} lap", "{0} laps", data.laps.length)}`),
+      el("div", { class: "subtitle" }, [
+        `${data.driver.name || ""} · ${dateOf(data.started)} – ${dateOf(data.ended)} · ${tp("{0} lap", "{0} laps", data.laps.length)}`,
+        // V1.0.5 (C6): every session of this track and car over time
+        data.car_model ? " · " : null,
+        data.car_model ? el("a", { href: link.training({ track: data.track_name, car: data.car_model, driver: data.driver.own ? undefined : data.driver.id }) }, t("History")) : null,
+      ]),
+      // V1.0.5 (C1): the set-up diary note of this session (editable for your own sessions)
+      data.laps.length ? sessionNoteBox({ lapId: data.laps[0].id, note: data.session_note ?? null, editable: !!data.driver.own }) : null,
     ]),
   ]));
   if (data.partial) container.appendChild(note(t("Another driver's session: only their valid laps are shown, so stints and pit stops may be incomplete."), "notice"));
@@ -132,10 +164,13 @@ async function renderSession(container, lapId, compareLap) {
   // One cursor and one zoom window for every chart over "lap in session" (V1.0.3); it outlives a
   // re-render, so changing a filter keeps the zoomed laps.
   const group = createGroup();
+  // V1.0.5 (B1): the head (figures + statements) and the section bar above the filters
+  const summary = el("div", { class: "stint-summary-slot" });
+  const nav = el("div", { class: "stint-nav-slot" });
   const body = el("div", { class: "stint-body" });
   const filters = el("div", { class: "stint-filters card" });
-  container.appendChild(filters);
-  container.appendChild(body);
+  container.append(summary, nav, filters, body);
+  const remember = (id, open) => { state.open[id] = open; };
   const rerender = () => {
     filters.innerHTML = "";
     filterBar(filters, data, state, rerender);
@@ -143,18 +178,43 @@ async function renderSession(container, lapId, compareLap) {
     for (const node of body.querySelectorAll(".schart")) if (node.dispose) node.dispose();
     body.innerHTML = "";
     const clean = S.cleanIds(data.laps, { exclude: state.exclude, outlierPct: state.outlierPct });
+    summary.innerHTML = "";
+    try {
+      summary.appendChild(summaryCard(data, clean, state));
+    } catch (err) {
+      summary.appendChild(el("div", { class: "notice notice--error" }, `${t("This section could not be shown")}: ${err.message}`));
+    }
     if (compareLap && !state.compare) state.compare = { lap: compareLap, driver: null, data: null };
-    const ctx = { data, state, clean, rerender, compareLap, group };
+    const ctx = { data, state, clean, rerender, compareLap, group, remember };
     for (const section of SECTIONS) {
       try {
         const node = section(ctx);
-        if (node) body.appendChild(node);
+        if (!node) continue;
+        body.appendChild(node);
+        if (node.id) makeCollapsible(node, !isOpen(node, data, state), (open) => remember(node.id, open));
       } catch (err) {
         body.appendChild(el("div", { class: "notice notice--error" }, `${t("This section could not be shown")}: ${err.message}`));
       }
     }
+    nav.innerHTML = "";
+    nav.appendChild(navBar(container, (id) => remember(id, true)));
   };
   rerender();
+}
+
+// ------------------------------------------------------------------ folding (V1.0.5, F5/E5)
+
+// LMU's session types: 10–13 race; 1–4 practice, 5–8 qualifying (0 test day, 9 warm-up).
+export const isRace = (type) => Number.isInteger(type) && type >= 10 && type <= 13;
+// what only matters in a race: folded in practice and qualifying (one click opens it)
+export const RACE_ONLY = ["stint-pits", "stint-forecast", "stint-strategy"];
+
+// Open or folded: what the user chose for this section last (kept over filter changes), else folded
+// when the section says it has nothing to say (data-collapsed) or only matters in a race.
+export function isOpen(node, data, state) {
+  if (node.id in state.open) return state.open[node.id];
+  if (node.getAttribute("data-collapsed") === "true") return false;
+  return !(Number.isInteger(data.session_type) && !isRace(data.session_type) && RACE_ONLY.includes(node.id));
 }
 
 function filterBar(box, data, state, rerender) {
@@ -187,7 +247,7 @@ function filterBar(box, data, state, rerender) {
   const win = el("select", { class: "input", "aria-label": t("Rolling average") }, [3, 5, 10].map((n) => el("option", { value: n, ...(n === state.window ? { selected: "selected" } : {}) }, tp("{0} lap", "{0} laps", n))));
   win.addEventListener("change", () => { state.window = Number(win.value); rerender(); });
   const reset = el("button", { type: "button", class: "btn btn--ghost" }, t("Reset filters"));
-  reset.addEventListener("click", () => { Object.assign(state, DEFAULT_STATE(), { compare: state.compare }); rerender(); });
+  reset.addEventListener("click", () => { Object.assign(state, DEFAULT_STATE(), { compare: state.compare, open: state.open }); rerender(); });
   box.appendChild(note(t("Charts: point at a lap to see every value of it in all charts, drag across a range to zoom (double-click: back), click a legend entry to hide it."), "stint-hint"));
   box.appendChild(el("div", { class: "stint-filters__row" }, [el("label", {}, [t("Rolling average over"), " ", win]), reset]));
 }

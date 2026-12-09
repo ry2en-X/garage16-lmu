@@ -144,7 +144,7 @@ class TeamLeaderboardEntry(BaseModel):
     driver_id: int
     driver_name: str
     lap_time: float
-    sector_times: List[float]
+    sector_times: List[Optional[float]]   # V1.0.5: null = sector not timed
     is_valid: bool
     uploaded_at: str
     delta_to_leader: float  # 0.0 for the leader themself

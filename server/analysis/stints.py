@@ -41,6 +41,7 @@ changes is applied at once without asking the server again.
 
 from __future__ import annotations
 
+import math
 import statistics
 from typing import Iterable, List, Optional, Sequence
 
@@ -53,6 +54,9 @@ MIN_CLEAN_FOR_PIT_LOSS = 3
 TYRE_JUMP_PCT = 2.0           # remaining tread up by 2 points from one lap to the next: new tyres
 REFUEL_JUMP_L = 1.0           # fuel level up by 1 l from one lap to the next: refuelled
 RACE_SESSIONS = range(10, 14)  # LMU mSession 10..13 = race
+
+WARMUP_TYRE_AGE = 2           # V1.0.5: laps 1 and 2 on a tyre set are warm-up laps, not in a trend
+MIN_TREND_LAPS = 4            # the same minimum as the web page (stats.js MIN_DEGRADATION_LAPS)
 
 NOT_CLEAN = ("invalid", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "outlier")
 FLAGS = ("invalid", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "wet", "damage",
@@ -71,6 +75,55 @@ def _mean(values: Iterable[Optional[float]], digits: int = 2) -> Optional[float]
 def _median(values: Iterable[Optional[float]], digits: int = 3) -> Optional[float]:
     values = [v for v in values if v is not None]
     return round(statistics.median(values), digits) if values else None
+
+
+def theil_sen(xs: Sequence[float], ys: Sequence[float]) -> Optional[dict]:
+    """Theil–Sen line (median of the pairwise slopes) with Sen's 95 % range of the slope — the same
+    rule, step by step, as web/js/stints/stats.js theilSen(), so the session list and the session
+    page show the same number. {"slope", "intercept", "n", "ci": (low, high) | None}."""
+    pts = [(float(x), float(y)) for x, y in zip(xs, ys) if _num(x) is not None and _num(y) is not None]
+    if len(pts) < 2:
+        return None
+    slopes = sorted((y2 - y1) / (x2 - x1) for i, (x1, y1) in enumerate(pts) for x2, y2 in pts[i + 1:] if x2 != x1)
+    if not slopes:
+        return None
+    slope = statistics.median(slopes)
+    intercept = statistics.median(y - slope * x for x, y in pts)
+    n = len(pts)
+    c = 1.96 * math.sqrt(n * (n - 1) * (2 * n + 5) / 18)
+    lo = math.floor((len(slopes) - c) / 2)
+    hi = math.ceil((len(slopes) + c) / 2) - 1
+    ci = (slopes[lo], slopes[hi]) if 0 <= lo <= hi < len(slopes) else None
+    return {"slope": slope, "intercept": intercept, "n": n, "ci": ci}
+
+
+def session_trend(rows: Sequence[dict]) -> Optional[dict]:
+    """V1.0.5: the lap-time trend of a session (rows from analyse_session, in the order driven):
+    Theil–Sen over the lap's place in the session through the clean laps WITHOUT the warm-up laps of
+    each tyre set (tyre age <= WARMUP_TYRE_AGE). `significant` = its 95 % range does not contain 0 —
+    otherwise the page shows "n.s." instead of the number. None with fewer than MIN_TREND_LAPS laps.
+    The same as web/js/stints/stats.js sessionTrend() with the default filter."""
+    xs, ys, warmup = [], [], 0
+    per_stint: dict = {}   # laps seen so far per stint: the stand-in for a missing tyre age
+    for i, row in enumerate(rows):
+        index = per_stint.get(row.get("stint"), 0)
+        per_stint[row.get("stint")] = index + 1
+        if not row.get("clean") or not row.get("lap_time"):
+            continue
+        age = row["tyre_age"] if _num(row.get("tyre_age")) is not None else index + 1
+        if age <= WARMUP_TYRE_AGE:
+            warmup += 1
+            continue
+        xs.append(i + 1)
+        ys.append(row["lap_time"])
+    if len(xs) < MIN_TREND_LAPS:
+        return None
+    fit = theil_sen(xs, ys)
+    if fit is None:
+        return None
+    ci = fit["ci"]
+    return {"per_lap": round(fit["slope"], 4), "ci": [round(ci[0], 4), round(ci[1], 4)] if ci else None,
+            "laps": fit["n"], "warmup": warmup, "significant": bool(ci and (ci[0] > 0 or ci[1] < 0))}
 
 
 def _compound(context: dict) -> Optional[str]:

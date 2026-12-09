@@ -11,7 +11,7 @@
 //     (laps, best lap, the records the session brought). Data: GET /leaderboard/recent (the
 //     server says which records each lap set).
 
-import { api } from "../core/api.js";
+import { api, assetUrl } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el, formatLapTime, formatDate, recordTypeLabel } from "../core/format.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
@@ -59,8 +59,8 @@ export async function renderLanding(container) {
   container.appendChild(el("h2", {}, t("See it in action")));
   container.appendChild(el("div", { class: "screens" }, SCREENS.map(([file, title, alt]) =>
     el("figure", { class: "screens__item" }, [
-      el("a", { href: `/img/screens/${file}.png`, target: "_blank", rel: "noopener" }, [
-        el("img", { src: `/img/screens/${file}.webp`, alt: alt(), loading: "lazy", width: "1280", height: "800", decoding: "async" }),
+      el("a", { href: assetUrl(`img/screens/${file}.png`), target: "_blank", rel: "noopener" }, [
+        el("img", { src: assetUrl(`img/screens/${file}.webp`), alt: alt(), loading: "lazy", width: "1280", height: "800", decoding: "async" }),
       ]),
       el("figcaption", {}, title()),
     ]))));

@@ -21,6 +21,7 @@ import { el } from "../core/format.js";
 import { formatDelta, formatMetres, LAP_COLORS, WHEEL_LABEL } from "./model.js";
 import { historyFor, historySentences, PHASE_LABELS } from "./corner_detail.js";
 
+import { helpNote } from "./help.js";
 import { t } from "../core/i18n.js";
 
 export const COACH = { minLoss: 0.03, brakeM: 5, minSpeedKmh: 2, throttleM: 10, exitKmh: 3, maxCorners: 5, maxStrengths: 3 };
@@ -35,8 +36,20 @@ export function pointUncertainty(a, b, key) {
   return r(a) + r(b);
 }
 
+// V1.0.5 WP-B (F6): a lock-up in ONE lap is a driving matter. Brake bias is a setup change and is
+// only suggested when the same wheel locks in the same corner in at least LOCK_SETUP.min of the last
+// LOCK_SETUP.of laps. lockHistory: {laps: recent laps looked at (incl. Lap 1, at most LOCK_SETUP.of),
+// wheels: {fl: laps with a lock-up of that wheel in this corner, ...}} — the server does not deliver
+// it yet (lock-ups are measured from Lap 1's file only), so today every lock-up gets the driving hint.
+export const LOCK_SETUP = Object.freeze({ min: 3, of: 5 });
+
+export function lockupRepeated(lockHistory, wheel) {
+  if (!lockHistory || !lockHistory.wheels || !(lockHistory.laps > 0) || lockHistory.laps > LOCK_SETUP.of) return false;
+  return (lockHistory.wheels[wheel] || 0) >= LOCK_SETUP.min;
+}
+
 // Pure: the hints for one corner, from Lap 1's (a) and Lap 2's (b) measurements.
-export function cornerHints(corner, lockups = []) {
+export function cornerHints(corner, lockups = [], lockHistory = null) {
   const { a, b } = corner;
   const hints = [];
   const brakeNeed = Math.max(COACH.brakeM, pointUncertainty(a, b, "brake"));
@@ -63,15 +76,23 @@ export function cornerHints(corner, lockups = []) {
   if (num(a.exit) && num(b.exit) && a.exit < b.exit - COACH.exitKmh) {
     hints.push({ kind: "exit_speed", value: b.exit - a.exit, text: t("Exit {0} km/h faster ({1} instead of {2} km/h) — it pays off on the following straight.", [(b.exit - a.exit).toFixed(1), b.exit.toFixed(1), a.exit.toFixed(1)]) });
   }
+  const seen = new Set();
   for (const lock of lockups) {
-    hints.push({ kind: "lockup", value: lock.peak, text: t("{0} locks in the braking zone at {1} — less brake pressure or more rear bias.", [WHEEL_LABEL[lock.wheel] || lock.wheel, formatMetres(lock.at)]) });
+    const wheel = WHEEL_LABEL[lock.wheel] || lock.wheel;
+    if (lockupRepeated(lockHistory, lock.wheel)) {
+      if (seen.has(lock.wheel)) continue;
+      seen.add(lock.wheel);
+      hints.push({ kind: "lockup_setup", value: lock.peak, text: t("{0} locks in this braking zone in {1} of your last {2} laps — less brake pressure, or move the brake bias to the rear.", [wheel, lockHistory.wheels[lock.wheel], lockHistory.laps]) });
+    } else {
+      hints.push({ kind: "lockup", value: lock.peak, text: t("{0} locks in the braking zone at {1} — press the brake a little less hard at the start of braking or release it sooner.", [wheel, formatMetres(lock.at)]) });
+    }
   }
   return hints;
 }
 
 // Which phase of the corner a hint belongs to.
 export const HINT_PHASE = {
-  brake_later: "braking", overbraking: "braking", lockup: "braking",
+  brake_later: "braking", overbraking: "braking", lockup: "braking", lockup_setup: "braking",
   min_speed: "apex", throttle_earlier: "exit", throttle_missing: "exit", exit_speed: "exit",
 };
 
@@ -86,14 +107,15 @@ export function hintsByPhase(corner, hints) {
 }
 
 // Pure: the corners where Lap 1 loses most (with hints) and where it is strongest.
-//   corners: /compare's "corners"; lockups: Lap 1's measured lock-ups [{at, wheel, peak}]
-export function coachingPlan(corners, lockups = []) {
+//   corners: /compare's "corners"; lockups: Lap 1's measured lock-ups [{at, wheel, peak}];
+//   lockHistoryFor(corner): the corner's lock-up history (see LOCK_SETUP), or null
+export function coachingPlan(corners, lockups = [], lockHistoryFor = () => null) {
   const withLocks = (c) => lockups.filter((l) => l.at >= c.start && l.at <= c.end);
   const losses = corners
     .filter((c) => c.delta >= COACH.minLoss)
     .sort((x, y) => y.delta - x.delta)
     .slice(0, COACH.maxCorners)
-    .map((c) => ({ corner: c, hints: cornerHints(c, withLocks(c)) }));
+    .map((c) => ({ corner: c, hints: cornerHints(c, withLocks(c), lockHistoryFor(c)) }));
   const strengths = corners
     .filter((c) => c.delta <= -COACH.minLoss)
     .sort((x, y) => x.delta - y.delta)
@@ -165,7 +187,7 @@ export function renderCoaching(widget, ctx) {
         plan.strengths.map((c) => t("corner {0} ({1} s)", [c.n, formatDelta(c.delta)])).join(" · "),
       ]));
     }
-    body.appendChild(el("div", { class: "subtitle coach__caption" }, t("Each hint compares values measured on both laps (braking point, minimum, full-throttle point, exit speed, wheel lock-ups). Lap 2 is the reference. The time per phase is measured; the phases add up to the corner's time. ± is the measuring accuracy of a point: a difference smaller than that is never called a hint.")));
+    body.appendChild(helpNote(t("Each hint compares values measured on both laps (braking point, minimum, full-throttle point, exit speed, wheel lock-ups). Lap 2 is the reference. The time per phase is measured; the phases add up to the corner's time. ± is the measuring accuracy of a point: a difference smaller than that is never called a hint.")));
   }
   const off = ctx.events ? ctx.events.subscribe(render) : () => {};
   render();

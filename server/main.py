@@ -35,8 +35,10 @@ from server.api.v1 import (
     leaderboard,
     legal,
     llm,
+    notes_goals,
     page_content,
     stints,
+    dashboard,
     teams,
     telemetry,
     web_sessions,
@@ -52,7 +54,7 @@ from server.core.database import Base, SessionLocal, engine
 from server.core.versioning import is_client_outdated
 from server.core.env import env
 
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 
 
 def _configure_logging() -> None:
@@ -283,7 +285,7 @@ HEALTH_PATHS = frozenset(p + s for p in ("", API_V1) for s in ("/health", "/heal
 for _router in (
     telemetry.router, analysis.router, circuits.router, stints.router, leaderboard.router, accounts.router,
     web_sessions.router, account_data.router, teams.router, team_invitations_router, invitations_router, admin.router, drivers.router,
-    legal.router, pages.router, page_content.router, llm.router,
+    legal.router, pages.router, page_content.router, llm.router, dashboard.router, notes_goals.router,
 ):
     app.include_router(_router, prefix=API_V1)
 

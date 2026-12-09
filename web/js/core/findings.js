@@ -51,6 +51,9 @@ export function findingText(f) {
     case "implausible_acceleration": return t("Implausible acceleration ({0} G)", [d.g ?? "?"]);
     case "frozen_samples": return t("{0} s of repeated samples while the time advanced", [d.seconds ?? "?"]);
     case "telemetry_reused": return t("This exact file was already uploaded by another driver");
+    case "lap_time_whole_seconds": return d.telemetry_s !== undefined
+      ? t("Lap time exactly {0} s, sectors add up exactly (telemetry {1} s, difference {2} s)", [d.lap_time, d.telemetry_s, d.difference_s])
+      : t("Lap time exactly {0} s, sectors add up exactly", [d.lap_time]);
     case "check_failed": return t("The check could not run on this file");
     case "unsupported_inputs": return t("Check inputs from a newer server version");
     default: return f.code;
@@ -89,6 +92,7 @@ export function ruleTitle(code) {
     implausible_acceleration: t("Implausible acceleration"),
     frozen_samples: t("Repeated samples"),
     telemetry_reused: t("File uploaded by another driver"),
+    lap_time_whole_seconds: t("Lap time on whole seconds"),
     check_failed: t("Check failed"),
     unsupported_inputs: t("Check inputs from a newer server"),
   }[code] || code;

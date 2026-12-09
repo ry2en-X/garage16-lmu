@@ -660,3 +660,53 @@ def _redirects_for(session, obj, changes) -> None:
             session.add(SlugRedirect(kind=kind, slug=old_slug, target_id=obj.id))
         else:
             existing.target_id = obj.id
+
+
+# ---------------------------------------------------------------------------------------------
+# V1.0.5 WP-G: set-up diary (a note per session) and lap-time goals (per track and car model)
+# ---------------------------------------------------------------------------------------------
+
+class SessionNote(Base):
+    """A driver's note on one driving session (set-up name + free text). A session is what
+    server/analysis/lap_insights.group_sessions makes of the driver's laps; it has no row of its
+    own, so the note keeps the session's identity: track, car model, session type and the time of
+    the session's FIRST lap (`session_start`, recorded_at). Laps that are added later at the END
+    of the session do not change that; a note is found again by "the session that contains
+    session_start" (server/analysis/training_history.py match_notes)."""
+
+    __tablename__ = "session_notes"
+    __table_args__ = (
+        UniqueConstraint("driver_id", "track_name", "car_model", "session_type", "session_start",
+                         name="uq_session_note_session"),
+        Index("ix_session_notes_driver_track", "driver_id", "track_name"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False)
+    track_name = Column(String, nullable=False)
+    car_model = Column(String, nullable=False)
+    session_type = Column(Integer, nullable=False)
+    session_start = Column(Integer, nullable=False)
+    setup_name = Column(String(80), nullable=True)
+    text = Column(String(2000), nullable=True)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class TrackGoal(Base):
+    """A driver's lap-time goal for one track and car model (laps.car_model, else laps.car_name).
+    `sector_times` (optional) holds the three sector goals; then target_time is their sum."""
+
+    __tablename__ = "track_goals"
+    __table_args__ = (UniqueConstraint("driver_id", "track_name", "car_model", name="uq_track_goal"),)
+
+    id = Column(Integer, primary_key=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, index=True)
+    track_name = Column(String, nullable=False)
+    car_model = Column(String, nullable=False)
+    target_time = Column(Float, nullable=False)
+    sector_times = Column(JSON, nullable=True)
+    # the driver's best valid lap on this combination when the goal was set: the progress bar runs from here
+    start_time = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)

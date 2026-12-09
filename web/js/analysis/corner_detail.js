@@ -12,13 +12,36 @@
 import { el, formatLapTime } from "../core/format.js";
 import { formatDelta, formatMetres, LAP_COLORS } from "./model.js";
 
-import { t, tp } from "../core/i18n.js";
+import { helpNote } from "./help.js";
+import { locale, t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
 
 const noop = () => {};
 const num = (v) => v !== null && v !== undefined && Number.isFinite(v);
 const tone = (v) => (v > 0 ? "analysis-diff--loss" : v < 0 ? "analysis-diff--gain" : "");
 export const HISTORY_MATCH_M = 40;   // a stored corner is "the same corner" within this distance of the apex
+
+export const OUTLIER_SHARE = 0.15;   // V1.0.5: a lap whose minimum speed is > 15 % below the median is a spin / off, not a way of driving
+
+// LMU session types: 0 test day, 1-4 practice, 5-8 qualifying, 9 warm-up, 10-13 race
+export function sessionLabel(type) {
+  if (!Number.isInteger(type)) return "";
+  if (type >= 10) return t("Race");
+  if (type >= 5 && type <= 8) return t("Qualifying");
+  if (type === 9) return t("Warm-up");
+  return t("Practice");
+}
+
+// "8 Dec · Race" — which session an earlier lap belongs to (a bare lap number repeats every session)
+export function historyWhen(lap) {
+  const parts = [];
+  if (lap && Number.isFinite(lap.recorded_at) && lap.recorded_at > 0) {
+    parts.push(new Date(lap.recorded_at * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "2-digit" }));
+  }
+  const kind = sessionLabel(lap && lap.session_type);
+  if (kind) parts.push(kind);
+  return parts.join(" · ");
+}
 
 export const PHASE_LABELS = () => ({ braking: t("Braking"), entry: t("Turn-in"), apex: t("Apex"), exit: t("Exit"), straight: t("Straight after") });
 
@@ -60,7 +83,20 @@ export function historyFor(corner, history) {
     }
     if (best) out.push({ lap, brake: best.row[1], min: best.row[2], throttle: best.row[3], exit: best.row[4] });
   }
-  return out;
+  return dropOutliers(out);
+}
+
+// V1.0.5: a lap that spun or went off has a minimum speed far below the others — it neither belongs
+// in the table nor in "in 4 of your last 10 laps the minimum speed was higher". Needs 3 laps to
+// know what is usual. The dropped ones stay on `.outliers`.
+export function dropOutliers(rows) {
+  const speeds = rows.map((r) => r.min).filter(num).sort((x, y) => x - y);
+  if (speeds.length < 3) return Object.assign(rows, { outliers: [] });
+  const mid = speeds.length >> 1;
+  const median = speeds.length % 2 ? speeds[mid] : (speeds[mid - 1] + speeds[mid]) / 2;
+  const limit = median * (1 - OUTLIER_SHARE);
+  const kept = rows.filter((r) => !(num(r.min) && r.min < limit));
+  return Object.assign(kept, { outliers: rows.filter((r) => num(r.min) && r.min < limit) });
 }
 
 // Plain sentences comparing Lap 1 with the driver's earlier laps in this corner. Only counts —
@@ -88,7 +124,9 @@ export function historySentences(corner, rows) {
 // when the window comes into view — it sits at the bottom of the standard layout, and many visits
 // never scroll there.
 export function renderLine(widget, ctx) {
-  const body = el("div", { class: "linemap-slot" }, el("div", { class: "notice" }, t("Loading …")));
+  // V1.0.5: "Loading …" only once loading really starts (it starts when the window scrolls into view)
+  const lazy = typeof IntersectionObserver === "function";
+  const body = el("div", { class: "linemap-slot" }, el("div", { class: "notice linemap-slot__wait" }, lazy ? t("Loads when you scroll here") : t("Loading …")));
   const card = el("div", { class: "card" }, [el("h2", {}, t("Racing lines")), body]);
   let map = null;
   let gone = false;
@@ -96,6 +134,10 @@ export function renderLine(widget, ctx) {
   const start = () => {
     if (observer) observer.disconnect();
     observer = null;
+    if (lazy) {
+      body.innerHTML = "";
+      body.appendChild(el("div", { class: "notice" }, t("Loading …")));
+    }
     import("./linemap.js").then(({ createLineMap }) => {
       if (gone) return;
       map = createLineMap(ctx.mapState || ctx.state, {
@@ -141,12 +183,25 @@ const ROWS = () => [
   ["accel_exit", t("Acceleration after the apex"), (v) => `${v.toFixed(2)} G`, "higher", false],
 ];
 
+// V1.0.5 WP-B (F6): the difference is taken from the values AS SHOWN (rounded to the digits the
+// table displays) — "Braking distance 90 m / 86 m / +5 m" came from 89.6 − 84.9 = 4.7. Pure.
+const METRE_KEYS = ["brake", "turn_in", "apex", "throttle_on", "throttle_50", "throttle", "brake_len", "trail_m", "coast_m"];
+const DIFF_DIGITS = { brake_max: 0, brake_pressure_max: 0, brake_at_turn_in: 0, decel_peak: 2, accel_exit: 2 };
+export function metricDiff(key, a, b) {
+  if (!num(a) || !num(b)) return null;
+  const metres = METRE_KEYS.includes(key);
+  const digits = metres ? 0 : (DIFF_DIGITS[key] ?? 1);
+  const shown = (v) => Number(v.toFixed(digits));
+  const d = shown(a) - shown(b);
+  if (Math.abs(d) < 0.5 * 10 ** -digits) return { d: 0, text: "±0" };
+  return { d, text: `${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(digits)}${metres ? " m" : ""}` };
+}
+
 function diffCell(key, a, b, better) {
-  if (!num(a) || !num(b)) return el("td", {}, "—");
-  const d = a - b;
-  if (Math.abs(d) < 1e-9) return el("td", {}, "±0");
-  const metres = ["brake", "turn_in", "apex", "throttle_on", "throttle_50", "throttle", "brake_len", "trail_m", "coast_m"].includes(key);
-  const text = metres ? `${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(0)} m` : `${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(key.startsWith("decel") || key === "accel_exit" ? 2 : 1)}`;
+  const diff = metricDiff(key, a, b);
+  if (!diff) return el("td", {}, "—");
+  if (diff.d === 0) return el("td", {}, "±0");
+  const { d, text } = diff;
   let cls = "";
   if (better === "higher") cls = d > 0 ? "analysis-diff--gain" : "analysis-diff--loss";
   if (better === "lower") cls = d < 0 ? "analysis-diff--gain" : "analysis-diff--loss";
@@ -233,13 +288,17 @@ export function renderCornerDetail(widget, ctx) {
           el("tbody", {}, [
             el("tr", { class: "cdetail__now" }, [t("Lap 1 (this)"), num(c.a.brake) ? formatMetres(c.a.brake) : "—", num(c.a.min) ? `${c.a.min.toFixed(1)}` : "—", num(c.a.throttle) ? formatMetres(c.a.throttle) : "—", num(c.a.exit) ? `${c.a.exit.toFixed(1)}` : "—"].map((v) => el("td", {}, v))),
             ...matched.map((r) => el("tr", {}, [
-              el("td", {}, el("a", { href: link.analysis({ a: r.lap.id }), title: formatLapTime(r.lap.lap_time) }, t("lap #{0}", [r.lap.lap_number]))),
+              el("td", {}, el("a", { href: link.analysis({ a: r.lap.id }), title: `${formatLapTime(r.lap.lap_time)} · ${t("lap #{0}", [r.lap.lap_number])}` }, [historyWhen(r.lap) || "—", el("span", { class: "subtitle" }, ` · ${t("lap #{0}", [r.lap.lap_number])}`)])),
               el("td", {}, num(r.brake) ? formatMetres(r.brake) : "—"), el("td", {}, num(r.min) ? r.min.toFixed(1) : "—"),
               el("td", {}, num(r.throttle) ? formatMetres(r.throttle) : "—"), el("td", {}, num(r.exit) ? r.exit.toFixed(1) : "—"),
             ])),
           ]),
         ]));
         for (const s of sentences) historySlot.appendChild(el("div", { class: "cdetail__history-line" }, s));
+        if (matched.outliers && matched.outliers.length) {
+          historySlot.appendChild(el("div", { class: "subtitle cdetail__history-outliers" },
+            tp("{0} earlier lap left out (minimum speed far below your usual — spin or off track).", "{0} earlier laps left out (minimum speed far below your usual — spin or off track).", matched.outliers.length)));
+        }
       }).catch(() => {
         if (!alive) return;
         historySlot.innerHTML = "";
@@ -282,7 +341,7 @@ export function renderSectors(widget, ctx) {
     ]);
     body.appendChild(line(t("Best sectors of the session (calculated):"), res.session_ideal, res.potential_session));
     body.appendChild(line(t("Your best sectors here with this car (calculated):"), res.personal_ideal, res.potential_personal));
-    body.appendChild(el("div", { class: "subtitle" }, t("The sum of best sectors is calculated from sectors of different laps — never driven as one lap. Green: the session's fastest sector.")));
+    body.appendChild(helpNote(t("The sum of best sectors is calculated from sectors of different laps — never driven as one lap. Green: the session's fastest sector.")));
   }).catch((err) => {
     if (!alive) return;
     body.innerHTML = "";

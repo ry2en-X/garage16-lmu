@@ -291,7 +291,7 @@ def test_the_response_uses_per_channel_precision(client):
     assert all(isinstance(x, int) for x in body["channels"]["rpm"]["a"] if x is not None)
     assert decimals(body["channels"]["lat_g"]["a"]) <= 3
     assert decimals(body["delta"]) <= 3 and decimals(body["time"]["a"]) <= 3
-    assert body["analysis_version"] == ANALYSIS_CACHE_VERSION == 8  # 6 (telemetry-rate axis); 7 (point resolution); 8 (speed gaps)
+    assert body["analysis_version"] == ANALYSIS_CACHE_VERSION == 9  # 6 (telemetry-rate axis); 7 (point resolution); 8 (speed gaps); 9 (V1.0.5 delta calibration)
     assert isinstance(body["corners"], list)
     assert set(body["delta_facts"]) == {"window", "gain", "loss", "net"}
 

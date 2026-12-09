@@ -123,6 +123,11 @@ def _populate_everything(client) -> dict:
     received = client.post(f"/teams/{other_team['id']}/invitations", json={"invited_driver_id": subject["driver_id"]}, headers=_auth(third))
     assert received.status_code == 200, received.text  # invited = Subject
 
+    # V1.0.5: set-up diary note and goal
+    assert client.put("/api/v1/stints/session-note", json={"lap_id": lap, "setup_name": "Low wing"}, headers=_auth(subject)).status_code == 200
+    assert client.put("/api/v1/goals", json={"track_name": "Le Mans", "car_model": "Ferrari 499P", "target_time": 90.0},
+                      headers=_auth(subject)).status_code == 200
+
     # every FK table really has a row for Subject before we delete (so the
     # test can't pass vacuously)
     before = _rows_pointing_at(subject["driver_id"])

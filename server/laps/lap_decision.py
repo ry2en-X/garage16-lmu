@@ -266,10 +266,39 @@ def _frozen(columns: Dict[str, np.ndarray], tail: int, quality: dict) -> List[tl
     return out
 
 
+WHOLE_SECOND_TOLERANCE_S = 0.0005     # |t - round(t)| below this: "whole seconds" (236.9998 counts)
+WHOLE_SECOND_SECTOR_TOLERANCE_S = 0.0005
+
+
+def _whole_seconds(columns: Dict[str, np.ndarray], tail: int, lap_time, sector_times) -> List[tl.Finding]:
+    """V1.0.5: a lap time on whole seconds whose sectors add up exactly (S3 = time - S1 - S2). Real
+    LMU times are almost never that round; the three Le Mans laps 207.000 / 211.000 / 236.9998 looked
+    like that. A warning (severity info: the lap stays valid and keeps counting, review.whole_second_laps lists it
+    for the admin), never invalid. The telemetry's own duration is added when the file has one."""
+    if not isinstance(lap_time, (int, float)) or isinstance(lap_time, bool) or not np.isfinite(lap_time) or lap_time <= 0:
+        return []
+    if abs(lap_time - round(lap_time)) >= WHOLE_SECOND_TOLERANCE_S:
+        return []
+    if not (isinstance(sector_times, (list, tuple)) and len(sector_times) == 3 and all(
+            isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 for x in sector_times)):
+        return []        # sectors unknown: nothing to compare, and a round time alone proves nothing
+    if abs(float(sector_times[0]) + float(sector_times[1]) + float(sector_times[2]) - lap_time) >= WHOLE_SECOND_SECTOR_TOLERANCE_S:
+        return []
+    detail = {"lap_time": round(float(lap_time), 4)}
+    body = _body(columns, tail) if columns else None
+    if body is not None:
+        t = body[0][np.isfinite(body[0])]
+        if t.size >= 2:
+            seconds = float(t[-1] - t[0])
+            detail["telemetry_s"] = round(seconds, 3)
+            detail["difference_s"] = round(seconds - float(lap_time), 3)
+    return [_finding("lap_time_whole_seconds", detail=detail)]
+
+
 def assess(columns: Dict[str, np.ndarray], verdict: tl.Verdict, *, client_version: Optional[str] = None,
            tail_samples: int = 0, plausible: bool = True, plausibility_reasons: Iterable[str] = (),
            reused_by_others: int = 0, inputs_version: Optional[int] = None,
-           known_inputs_version: int = 1) -> tl.Verdict:
+           known_inputs_version: int = 1, lap_time=None, sector_times=None) -> tl.Verdict:
     """Adds the decision layer's findings to `verdict` (in place) and its record (`decision`).
     Returns the verdict."""
     findings: List[tl.Finding] = []
@@ -285,6 +314,7 @@ def assess(columns: Dict[str, np.ndarray], verdict: tl.Verdict, *, client_versio
         findings += _quality(t, d, v, quality)
         findings += _motion(t, d, v, quality)
         findings += _frozen(columns, tail_samples, quality)
+    findings += _whole_seconds(columns, tail_samples, lap_time, sector_times)
     if reused_by_others:
         findings.append(_finding("telemetry_reused", detail={"other_drivers": int(reused_by_others)}))
     if isinstance(inputs_version, int) and inputs_version > known_inputs_version:

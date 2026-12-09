@@ -42,6 +42,7 @@ assert.equal(tp("{0} / {1} team best held", "{0} / {1} team bests held", 3, [1, 
 
 // ---------------------------------------------------------------- German
 assert.equal(setLanguage("de"), true);
+await i18n.initLanguage();                                // V1.0.5: the German texts load only for German
 assert.equal(getLanguage(), "de");
 assert.equal(hasChosenLanguage(), true);
 assert.equal(localStorage.getItem("garage16_language"), "de", "the choice is kept in this browser");
@@ -130,6 +131,7 @@ const realSet = dom.window.Storage.prototype.setItem;
 const realGet = dom.window.Storage.prototype.getItem;
 dom.window.Storage.prototype.setItem = () => { throw new Error("quota"); };
 assert.equal(setLanguage("de"), true);
+await i18n.initLanguage();                                // V1.0.5: the German texts load only for German
 assert.equal(getLanguage(), "de", "kept in memory");
 dom.window.Storage.prototype.setItem = realSet;
 dom.window.Storage.prototype.getItem = () => { throw new Error("denied"); };

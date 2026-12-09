@@ -10,7 +10,13 @@
 //     Theil–Sen slope (the median of all pairwise slopes; Sen 1968, Theil 1950 — a textbook
 //     method, implemented here from its definition, no third-party code)
 
-export const MIN_FORECAST_LAPS = 5;
+// V1.0.5: a forecast needs 8 clean laps after the warm-up laps (5 were too few: 15 of 27 forecasts
+// on garage16.de lay more than 0.5 s under the session's best lap).
+export const MIN_FORECAST_LAPS = 8;
+// V1.0.5: the first laps on a tyre set (tyre age 1 and 2: out-lap, tyres and brakes warming up,
+// the driver finding the rhythm) are left out of every trend line — they measure the warm-up, not
+// tyres or fuel, and a line through them points far too steeply down.
+export const WARMUP_TYRE_AGE = 2;
 export const MIN_CORRELATION_LAPS = 8;
 export const MIN_DEGRADATION_LAPS = 4;
 export const MIN_SEPARATION_LAPS = 8;
@@ -116,6 +122,12 @@ export function theilSen(xs, ys) {
   return { slope, intercept, n, spread: mad(residuals), ci };
 }
 
+// V1.0.5: a slope counts as a trend only when its 95 % range lies on one side of zero. Without a
+// range (too few laps) nothing is significant.
+export function isSignificant(ci) {
+  return Array.isArray(ci) && finite(ci[0]) && finite(ci[1]) && (ci[0] > 0 || ci[1] < 0);
+}
+
 // Two-sided 95 % quantile of Student's t with df degrees of freedom (Cornish–Fisher expansion
 // around the normal quantile; within 0.5 % of the tables for df >= 3).
 export function t95(df) {
@@ -207,7 +219,8 @@ export function paceSummary(laps, clean, { window = 5 } = {}) {
     within_half_second: times.filter((v) => v - best <= 0.5).length,
     thirds: thirds(times),
     best_window: bestWindow(times, Math.min(window, times.length)),
-    trend: times.length >= MIN_DEGRADATION_LAPS ? theilSen(times.map((_, i) => i), times) : null,
+    // V1.0.5: without the warm-up laps, over the lap's place in the session, with `significant`
+    trend: sessionTrend(laps, clean),
     // Consistency WITHOUT the trend. A driver whose laps get 0.05 s slower every lap
     // (tyres) has a large stdev although every lap is exactly on the line — the spread of the
     // residuals around the Theil–Sen trend (robust: MAD × 1.4826 ≈ one sigma) is the
@@ -223,13 +236,59 @@ export function detrendedSpread(times) {
   return { sigma: 1.4826 * mad(residuals), n: times.length, trend: fit.slope };
 }
 
+// V1.0.5: the age of a lap on its tyre set (1 = first lap on the set). Laps of old ("basic")
+// clients have none: then the lap's place in its stint stands in (index 0 → 1).
+export function tyreAgeOf(lap, indexInStint) {
+  return finite(lap.tyre_age) ? lap.tyre_age : indexInStint + 1;
+}
+
+// V1.0.5: the clean laps of a stint a trend over the tyre age is drawn through — the warm-up laps
+// (tyre age <= WARMUP_TYRE_AGE) left out. Returns { points: [{ lap, age }], warmup: how many
+// clean laps were left out as warm-up laps }.
+export function stintTrendLaps(laps, clean, stintNumber) {
+  const points = [];
+  let warmup = 0;
+  laps.filter((l) => l.stint === stintNumber).forEach((l, i) => {
+    if (!clean.has(l.id) || !finite(l.lap_time)) return;
+    const age = tyreAgeOf(l, i);
+    if (age <= WARMUP_TYRE_AGE) { warmup += 1; return; }
+    points.push({ lap: l, age });
+  });
+  return { points, warmup };
+}
+
+// V1.0.5: lap time over the whole session — x is the lap's place in the session (1, 2, …, so a
+// filtered lap in between still counts as a lap driven), through the clean laps without the
+// warm-up laps of each tyre set. null with fewer than MIN_DEGRADATION_LAPS such laps.
+// `significant`: the 95 % range of the slope does not contain 0.
+export function sessionTrend(laps, clean) {
+  const xs = [];
+  const ys = [];
+  let warmup = 0;
+  const perStint = new Map();   // laps seen so far per stint: the stand-in for a missing tyre age
+  laps.forEach((l, i) => {
+    const key = l.stint === undefined || l.stint === null ? "" : l.stint;
+    const index = perStint.get(key) || 0;
+    perStint.set(key, index + 1);
+    if (!clean.has(l.id) || !finite(l.lap_time)) return;
+    if (tyreAgeOf(l, index) <= WARMUP_TYRE_AGE) { warmup += 1; return; }
+    xs.push(i + 1);
+    ys.push(l.lap_time);
+  });
+  if (xs.length < MIN_DEGRADATION_LAPS) return null;
+  const fit = theilSen(xs, ys);
+  return fit ? { ...fit, warmup, significant: isSignificant(fit.ci) } : null;
+}
+
 // Degradation per stint: Theil–Sen slope of clean lap time over tyre age (s per lap) — the
 // combined effect of tyres AND fuel burn-off (a lighter car is faster), labelled so.
+// V1.0.5: without the warm-up laps (stintTrendLaps); `significant` = the 95 % range of the slope
+// does not contain 0 — otherwise the page shows "n.s." instead of the number.
 export function degradation(laps, clean, stintNumber) {
-  const pts = laps.filter((l) => l.stint === stintNumber && clean.has(l.id) && finite(l.tyre_age));
-  if (pts.length < MIN_DEGRADATION_LAPS) return { ok: false, n: pts.length };
-  const fit = theilSen(pts.map((l) => l.tyre_age), pts.map((l) => l.lap_time));
-  return fit ? { ok: true, ...fit } : { ok: false, n: pts.length };
+  const { points, warmup } = stintTrendLaps(laps, clean, stintNumber);
+  if (points.length < MIN_DEGRADATION_LAPS) return { ok: false, n: points.length, warmup };
+  const fit = theilSen(points.map((p) => p.age), points.map((p) => p.lap.lap_time));
+  return fit ? { ok: true, ...fit, warmup, significant: isSignificant(fit.ci) } : { ok: false, n: points.length, warmup };
 }
 
 // Tyre age and fuel load separated — only possible with laps at different fuel levels for the
@@ -244,24 +303,52 @@ export function fuelCorrectedDegradation(laps, clean) {
 
 // ------------------------------------------------------------------ forecast
 
-// The next laps of a stint from its degradation line: predicted lap time with a band of
-// ±(1.5 × residual MAD × 1.4826) (≈ a robust 1.5-sigma band). Needs MIN_FORECAST_LAPS clean laps.
-export function forecastStint(laps, clean, stintNumber, ahead = [1, 5, 10]) {
-  const pts = laps.filter((l) => l.stint === stintNumber && clean.has(l.id) && finite(l.tyre_age));
-  if (pts.length < MIN_FORECAST_LAPS) return { ok: false, n: pts.length, needed: MIN_FORECAST_LAPS };
-  const fit = theilSen(pts.map((l) => l.tyre_age), pts.map((l) => l.lap_time));
-  if (!fit) return { ok: false, n: pts.length, needed: MIN_FORECAST_LAPS };
-  const lastAge = Math.max(...laps.filter((l) => l.stint === stintNumber && finite(l.tyre_age)).map((l) => l.tyre_age));
-  const band = Math.max(1.5 * 1.4826 * (fit.spread || 0), 0.05);
+// The next laps of a stint from its degradation line (V1.0.5 rules — before, 15 of 27 forecasts on
+// garage16.de lay more than 0.5 s under the session's best lap):
+//   * the line goes through the clean laps WITHOUT the warm-up laps (stintTrendLaps) and needs
+//     MIN_FORECAST_LAPS of them                                          → else reason "too_few"
+//   * a forecast only when the 95 % range of the slope lies on one side of 0 → else reason
+//     "no_trend" (with `faster`: the laps were still getting quicker) or "no_range" (no range)
+//   * the band = the scatter of the laps around the line (±1.5 × residual MAD × 1.4826, at least
+//     ±0.05 s) PLUS the uncertainty of the slope: the line turned to the ends of its 95 % range
+//     around the middle of the laps it was fitted through (its pivot), so the band widens with
+//     every lap further away from them
+//   * never faster than `floor` (the driver's best lap on this track with this car, or at least the
+//     session's best): the value and the band are held there and the point says `capped`
+// options: { ahead: [1, 5, 10], floor: seconds or null }. (An array as the 4th argument = ahead.)
+export function forecastStint(laps, clean, stintNumber, options = {}) {
+  const { ahead = [1, 5, 10], floor = null } = Array.isArray(options) ? { ahead: options } : options;
+  const { points, warmup } = stintTrendLaps(laps, clean, stintNumber);
+  const base = { ok: false, n: points.length, needed: MIN_FORECAST_LAPS, warmup };
+  if (points.length < MIN_FORECAST_LAPS) return { ...base, reason: "too_few" };
+  const fit = theilSen(points.map((p) => p.age), points.map((p) => p.lap.lap_time));
+  if (!fit) return { ...base, reason: "too_few" };
+  if (!fit.ci) return { ...base, reason: "no_range", slope: fit.slope };
+  if (!isSignificant(fit.ci)) return { ...base, reason: "no_trend", slope: fit.slope, ci: fit.ci, faster: fit.slope < 0 };
+  const members = laps.filter((l) => l.stint === stintNumber);
+  const lastAge = Math.max(...members.map((l, i) => tyreAgeOf(l, i)));
+  const pivot = median(points.map((p) => p.age));
+  const spread = Math.max(1.5 * 1.4826 * (fit.spread || 0), 0.05);
+  const limit = finite(floor) && floor > 0 ? floor : null;
+  const hold = (v) => (limit === null ? v : Math.max(v, limit));
+  const lineAt = (age) => fit.intercept + fit.slope * age;
   return {
     ok: true,
     estimated: true,
-    n: pts.length,
+    n: points.length,
+    warmup,
     slope: fit.slope,
+    ci: fit.ci,
+    floor: limit,
+    last_age: lastAge,
+    line_at_last: hold(lineAt(lastAge)),
     points: ahead.map((k) => {
       const age = lastAge + k;
-      const value = fit.intercept + fit.slope * age;
-      return { laps_ahead: k, tyre_age: age, lap_time: value, low: value - band, high: value + band };
+      const value = lineAt(age);
+      const d = Math.max(age - pivot, 0);
+      const low = value - spread - (fit.slope - fit.ci[0]) * d;
+      const high = value + spread + (fit.ci[1] - fit.slope) * d;
+      return { laps_ahead: k, tyre_age: age, lap_time: hold(value), low: hold(low), high: hold(high), capped: limit !== null && value < limit };
     }),
   };
 }

@@ -7,7 +7,7 @@ from two places with identical logic — not a speculative abstraction.
 
 from __future__ import annotations
 
-from typing import List, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
@@ -18,7 +18,9 @@ from server.laps.official import official_filter
 from server.laps.schemas import LeaderboardEntry
 
 
-def ranked_leaderboard(db: Session, filters: Sequence[ColumnElement], limit: int) -> List[LeaderboardEntry]:
+def ranked_leaderboard(
+    db: Session, filters: Sequence[ColumnElement], limit: int, sectors: bool = False
+) -> List[LeaderboardEntry]:
     """Each driver's single best *valid* lap matching `filters`, fastest
     first. Uses ROW_NUMBER() OVER (PARTITION BY driver_id ORDER BY
     lap_time, id) rather than a "GROUP BY driver_id, then join back on
@@ -59,6 +61,7 @@ def ranked_leaderboard(db: Session, filters: Sequence[ColumnElement], limit: int
         .limit(min(limit, 100))
     )
     rows = db.execute(stmt).all()
+    best = best_sectors_by_driver(db, filters, [r[1] for r in rows]) if sectors and rows else {}
     return [
         LeaderboardEntry(
             lap_id=lap_id,
@@ -69,6 +72,52 @@ def ranked_leaderboard(db: Session, filters: Sequence[ColumnElement], limit: int
             is_valid=is_valid,
             uploaded_at=uploaded_at.isoformat(),
             data_level=data_level_for_client_version(client_version),
+            best_sectors=best.get(driver_id, (None, None))[0],
+            theoretical_best=_theoretical(best.get(driver_id, (None, None))[0], lap_time) if sectors else None,
         )
         for lap_id, driver_id, lap_time, sector_times, is_valid, uploaded_at, client_version, display_name in rows
     ]
+
+
+def _positive(value) -> Optional[float]:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def best_sectors_by_driver(db: Session, filters: Sequence[ColumnElement], driver_ids: Sequence[int]) -> Dict[int, tuple]:
+    """V1.0.5 WP-E: {driver_id: ([best S1, S2, S3], None)} — each driver's fastest sector over all their
+    official laps matching `filters` (the same lap set as the ranking) in the car model of their fastest lap. One query, reduced in Python (the
+    sectors sit in a JSON column; reading them in SQL would tie this to one database). A sector that is null
+    or 0 (not timed) never counts as a best; a driver without any value for a sector gets None there."""
+    if not driver_ids:
+        return {}
+    rows = db.execute(
+        select(Lap.driver_id, Lap.sector_times, Lap.car_model, Lap.lap_time)
+        .where(official_filter(), *filters, Lap.driver_id.in_(list(driver_ids)))
+    ).all()
+    # Only the car model of the driver's fastest lap (review finding K2): on a CLASS board a driver may
+    # have driven several models — S1 of one car plus S2 of another is no lap any car could drive.
+    model_of: Dict[int, tuple] = {}
+    for driver_id, _sectors, car_model, lap_time in rows:
+        if lap_time and (driver_id not in model_of or lap_time < model_of[driver_id][1]):
+            model_of[driver_id] = (car_model, lap_time)
+    out: Dict[int, tuple] = {}
+    for driver_id, sector_times, car_model, _lap_time in rows:
+        current = out.setdefault(driver_id, ([None, None, None], None))[0]
+        if driver_id in model_of and car_model != model_of[driver_id][0]:
+            continue
+        if not isinstance(sector_times, list):
+            continue
+        for i, value in enumerate(sector_times[:3]):
+            value = _positive(value)
+            if value is not None and (current[i] is None or value < current[i]):
+                current[i] = value
+    return out
+
+
+def _theoretical(best: Optional[List[Optional[float]]], lap_time: float) -> Optional[float]:
+    """The sum of the three best sectors — only when all three exist, and never shown when it is
+    not plausible (the sum is slower than the lap itself, i.e. the sectors do not add up to the lap time)."""
+    if not best or any(v is None for v in best):
+        return None
+    total = round(sum(best), 3)
+    return min(total, lap_time) if total <= lap_time + 0.002 else None

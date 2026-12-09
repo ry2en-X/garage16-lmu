@@ -48,6 +48,16 @@ OUTLINE_POINTS = 600
 OUTLINE_CANDIDATES = 5
 
 
+def _lap_row(lap: Lap) -> dict:
+    return {
+        "id": lap.id, "lap_number": lap.lap_number, "lap_time": lap.lap_time,
+        "sector_times": lap.sector_times, "is_valid": lap.is_valid,
+        "track_name": lap.track_name, "car_name": lap.car_name, "car_model": lap.car_model,
+        "car_class": lap.car_class, "uploaded_at": lap.uploaded_at.isoformat() if lap.uploaded_at else None,
+        "data_level": data_level_for_client_version(lap.client_version),
+    }
+
+
 @router.get("/drivers/{driver_id}/laps")
 def driver_laps(
     driver_id: int,
@@ -74,16 +84,7 @@ def driver_laps(
     return {
         "driver_id": driver_id,
         "driver_name": target.display_name,
-        "laps": [
-            {
-                "id": lap.id, "lap_number": lap.lap_number, "lap_time": lap.lap_time,
-                "sector_times": lap.sector_times, "is_valid": lap.is_valid,
-                "track_name": lap.track_name, "car_name": lap.car_name, "car_model": lap.car_model,
-                "car_class": lap.car_class, "uploaded_at": lap.uploaded_at.isoformat() if lap.uploaded_at else None,
-                "data_level": data_level_for_client_version(lap.client_version),
-            }
-            for lap in laps
-        ],
+        "laps": [_lap_row(lap) for lap in laps],
     }
 
 
@@ -166,12 +167,12 @@ _OUTLINE_CACHE_LOCK = threading.Lock()
 _OUTLINE_CACHE_SIZE = 64
 
 
-def _outline_from_lap(lap: Lap) -> dict:
+def _outline_from_lap(lap: Lap, points: int = OUTLINE_POINTS) -> dict:
     path = _telemetry_file(lap)
     series = load_lap(path, ["speed"])
     if "pos_x" not in series.raw or "pos_z" not in series.raw:
         raise AnalysisError("This lap has no position data.")
-    grid, step = make_grid(float(series.dist[0]), float(series.dist[-1]), series.length / (OUTLINE_POINTS - 1))
+    grid, step = make_grid(float(series.dist[0]), float(series.dist[-1]), series.length / (points - 1))
     mirror, info = resolve_mirror(series)
     xy = track_xy(series, grid, mirror)
     sectors = sector_distances(series, lap.sector_times or [])
@@ -188,16 +189,9 @@ def _outline_from_lap(lap: Lap) -> dict:
     }
 
 
-@router.get("/circuits/outline")
-def circuit_outline(
-    track_name: str = Query(min_length=1, max_length=200),
-    viewer: Driver = Depends(get_current_driver),
-    db: Session = Depends(get_db),
-    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
-) -> dict:
-    """The shape of a layout, taken from its fastest valid lap that has position
-    data (no stored track files to maintain; a layout nobody has driven has no
-    outline). Includes the lap length and, when known, the sector boundaries."""
+def _outline_for_track(db: Session, track_name: str, points: int = OUTLINE_POINTS) -> dict:
+    """The outline of a layout from its fastest valid lap that has position data; HTTPException 404
+    when there is none."""
     candidates = db.execute(
         select(Lap).where(visible_filter(), Lap.track_name == track_name)
         .order_by(Lap.lap_time.asc(), Lap.id.asc()).limit(OUTLINE_CANDIDATES)
@@ -206,14 +200,14 @@ def circuit_outline(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No valid lap on this track yet.")
     last_error = "No lap with usable position data."
     for lap in candidates:
-        key = (lap.track_name, lap.id)
+        key = (lap.track_name, lap.id) if points == OUTLINE_POINTS else (lap.track_name, lap.id, points)
         with _OUTLINE_CACHE_LOCK:
             cached = _OUTLINE_CACHE.get(key)
             if cached is not None:
                 _OUTLINE_CACHE.move_to_end(key)
                 return cached
         try:
-            outline = _outline_from_lap(lap)
+            outline = _outline_from_lap(lap, points)
         except HTTPException as exc:  # file gone / outside storage: try the next lap
             last_error = str(exc.detail)
             continue
@@ -226,6 +220,59 @@ def circuit_outline(
                 _OUTLINE_CACHE.popitem(last=False)
         return outline
     raise HTTPException(status.HTTP_404_NOT_FOUND, last_error)
+
+
+@router.get("/circuits/outline")
+def circuit_outline(
+    track_name: str = Query(min_length=1, max_length=200),
+    viewer: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """The shape of a layout, taken from its fastest valid lap that has position
+    data (no stored track files to maintain; a layout nobody has driven has no
+    outline). Includes the lap length and, when known, the sector boundaries."""
+    return _outline_for_track(db, track_name)
+
+
+CARD_POINTS = 240
+CARD_MAX_TRACKS = 30
+
+
+@router.get("/circuits/cards")
+def circuit_cards(
+    track_name: List[str] = Query(min_length=1, max_length=CARD_MAX_TRACKS),
+    viewer: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per
+    layout) — the outline (a small one, 240 points) and the signed-in driver's own best valid lap there.
+    {"tracks": {track_name: {"outline": {...} | null, "error": str | null, "status": int | null,
+    "my_best": lap row | null}}}"""
+    names = list(dict.fromkeys(n for n in track_name if 0 < len(n) <= 200))
+    mine: Dict[str, Lap] = {}
+    if names:
+        fastest = (
+            select(Lap.track_name.label("track_name"), func.min(Lap.lap_time).label("best"))
+            .where(Lap.driver_id == viewer.id, Lap.is_valid.is_(True), Lap.track_name.in_(names))
+            .group_by(Lap.track_name).subquery()
+        )
+        rows = db.execute(
+            select(Lap).join(fastest, (Lap.track_name == fastest.c.track_name) & (Lap.lap_time == fastest.c.best))
+            .where(Lap.driver_id == viewer.id, Lap.is_valid.is_(True)).order_by(Lap.id.desc())
+        ).scalars().all()
+        for lap in rows:   # newest first, so the earliest of equal times wins
+            mine[lap.track_name] = lap
+    tracks: Dict[str, dict] = {}
+    for name in names:
+        entry = {"outline": None, "error": None, "status": None, "my_best": _lap_row(mine[name]) if name in mine else None}
+        try:
+            entry["outline"] = _outline_for_track(db, name, CARD_POINTS)
+        except HTTPException as exc:
+            entry["error"], entry["status"] = str(exc.detail), exc.status_code
+        tracks[name] = entry
+    return {"tracks": tracks}
 
 
 def _driver_laps_for(db: Session, driver_id: int, track_name: str, car_model: Optional[str], valid_only: bool):
@@ -248,10 +295,11 @@ def theoretical_best_lap(
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
-    """A driver's theoretical best on a layout with one car model: the fastest time over
-    every PROFILE_STEP_M stretch, taken from their VALID laps, summed — plus the simpler
-    sector-based ideal (best S1 + S2 + S3). A CALCULATED figure: stretches of different
-    laps, never driven as one lap.
+    """A driver's theoretical best on a layout with one car model: the sector-based ideal (best
+    S1 + S2 + S3 of their VALID laps, the main figure since V1.0.5) and the finer figure over 10–25
+    mini-sectors at the corners — per mini-sector the second-best time of the fastest laps (within
+    1.5 % of the best, at most 10; server/analysis/lap_insights.py theoretical_best), shown as an upper
+    bound. A CALCULATED figure: stretches of different laps, never driven as one lap.
 
     Track conditions are not mixed silently: laps are grouped as dry / mixed /
     wet (share of the lap on a wet surface, server/analysis/lap_insights.py) or unknown (older laps
@@ -280,9 +328,13 @@ def theoretical_best_lap(
         selected = conditions
     chosen = described if selected == "all" else [d for d in described if d["conditions"] == selected]
     used_summary = conditions_summary(chosen) if chosen else None
+    # V1.0.5: + the stored corners (the mini-sectors follow them), lap number and date (the views
+    # named the database id as "lap #1915")
     result = theoretical_best([
         {"id": d["lap"].id, "lap_time": d["lap"].lap_time, "sector_times": d["lap"].sector_times,
-         "profile": (d["lap"].lap_stats or {}).get("profile") if isinstance(d["lap"].lap_stats, dict) else None}
+         "lap_number": d["lap"].lap_number, "recorded_at": d["lap"].recorded_at,
+         "profile": (d["lap"].lap_stats or {}).get("profile") if isinstance(d["lap"].lap_stats, dict) else None,
+         "corners": (d["lap"].lap_stats or {}).get("corners") if isinstance(d["lap"].lap_stats, dict) else None}
         for d in chosen
     ])
     return {
@@ -347,7 +399,15 @@ def corner_history(
     speed, full-throttle point, exit speed] per corner). From the database only — the coach
     compares a corner of Lap 1 with how the driver usually drives it ("in 4 of your last 5
     laps ..."). Another driver's laps: valid laps only, like everywhere."""
-    lap = _lap_for_viewer(db, lap_id, viewer)
+    return corner_history_data(db, _lap_for_viewer(db, lap_id, viewer), limit)
+
+
+def corner_history_data(db: Session, lap: Lap, limit: int = 10) -> dict:
+    """The answer of /analysis/corner-history for an already authorised lap.
+
+    V1.0.5: each earlier lap also carries `session_type` and the day it was driven
+    (`recorded_at`), so the page can say "8 Dec · lap 3 · Race" instead of a bare lap number
+    that repeats from session to session."""
     stmt = (
         select(Lap).where(Lap.driver_id == lap.driver_id, Lap.track_name == lap.track_name,
                           Lap.car_model == lap.car_model, visible_filter(), Lap.id != lap.id,
@@ -367,8 +427,15 @@ def corner_history(
         "lap_id": lap.id,
         "corners": own or [],
         "laps": [{"id": r.id, "lap_number": r.lap_number, "lap_time": r.lap_time, "recorded_at": r.recorded_at,
-                  "corners": r.lap_stats["corners"]} for r in rows],
+                  "session_type": r.session_type, "corners": r.lap_stats["corners"]} for r in rows],
     }
+
+
+def corner_history_body(db: Session, lap: Lap, limit: int = 10) -> bytes:
+    """The same as JSON bytes, for /analysis/compare?include=corner_history."""
+    import json
+    from fastapi.encoders import jsonable_encoder
+    return json.dumps(jsonable_encoder(corner_history_data(db, lap, limit)), separators=(",", ":")).encode("utf-8")
 
 
 def _best_sectors(laps: Sequence[Lap]) -> Optional[List[dict]]:

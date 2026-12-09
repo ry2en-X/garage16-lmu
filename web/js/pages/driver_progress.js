@@ -41,7 +41,8 @@ export function progressModel(rows) {
   return { base, dots, pb, first: days[0].best, best, improved: days[0].best - best, firstDay: base, days: days.length };
 }
 
-export function progressSection(driverId) {
+// `initial`: the progress overview the profile answer already carried (include=progress) — no request then
+export function progressSection(driverId, initial) {
   const root = el("div", { class: "driver-progress" });
   const wrap = el("div", {}, [el("h2", {}, t("Progress")), root]);
   root.appendChild(el("p", { class: "subtitle" }, t("Loading …")));
@@ -56,7 +57,7 @@ export function progressSection(driverId) {
     }
     const select = el("select", { id: "progressSelect", "aria-label": t("Track and car") },
       data.combos.map((c, i) => el("option", { value: String(i) },
-        `${trackLabel(c.track_name)} · ${c.car_name || c.car_model} (${c.laps})`)));
+        `${trackLabel(c.track_name, c.track_display)} · ${c.car_model || c.car_name} (${c.laps})`)));   // V1.0.5 WP-E: car model, not the livery
     select.value = String(Math.max(0, data.combos.findIndex((c) => c.track_name === key.track_name && c.car_model === key.car_model)));
     select.addEventListener("change", async () => {
       const c = data.combos[Number(select.value)];
@@ -91,7 +92,7 @@ export function progressSection(driverId) {
       : t("No improvement since {0} yet ({1} days with laps)", [dayLabel(model.base), model.days])));
   };
 
-  api.driverProgress(driverId).then((data) => {
+  Promise.resolve(initial && Array.isArray(initial.combos) ? initial : api.driverProgress(driverId)).then((data) => {
     return draw(data, data.selected || {});
   }).catch((err) => {
     root.replaceChildren(el("div", { class: "notice notice--error" }, err.message));

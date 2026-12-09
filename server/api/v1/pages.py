@@ -17,6 +17,7 @@ The page list here mirrors web/js/core/routes.js (tests/web/test_routes.py keeps
 from __future__ import annotations
 
 import html
+import json
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -46,6 +47,7 @@ STATIC_PAGES = {
     "teams": ("Teams", "Teams on Garage16 — team records, leaderboards and activity."),
     "analysis": ("LapTime Analyzer", "Compare two Le Mans Ultimate laps channel by channel, corner by corner."),
     "stints": ("Stint Analyzer", "Whole sessions: pace, tyres, fuel, pit stops and consistency."),
+    "training": ("Training history", "Your sessions on one track and car over time: best lap, pace, consistency, set-up notes and goal."),
     "leaderboard": ("Leaderboard", "The fastest valid Le Mans Ultimate laps per track and class."),
     "circuits": ("Circuits", "Every circuit on Garage16 with its layouts and fastest laps."),
     "account": ("Account", "Your Garage16 account."),
@@ -88,14 +90,26 @@ def _link_slug(row, name: str) -> str:
 
 
 @router.get("/drivers/by-slug/{slug}")
-def driver_by_slug(slug: str, db: Session = Depends(get_db)) -> dict:
+def driver_by_slug(slug: str, include: Optional[str] = Query(default=None, max_length=40),
+                   db: Session = Depends(get_db)) -> dict:
     """{driver_id, display_name, slug, renamed}. `renamed`: the link used an earlier name — the page
-    replaces the address with `slug`."""
+    replaces the address with `slug`.
+
+    V1.0.5: `?include=profile` adds the public profile with its progress overview (the answer of
+    GET /public/drivers/{id}?include=progress) — the driver page then needs ONE request instead of
+    by-slug -> profile in a row."""
     driver, renamed = _by_slug(db, Driver, "driver", slug)
     if driver is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Driver not found.")
-    return {"driver_id": driver.id, "display_name": driver.display_name, "slug": _link_slug(driver, driver.display_name),
-            "renamed": renamed or (slugify(unquote(slug)) != (driver.slug or str(driver.id)))}
+    out = {"driver_id": driver.id, "display_name": driver.display_name, "slug": _link_slug(driver, driver.display_name),
+           "renamed": renamed or (slugify(unquote(slug)) != (driver.slug or str(driver.id)))}
+    if include == "profile":
+        from server.api.v1.drivers import driver_public_profile   # late: drivers.py is the bigger module
+        profile = driver_public_profile(driver.id, include="progress", track=None, car_model=None, db=db)
+        out["profile"] = profile.model_dump(mode="json")
+    elif include is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "include: only 'profile' is known.")
+    return out
 
 
 @router.get("/teams/by-slug/{slug}")
@@ -142,7 +156,7 @@ def page_meta_for(db: Session, path: str) -> dict:
     not_found = page("Page not found", "This page does not exist on Garage16.", code=404)
     # the shapes of web/js/core/routes.js — anything longer is not a page
     if (head == "leaderboard" and len(rest) > 2) or (head in ("driver", "team") and len(rest) != 1) \
-            or (head == "analysis" and len(rest) > 4) or (head == "stints" and len(rest) > 2):
+            or (head == "analysis" and len(rest) > 4) or (head == "stints" and len(rest) > 2) or (head == "training" and len(rest) > 2):
         return not_found
     if head == "leaderboard" and rest:
         track = _track_for(db, slugify(rest[0]))
@@ -166,6 +180,14 @@ def page_meta_for(db: Session, path: str) -> dict:
             return page("Team not found", code=404)
         return page(team.name, f"Team {team.name} on Garage16 — records, leaderboards and activity.",
                     canonical=f"/team/{_link_slug(team, team.name)}")
+    if head == "training" and rest:   # V1.0.5 WP-G: /training/<track>[/<car>]
+        base, description = STATIC_PAGES["training"]
+        track = _track_for(db, slugify(rest[0]))
+        if track is None:
+            return page(base, description)
+        label = _track_label(track)
+        key = _class_or_model(db, track, slugify(rest[1])) if len(rest) > 1 else None
+        return page(f"{label} · {key} · {base}" if key else f"{label} · {base}", description)
     if head in ("analysis", "stints") and rest:
         base, description = STATIC_PAGES[head]
         if rest[0].isdigit() or rest[0] == "lap":
@@ -194,7 +216,8 @@ def page_meta(path: str = Query(default="/", max_length=400), body: bool = False
     if body:
         from server.api.v1.page_content import page_body
 
-        meta = {**meta, "body": page_body(db, path, meta)}
+        # V1.0.5: the Pages function writes the version and links into index.html (the footer reads them there)
+        meta = {**meta, "body": page_body(db, path, meta), "site": site_info()}
     return meta
 
 
@@ -225,6 +248,14 @@ def _attr(text: str) -> str:
     return html.escape(text, quote=True)
 
 
+def site_info() -> dict:
+    """The server's version and the footer's external links (what GET /public/stats says about them)."""
+    from server.main import VERSION
+
+    return {"version": VERSION,
+            "links": {"releases": settings.client_release_page_url, "discord": settings.discord_invite_url}}
+
+
 def fill_index(index: str, meta: dict, origin: str, body: str = "") -> str:
     """index.html with the page's title, description, canonical URL and absolute image filled in —
     and (V1.0.4) `body`, the page's summary for crawlers, inside <main id="app">."""
@@ -238,6 +269,9 @@ def fill_index(index: str, meta: dict, origin: str, body: str = "") -> str:
         r'<meta property="og:url" content="[^"]*"': f'<meta property="og:url" content="{url}"',
         r'<meta property="og:image" content="/?([^"]*)"': f'<meta property="og:image" content="{_attr(origin.rstrip("/"))}/\\1"',
         r'<link rel="canonical" href="[^"]*"': f'<link rel="canonical" href="{url}"',
+        # V1.0.5: the footer reads the version and links here instead of asking /public/stats
+        r'<meta name="garage16-version" content="[^"]*"': f'<meta name="garage16-version" content="{_attr(site_info()["version"])}"',
+        r'<meta name="garage16-links" content="[^"]*"': f'<meta name="garage16-links" content="{_attr(json.dumps(site_info()["links"]))}"',
     }
     for pattern, value in replacements.items():
         out = re.sub(pattern, value, out, count=1)

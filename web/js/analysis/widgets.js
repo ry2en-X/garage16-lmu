@@ -20,13 +20,15 @@ import { el, formatLapTime } from "../core/format.js";
 import { createChart } from "./charts.js";
 import { createPhysicsView } from "./physics.js";
 import { createTrackMap } from "./trackmap.js";
-import { deltaFacts, sectorTable } from "./insights.js";
+import { deltaFacts, deltaNotes, sectorTable } from "./insights.js";
 import {
   basicTagText, buildCursorRows, distanceAt, EXTRA_SIDES, formatChannelValue, formatDelta, formatMetres, LAP_COLORS, LAP_DASH, lapColor,
   lapName, PHYSICS_CHANNELS,
 } from "./model.js";
 import { T } from "./strings.js";
 
+import { helpNote } from "./help.js";
+import { store } from "../core/state.js";
 import { t } from "../core/i18n.js";
 import { link } from "../core/link.js";
 const noop = () => {};
@@ -53,7 +55,25 @@ function lapCard(side, lap, recording) {
     el("div", { class: "subtitle", style: "margin:0 0 8px;" }, `${lap.car_model || lap.car_name} · ${t("lap #{0}", [lap.lap_number])}${lap.is_valid ? "" : ` · ${t("invalid")}`}`),
     el("div", { class: "lap-time analysis-lap__time" }, formatLapTime(lap.lap_time)),
     el("div", { class: "analysis-lap__sectors" }, (lap.sector_times || []).map((s, i) => el("span", {}, `S${i + 1} ${s > 0 ? s.toFixed(3) : "—"}`))),
+    // V1.0.5 (C1/C6): on your own Lap 1 the set-up note of its session and the way to the training history
+    side === "a" && isOwn(lap) ? ownLapExtras(lap) : null,
   ]);
+}
+
+function isOwn(lap) {
+  const session = store.getSession && store.getSession();
+  return !!(session && session.driverId != null && lap && lap.id && lap.driver_id === session.driverId);
+}
+
+function ownLapExtras(lap) {
+  const box = el("div", { class: "analysis-lap__extras" }, [
+    lap.track_name && lap.car_model ? el("a", { class: "small-link", href: link.training({ track: lap.track_name, car: lap.car_model }) }, t("History")) : null,
+  ]);
+  // loaded on demand: the note box talks to the server (core/api.js), the view logic here stays plain
+  import("../core/session_note.js").then(({ sessionNoteBox }) => {
+    box.prepend(sessionNoteBox({ lapId: lap.id, editable: true }));
+  }).catch(() => {});
+  return box;
 }
 
 const tone = (v) => (v > 0 ? "analysis-diff--loss" : v < 0 ? "analysis-diff--gain" : "");
@@ -85,7 +105,7 @@ function sectorBlock(data) {
   rows.push(el("div", { class: `sector-row sector-row--total ${tone(table.total)}` }, el("span", { class: "sector-row__value" }, `${T.sectorTotal} ${formatDelta(table.total)} s`)));
   return el("div", { class: "sector-table", "data-source": table.source }, [
     ...rows,
-    el("div", { class: "subtitle sector-table__caption", style: "margin:6px 0 0;" }, T.sectorCaption),
+    helpNote(T.sectorCaption, { className: "sector-table__caption" }),
   ]);
 }
 
@@ -202,7 +222,9 @@ export function renderDelta(widget, ctx) {
     el("div", { class: "delta-widget__bar" }, modeSelect),
     chartSlot,
     facts ? el("div", { class: "delta-facts" }, chips) : null,
-    facts ? el("div", { class: "subtitle delta-facts__caption", style: "margin:4px 0 0;" }, T.deltaCaption) : null,
+    facts ? helpNote(T.deltaCaption, { className: "delta-facts__caption" }) : null,
+    // V1.0.5 WP-B: measurement uncertainty and late recordings (insights.js deltaNotes)
+    ...deltaNotes(ctx.baseData || data).map((note) => el("div", { class: "subtitle delta-facts__note", style: "margin:2px 0 0;" }, note)),
   ]);
   return { element, destroy: () => { offData(); if (chart) chart.destroy(); } };
 }
@@ -296,7 +318,7 @@ export function renderCorners(widget, ctx) {
   const element = el("div", { class: "card corners" }, [
     el("div", { class: "corners__head" }, [el("h2", {}, T.cornersTitle), order]),
     el("div", { class: "corners__wrap" }, el("table", { class: "corners__table" }, [el("thead", {}, head), tbody])),
-    el("div", { class: "subtitle corners__caption", style: "margin:8px 0 0;" }, T.cornersCaption),
+    helpNote(T.cornersCaption, { className: "corners__caption" }),
   ]);
   return { element, destroy: noop };
 }
@@ -429,15 +451,20 @@ export function renderCursorTable(widget, ctx) {
 
 export function renderPhysics(widget, ctx) {
   const body = el("div", { class: "analysis-physics__body" });
+  // V1.0.5: closed, the tile is a thin row (the page shrinks its box, pages/analysis.js effectiveLayout);
+  // opening it makes the box tall enough for the cards (ctx.setPhysicsOpen moves the tiles below).
+  const startOpen = !!(ctx.physicsOpen && ctx.physicsOpen());
   const details = el("details", { class: "analysis-physics" }, [el("summary", {}, t("Car physics — suspension, tyres, G-G at the cursor")), body]);
+  if (startOpen) details.open = true;
   let loaded = false;
   let view = null;
-  details.addEventListener("toggle", async () => {
-    if (!details.open || loaded) return;
+  let destroyed = false;
+  const load = async () => {
     loaded = true;
     body.appendChild(notice(t("Loading suspension and tyre data…")));
     try {
       await ctx.ensureChannels(PHYSICS_CHANNELS);
+      if (destroyed) return;
       body.innerHTML = "";
       view = createPhysicsView(ctx.mapState || ctx.state);
       body.appendChild(view.element);
@@ -446,6 +473,10 @@ export function renderPhysics(widget, ctx) {
       body.innerHTML = "";
       body.appendChild(notice(err.message, true));
     }
+  };
+  details.addEventListener("toggle", () => {
+    if (ctx.setPhysicsOpen) ctx.setPhysicsOpen(details.open);   // the page makes room (or takes it back); no tile is rebuilt
+    if (details.open && !loaded) load();
   });
-  return { element: el("div", { class: "section" }, details), destroy: () => view && view.destroy() };
+  return { element: el("div", { class: "section" }, details), destroy: () => { destroyed = true; if (view) view.destroy(); } };
 }

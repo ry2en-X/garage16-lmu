@@ -1,5 +1,124 @@
 # Changelog
 
+## V1.0.5 — numbers you can trust, sessions instead of single laps, a set-up diary
+
+Server `1.0.5`, desktop client unchanged (`1.0.4`, `LATEST_CLIENT_VERSION` stays). **Migrations 0022 and
+0023.** 0022 sets every stored sector time ≤ 0 to `null` (live: 18 laps) and adds nothing else; its downgrade
+is a no-op (0 and "never timed" cannot be told apart again). 0023 adds the tables `session_notes` and
+`track_goals` (purely additive). Rollback: `alembic downgrade 0021`, then start the V1.0.4 folder.
+`ANALYSIS_CACHE_VERSION` 8 → 9 and `INSIGHTS_VERSION` 5 → 6: after the update `figures_refresh` recomputes
+the stored figures of every lap in the background (~1,430 laps on the NAS; the site works meanwhile).
+API additions are in the reviewed snapshot (`tests/reference/openapi.json`).
+
+### Wrong numbers fixed
+- **Stint forecast** (`web/js/stints/stats.js`): the line through the first laps measured the warm-up
+  (tyres coming in, learning the track) and was extended linearly — 15 of 27 live forecasts were more than
+  0.5 s faster than the session's best lap (Monza/499P −10.9 s). Now: laps with tyre age ≤ 2 are left out
+  (no tyre age from an old client: the lap's place in the stint), at least 8 clean laps, a forecast only
+  when the 95 % range of the slope does not include 0, the band includes the slope's uncertainty and grows
+  with every lap ahead, and a forecast is never faster than the driver's best lap on that track and car
+  (`summary.combination_best`). Otherwise: "No stable trend yet — you are still getting faster (warm-up)".
+- **Trend / change per lap** (Pace, stint table, stint and session comparison, the session cards): the
+  same rule — warm-up laps left out, **"n. s."** (not significant) when the range includes 0. The session
+  cards get their trend from the server (`/stints/sessions` → `trend`), computed exactly like stats.js
+  (Python twin in `server/analysis/stints.py`, checked by a test).
+- **Theoretical best** (`lap_insights.theoretical_best`): the minimum of every 50 m stretch over ALL laps
+  got faster the more laps there were (noise; Paul Ricard/963 with 198 laps: 8.55 s). Now only the fastest
+  laps (within 1.5 % of the best, at most 10), 10–25 mini-sectors with their borders at the braking points,
+  per mini-sector the second-best time (a single lap only counts where it was clearly faster, > 0.1 s), and
+  the time from the line to the first sample is counted. Real data: 0.25 s instead of 1.67 s. The sector
+  best (S1+S2+S3) is the main figure; the mini-sector figure is labelled "Upper bound (mini-sectors)".
+  "Lap #1915" was the lap ID — now lap number and date.
+- **Lap comparison delta**: the delta is calibrated to the official lap-time difference (spread linearly
+  over the lap); header, delta chart, "Where the time is" and the corner table now show the same total, with
+  "measurement uncertainty ±x s". A recording that starts late (> 20 m) or with impossible first samples
+  (> 450 km/h) is compared from where it becomes plausible. A speed minimum at the very start or end of the
+  lap is no corner any more (no "Corner 1 · 29 m" on the start/finish straight, no apex advice there).
+- **Sector time 0 = not timed**: stored as `null` at upload and by migration 0022; leaderboards show "–",
+  sector bests and the LLM interface ignore/return `null` instead of 0.0.
+- Corner table: differences from the rounded values shown (no more "90 m / 86 m / +5 m"). A single lock-up
+  gives driving advice; brake-bias advice only when the same wheel locks in the same corner in ≥ 3 of 5 laps
+  (the per-lap lock-up history is not stored yet — until then always the driving advice).
+
+### Admin
+- **Review in groups**: the waiting laps grouped by session and place (150 m), with an SVG map of the
+  place and "Release all" / "Reject all" per group; one audit entry per lap (`batch: true`). The single
+  decision works as before (same code path).
+- **Automatic release** (Admin → Review, **off by default**, 7 days): a held/pending lap that LMU counted
+  as valid, older than X days, with no LMU finding and no track-limit points, whose only finding is
+  `four_wheels_off`, is released (audit actor `system`, `auto: true`). It runs when the review tab is opened
+  or with "Run now" — there is no background job.
+- **Lap times on whole seconds** (Le Mans 3:27.000 etc.): new finding `lap_time_whole_seconds` (info, the
+  lap still counts), shown in the review as "Lap times on whole seconds" with the telemetry duration.
+  The three old laps: `python -m scripts.ops.check_whole_second_laps` (list; `--apply` adds the finding).
+
+### Stint Analyzer
+- **Overview** at the top: best, median, consistency, change per lap (only when significant), consumption,
+  and up to three statements that hold (gap to your best on the combination, "last 5 laps x s faster than
+  the first 5"); below it a **sticky section bar** (Overview · Pace · Tyres · Fuel · Strategy · Compare · Laps).
+- Every section can be folded; sections without a statement fold themselves (no pit stop, no traffic, no
+  forecast, team mates only you). Practice and qualifying: pit stops, forecast and strategy folded; races:
+  open.
+- "Join a team" only when you are in none; in a team without a team mate on this combination: "No team mate
+  has driven this track with this car yet."
+- Phone: the first column of the stint tables stays when scrolling sideways.
+- **Faster**: the session is found from slim columns first; full rows only for its laps (`validation`,
+  `check_inputs` are never read). `include=rule_sets,compare,team,note` → **1 request instead of 5**.
+- The session's **set-up note** and a link to its **History** in the head.
+
+### LapTime Analyzer
+- `/analysis/compare?include=health,events,corner_history` → 1 request instead of 5; compare no longer
+  waits for the channel catalogue; `<link rel="modulepreload">` per page (`web/js/core/preload_map.js`,
+  generated by `scripts/release/preload_map.py`, rebuilt by build_web).
+- **Views**: Overview · Braking · Corner exit · Chassis/set-up; explanations behind "?"; the empty vehicle
+  physics block is one thin line.
+- "This corner in 10 earlier laps": date · session · lap number, spins/off-tracks (minimum speed > 15 % under
+  the median) left out of the table and the sentences.
+- Racing lines: "Loads when you scroll there".
+- Phone: "Laps ▾" menu, compact lap cards side by side — the delta chart starts on the first screen.
+- Your own Lap 1 shows its session's set-up note and the link to the History.
+
+### Dashboard
+- **My sessions**: one row per session (track, car, date, practice/qualifying/race, laps, best, median,
+  consistency, links to the Stint Analyzer, the best lap and the History), opening to its laps; "More
+  sessions". The single-lap table stays as "Single laps". `GET /api/v1/dashboard/sessions` (slim columns).
+- **Session report** on top: the last session's laps, best and gap to your best, median, consistency, new
+  PB yes/no, best sector — with **"Share in team Discord"** (only by click, only with a connected team
+  channel, never twice, at most 5 per hour; posted by the bot).
+- "Your Best": grouped by track, last driven first, one line per entry, short dates; the "Garage16 Best"
+  column is hidden while every row would say "Your record".
+- **Goals** card (see below).
+
+### New: set-up diary, goals, training history
+- **Set-up note per session** (set-up name + text): written by the driver, readable by the driver and
+  team mates; `GET/PUT/DELETE /api/v1/stints/session-note`. The LLM interface gets it in `setup_data` and
+  `stint_session` (`session_note`). In the data export and deleted with the account.
+- **Goals per track and car**: target time and/or target sectors, progress bar, gap per sector (estimated
+  "~" without target sectors). `GET/PUT/DELETE /api/v1/goals`.
+- **Training history** (`/training/<track>/<car>`, `GET /api/v1/training/history`): every session as a
+  point (best, median, consistency, track temperature), sector trend, the goal as a line, the note per
+  session, a table with the improvement against the previous session; a click opens the best lap.
+  Links from the circuits page, the dashboard sessions, the Stint and LapTime Analyzer.
+
+### Leaderboard and driver page
+- **Car names**: the driver page shows the car model ("Porsche 963"), the livery small below — one row
+  per car instead of one per livery. Records grouped by track, last driven first, with the gap to Garage16
+  Best. Lap counts labelled ("official laps" with an explanation, uploaded · valid).
+- **Track names everywhere** from the catalogue with the layout as an addition ("Silverstone · WEC").
+- **Leaderboard**: opens at the combination with the most drivers (then laps) of the last 30 days
+  (`/public/leaderboards/default`); filters **period** (all / 30 / 7 days) and **my team**; the fastest
+  S1/S2/S3 marked; **theoretical best per driver** (sum of their best valid sectors, only when all three exist).
+- `/driver/<name>` in **one request** (`by-slug?include=profile`) instead of three in a row.
+
+### Website, faster
+- GET cache in `api.js`: identical running requests are shared, public catalogues kept 60 s; changes,
+  sign-out and 401 empty it; personal answers are never kept.
+- The server version is written into `index.html` (`<meta name="garage16-version">`, NAS and Pages) —
+  no `/public/stats` call on every page for the footer any more.
+- Circuits page: `GET /api/v1/circuits/cards` — the outlines and your best lap of all visible tracks in
+  one request (was 2 per track).
+- `de.js` (122 KB) is only loaded for German visitors; the screenshots come from `/v/<version>/` (immutable).
+
 ## V1.0.4 — AI assistants read your laps, one recording Garage16 per PC, a website that shows itself
 
 Server `1.0.4`, desktop client `1.0.4`. **Migration 0021** (additive: `drivers.llm_access`, tables

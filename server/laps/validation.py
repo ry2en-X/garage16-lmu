@@ -293,12 +293,14 @@ def validate_dataframe(df: pd.DataFrame, metadata: LapMetadata, sample_count_tot
                     f"by the speed trace ({dist_from_speed:.0f}m)"
                 )
 
-    sector_sum = sum(metadata.sector_times)
+    # Stored laps (re-checks) have None for a missing sector (V1.0.5): same as 0 here
+    sectors = [0.0 if x is None else float(x) for x in metadata.sector_times]
+    sector_sum = sum(sectors)
     # [S1, 0, 0] (or all zero) is the client's way of saying "LMU's sector times were
     # not usable when the lap was finalised" — LMU writes them late, like the lap time. The
     # sectors are then unknown, not wrong: the lap is judged by its time and its telemetry, and
     # the client's reason (sector_times_implausible) sends it to review (server/laps/track_limits.py).
-    sectors_unknown = len(metadata.sector_times) >= 3 and all(float(x) == 0.0 for x in metadata.sector_times[1:])
+    sectors_unknown = len(sectors) >= 3 and all(x == 0.0 for x in sectors[1:])
     if metadata.lap_time > 0 and not sectors_unknown:
         # No longer gated on `sector_sum > 0` — an all-zero sector_times
         # list for a lap with a real lap_time is itself implausible and

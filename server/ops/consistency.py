@@ -76,7 +76,7 @@ def _metadata_problems(lap) -> List[str]:
     if not (isinstance(lap.lap_time, (int, float)) and lap.lap_time > 0):
         out.append("lap_time")
     sectors = lap.sector_times
-    if not (isinstance(sectors, list) and len(sectors) == 3 and all(isinstance(x, (int, float)) for x in sectors)):
+    if not (isinstance(sectors, list) and len(sectors) == 3 and all(x is None or isinstance(x, (int, float)) for x in sectors)):
         out.append("sector_times")
     if not lap.telemetry_hash or len(lap.telemetry_hash) != 64:
         out.append("telemetry_hash")

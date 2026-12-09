@@ -1,4 +1,4 @@
-# Admin-Leitfaden (V1.0.4)
+# Admin-Leitfaden (V1.0.5)
 
 Kurz und praktisch — für den, der Garage16 auf der NAS betreibt, in der Reihenfolge, in der man es
 braucht. Die technische Referenz zu jedem Punkt (alle Einstellungen, beide Zugangsvarianten,
@@ -226,7 +226,94 @@ G16=/volume1/homes/Moritz/garage16
 BACKUPS=/volumeUSB2/usbshare/garage16-backups
 ```
 
-### 8.2 Neu in V1.0.4 — KI-Assistenten, nur noch ein Garage16 pro PC, Website zeigt sich
+### 8.2 Neu in V1.0.5 — richtige Zahlen, Sessions statt Einzelrunden, Setup-Tagebuch
+
+- **Falsche Zahlen behoben:** Stint-Prognose und Trend (ohne Einfahrrunden, nur wenn belastbar, sonst
+  „n. s.“), theoretische Bestzeit (nicht mehr zu schnell; Sektor-Bestzeit ist der Hauptwert), Delta im
+  Rundenvergleich (auf die offizielle Differenz abgeglichen, später Aufzeichnungsbeginn erkannt, keine
+  „Kurve 1“ auf der Start-Ziel-Geraden), Sektorzeit 0 wird als „fehlt“ gespeichert.
+- **Admin → Review:** offene Runden nach Session und Stelle gruppiert, mit Karte und „Alle freigeben“ /
+  „Alle ablehnen“. **Automatische Freigabe** (standardmäßig **aus**) im selben Tab einstellbar.
+- **Neu für die Fahrer:** Dashboard nach Sessions mit Session-Bericht (manuell in den Team-Discord
+  teilbar), Setup-Notiz je Session, Ziele je Strecke/Auto, Trainings-Verlauf je Strecke/Auto,
+  Leaderboard-Filter (Zeitraum, mein Team), theoretische Bestzeit je Fahrer, einheitliche Strecken- und
+  Fahrzeugnamen.
+- **Migrationen 0022** (Sektorzeit 0 → null, 18 Runden live) **und 0023** (Tabellen `session_notes`,
+  `track_goals`, nur hinzufügend). Keine neue `.env`-Zeile. Der Client bleibt 1.0.4 (kein neues
+  Client-Release nötig).
+- Nach dem Start rechnet der Server die gespeicherten Kennzahlen aller Runden **im Hintergrund** neu
+  (neue Kurvenerkennung, ~1.430 Runden). Die Seite läuft währenddessen normal; im Log steht
+  `figures_refresh`.
+
+**Update der NAS von V1.0.4 auf V1.0.5**
+
+1. **Backup** im alten Ordner:
+   ```
+   ALT="$G16/Garage16_Lmu_V1_0_4/Garage16 - LMU"
+   NEU="$G16/Garage16_Lmu_V1_0_5/Garage16 - LMU"
+   cd "$ALT"
+   sudo ./scripts/ops/backup.sh "$BACKUPS"
+   ```
+   Endet mit „Done: …“.
+2. **Neuer Ordner**, `Garage16_Lmu_V1_0_5.zip` per File Station hineinladen und entpacken, `.env`
+   übernehmen:
+   ```
+   mkdir -p "$G16/Garage16_Lmu_V1_0_5"
+   # … ZIP per File Station in diesen Ordner laden und dort entpacken …
+   ls "$NEU"
+   sudo cp "$ALT/.env" "$NEU/.env"
+   ```
+   Falls noch offen: den Discord-Link für die Fußzeile ergänzen (sonst fehlt er weiterhin):
+   ```
+   cd "$NEU"
+   sudo grep -n DISCORD_INVITE_URL .env || echo 'GARAGE16_DISCORD_INVITE_URL=https://discord.gg/DEIN-LINK' | sudo tee -a .env
+   ```
+3. **Alten Stack stoppen** (ohne `-v`) und **neuen bauen und starten** — die Migrationen 0022 und 0023
+   laufen dabei von selbst:
+   ```
+   cd "$ALT" && sudo docker compose --profile tunnel down
+   cd "$NEU" && sudo docker compose --profile tunnel up -d --build
+   sudo docker compose --profile tunnel ps
+   sudo docker compose exec -T server python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/health/ready').read().decode())"
+   sudo docker compose exec -T server alembic current
+   ```
+   Erwartet: `"status":"ready"`, `"version":"1.0.5"` und `0023 (head)`.
+4. **Website aktualisieren:** Die Website läuft über Cloudflare Pages und wird aus GitHub gebaut —
+   V1.0.5 auf `main` pushen, dann baut Pages von selbst. Danach im Browser (Strg+F5): Fußzeile
+   „Server 1.0.5“, Dashboard zeigt „Meine Sessions“.
+5. **Le-Mans-Runden mit glatter Zeit prüfen** (3:27.000 usw.) — erst nur ansehen, dann markieren:
+   ```
+   cd "$NEU"
+   sudo docker compose exec -T server python -m server.ops.check_whole_second_laps
+   sudo docker compose exec -T server python -m server.ops.check_whole_second_laps --apply
+   ```
+   Die Liste zeigt je Runde die Rundenzeit und die Dauer der Telemetrie. Liegt die Differenz bei
+   höchstens ~0,5 s, ist die Zeit nur auf ganze Sekunden gerundet. Die Runden bleiben gültig; sie
+   erscheinen im Admin → Review unter „Rundenzeiten auf ganze Sekunden“.
+6. **Offene Runden abarbeiten:** `/admin` → Review. Die Gruppen nach Session und Stelle mit „Alle
+   freigeben“ / „Alle ablehnen“ entscheiden. Wer will, schaltet darunter die **automatische Freigabe**
+   ein (Runden, die LMU als gültig gezählt hat, ohne Track-Limit-Punkte von LMU und nur mit
+   „vier Räder neben der Strecke“, werden nach X Tagen freigegeben). Sie läuft, wenn der Review-Tab
+   geöffnet wird oder mit „Jetzt ausführen“; jede Freigabe steht im Audit-Log.
+7. **Backup mit dem neuen Ordner** und Aufgabenplaner umstellen:
+   ```
+   cd "$NEU"
+   sudo ./scripts/ops/backup.sh "$BACKUPS"
+   ```
+   DSM → Systemsteuerung → Aufgabenplaner → Garage16-Backup → Befehl auf
+   `cd "/volume1/homes/Moritz/garage16/Garage16_Lmu_V1_0_5/Garage16 - LMU" && ./scripts/ops/backup.sh /volumeUSB2/usbshare/garage16-backups`
+   ändern und einmal mit „Ausführen“ testen.
+
+**Zurück auf V1.0.4** (beide Migrationen zurücknehmen; 0023 löscht die Setup-Notizen und Ziele, 0022
+setzt fehlende Sektorzeiten wieder auf 0, wie V1.0.4 sie erwartet):
+```
+cd "$NEU"
+sudo docker compose exec -T server alembic downgrade 0021
+sudo docker compose --profile tunnel down
+cd "$ALT" && sudo docker compose --profile tunnel up -d
+```
+
+### 8.3 Neu in V1.0.4 — KI-Assistenten, nur noch ein Garage16 pro PC, Website zeigt sich
 
 - **LLM-Schnittstelle:** Claude, ChatGPT oder ein anderer Assistent liest mit einem persönlichen
   Schlüssel die **eigenen** Daten eines Fahrers (nur lesend): Runden, Telemetrie, Vergleiche,
@@ -330,113 +417,10 @@ Die LLM-Schlüssel sind danach weg (neu erstellen nach einem erneuten Update).
 Configuration → **Browser Cache TTL** auf „Respect Existing Headers“. Sonst können Browser nach einem
 Update alte und neue Dateien mischen.
 
-### 8.3 V1.0.3.1 — Links in E-Mails zeigten auf die alte Testadresse
-
-Ein Fahrer bekam beim Bestätigen seiner E-Mail „Die Website ist nicht erreichbar —
-<…>.trycloudflare.com“ (die Quick-Tunnel-Adresse). Die Links in allen E-Mails beginnen mit
-`GARAGE16_FRONTEND_URL` aus der `.env`, und dort stand noch die Quick-Tunnel-Adresse aus der Testzeit.
-Seit V1.0.3.1 warnt der Server beim Start und in `/health/ready` (`"code":"FRONTEND_URL"`), wenn dort
-eine solche Adresse steht.
-
-**Beheben** (im laufenden Ordner, ohne neue Version möglich):
-```
-cd "$G16/Garage16_Lmu_V1_0_3/Garage16 - LMU"
-sudo grep -n "FRONTEND_URL" .env
-sudo sed -i 's#^\(GARAGE16\|LMU_GARAGE\)_FRONTEND_URL=.*#GARAGE16_FRONTEND_URL=https://garage16.de#' .env
-sudo grep -n "FRONTEND_URL" .env
-sudo docker compose --profile tunnel up -d server
-```
-Die zweite `grep`-Ausgabe muss `GARAGE16_FRONTEND_URL=https://garage16.de` zeigen (höchstens einmal).
-`up -d server` startet nur den Server neu, damit er die geänderte `.env` liest.
-
-Wer schon eine falsche E-Mail bekommen hat: im Link den Anfang `https://<…>.trycloudflare.com`
-durch `https://garage16.de` ersetzen (der Link gilt 24 Stunden) — oder auf der Konto-Seite „Bestätigungs-E-Mail
-erneut senden“.
-
-**Update auf V1.0.3.1** wie in 8.4 beschrieben, nur mit dem Ordner `Garage16_Lmu_V1_0_3_1` (keine Migration).
-Danach prüfen:
-```
-sudo docker compose exec -T server python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/health/ready').read().decode())"
-```
-Erwartet: `"version":"1.0.3.1"` und **keine** Warnung `FRONTEND_URL`.
-
-### 8.4 Neu in V1.0.3 — bessere Diagramme, ruhigerer Discord-Bot, Kennzahlen aktualisieren sich selbst
-
-- **Stint-Analyse:** Die Diagramme sind jetzt bedienbar. Zeigst du auf eine Runde, zeigen alle
-  Diagramme dieselbe Runde mit ihren Werten. Ziehen zoomt, Doppelklick geht zurück, die Legende
-  blendet Stints aus. Neu sind außerdem drei Ansichten der Pace (Rundenzeit, Abstand zur Bestzeit,
-  ohne Kraftstoff-Einfluss), Reifen je Rad mit Verschleiß-Prognose, der Tankverlauf, eine
-  Sektor-Heatmap, der Positionsverlauf, der Vergleich mit einer anderen Session (auch eines
-  Teamkollegen) und alle Runden als CSV.
-- **Rundenanalyse:** jedes Diagramm als Bild (PNG) speichern. **Fahrerprofil:** Verlauf der Bestzeit.
-- **Discord-Bot:** Er nennt das Automodell statt der Lackierung und schickt pro Rekord und Session
-  **eine** Nachricht. Er wartet dafür 5 Minuten auf weitere Verbesserungen (`GARAGE16_DISCORD_DIGEST_S`,
-  `0` = sofort wie bisher). Neue Befehle: `/channels` zeigt die eingetragenen Kanäle, `/unlink_channel`
-  trägt einen aus — kein SQL mehr nötig.
-- **Kennzahlen alter Runden** (Kraftstoff, Reifen, Boxengasse …) rechnet der Server nach dem Start
-  selbst neu, in kleinen Paketen im Hintergrund. Das waren nach dem letzten Update 450 Runden.
-  Ausschalten mit `GARAGE16_REFRESH_FIGURES=0`.
-- **Backup** zeigt jetzt an, wie viele Dateien neu sind, und den Fortschritt beim Kopieren.
-- **Keine Datenbank-Migration.** Der Client bleibt bei 1.0.2 (kein neuer Client nötig).
-
-**Update der NAS von V1.0.2 auf V1.0.3**
-
-1. **Backup** im alten Ordner:
-   ```
-   ALT="$G16/Garage16_Lmu_V1_0_2/Garage16 - LMU"
-   NEU="$G16/Garage16_Lmu_V1_0_3/Garage16 - LMU"
-   cd "$ALT"
-   sudo ./scripts/ops/backup.sh "$BACKUPS"
-   ```
-   Es dauert nur kurz (nur neue Telemetrie-Dateien werden kopiert) und endet mit „Done: …“.
-2. **Neuen Ordner anlegen**, `Garage16_Lmu_V1_0_3.zip` per File Station hineinladen und dort
-   entpacken, `.env` übernehmen:
-   ```
-   mkdir -p "$G16/Garage16_Lmu_V1_0_3"
-   # … ZIP per File Station in diesen Ordner laden und dort entpacken …
-   ls "$NEU"
-   sudo cp "$ALT/.env" "$NEU/.env"
-   ```
-3. **Alten Stack stoppen** (ohne `-v`) und **neuen bauen und starten**:
-   ```
-   cd "$ALT" && sudo docker compose --profile tunnel down
-   cd "$NEU" && sudo docker compose --profile tunnel up -d --build
-   sudo docker compose --profile tunnel ps
-   sudo docker compose exec -T server python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/health/ready').read().decode())"
-   ```
-   Erwartet: `"status":"ready"`, `"version":"1.0.3"`.
-4. **Kennzahlen im Hintergrund** — nach ein paar Minuten nachsehen:
-   ```
-   sudo docker compose logs server | grep "Lap figures"
-   ```
-   Erwartet: Zeilen wie „Lap figures: 25 / 450 recomputed.“ und am Ende „Lap figures up to date“.
-   Danach meldet die Prüfung `scripts.ops.consistency_check` 0 Runden mit alten Kennzahlen.
-5. **Discord prüfen:** In einem Kanal mit „Kanäle verwalten“-Recht `/channels` eintippen. Die Liste
-   zeigt jeden eingetragenen Kanal. Steht dort „the bot cannot see this channel“, den Kanal mit
-   `/unlink_channel channel_id:<Nummer>` austragen.
-6. **Backup mit dem neuen Ordner** und Aufgabenplaner umstellen:
-   ```
-   cd "$NEU"
-   sudo ./scripts/ops/backup.sh "$BACKUPS"
-   ```
-   DSM → Systemsteuerung → Aufgabenplaner → Garage16-Backup → Befehl auf
-   `cd "/volume1/homes/Moritz/garage16/Garage16_Lmu_V1_0_3/Garage16 - LMU" && ./scripts/ops/backup.sh /volumeUSB2/usbshare/garage16-backups`
-   ändern und einmal mit „Ausführen“ testen.
-7. **Im Browser** (Strg+F5): eine Session in der Stint-Analyse öffnen, auf das Pace-Diagramm zeigen
-   — die anderen Diagramme zeigen dieselbe Runde.
-
-**Zurück auf V1.0.2:** keine Migration, also nur den alten Ordner wieder starten:
-```
-cd "$NEU" && sudo docker compose --profile tunnel down
-cd "$ALT" && sudo docker compose --profile tunnel up -d
-```
-(Die neu gerechneten Kennzahlen bleiben. Es sind dieselben, die V1.0.2 selbst rechnet, nur jetzt
-auch für die alten Runden.)
-
-### 8.5 Ältere Updates
+### 8.4 Ältere Updates
 
 Die Anleitungen für ältere Versionen (mit den damaligen Rückwegen) stehen unverändert im Archiv:
-V1.0.2 in `docs/archive/UPDATES_V1_0_2.md`, V1.0.1 in `docs/archive/UPDATES_V1_0_1.md`, V0.9 bis V1.0 in `docs/archive/UPDATES_V0_9_BIS_V1_0.md`.
+V1.0.3 und V1.0.3.1 in `docs/archive/UPDATES_V1_0_3.md`, V1.0.2 in `docs/archive/UPDATES_V1_0_2.md`, V1.0.1 in `docs/archive/UPDATES_V1_0_1.md`, V0.9 bis V1.0 in `docs/archive/UPDATES_V0_9_BIS_V1_0.md`.
 
 ## 9. Troubleshooting
 

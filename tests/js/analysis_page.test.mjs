@@ -140,6 +140,19 @@ globalThis.fetch = async (url) => {
       { venue: "Monza", lap_count: 0, layouts: [] },
     ] });
   }
+  if (p === "/api/v1/circuits/cards") {
+    // V1.0.5: outline + my best of several layouts in one answer
+    const c = compareBody(["speed"]);
+    const tracks = {};
+    for (const name of u.searchParams.getAll("track_name")) {
+      tracks[name] = {
+        outline: { track_name: name, source_lap_id: 7, length_m: 13626.0, x: c.map.x_a, y: c.map.y_a, grid, sectors: [800, 1600], mirrored: false },
+        error: null, status: null,
+        my_best: { id: 11, lap_number: 3, lap_time: 91.2, is_valid: true, track_name: name, car_name: "#7", car_model: "Ferrari 499P" },
+      };
+    }
+    return json({ tracks });
+  }
   if (p === "/api/v1/circuits/outline") {
     const c = compareBody(["speed"]);
     return json({ track_name: "Le Mans", source_lap_id: 7, length_m: 13626.0, x: c.map.x_a, y: c.map.y_a, grid, sectors: [800, 1600], mirrored: false });
@@ -493,7 +506,8 @@ assert.ok(text(app).includes("Monza") && text(app).includes("No laps yet"));
 assert.ok(text(app).includes("2 laps") && text(app).includes("2 drivers") && text(app).includes("Hypercar"));
 assert.ok(text(app).includes("Rival") && text(app).includes("1:25.000"));
 assert.ok(text(app).includes("13.63 km"), "length from the outline");
-assert.ok(calls.some((u) => u.includes("/circuits/outline") && u.includes("track_name=Le+Mans")));
+assert.ok(calls.some((u) => u.includes("/circuits/cards") && u.includes("track_name=Le+Mans")));
+assert.ok(!calls.some((u) => u.includes("/circuits/outline") || u.includes("/drivers/1/laps")), "V1.0.5: one request for outline and my best, not two per layout");
 assert.equal(app.querySelectorAll(".circuit__canvas").length, 1, "only layouts with laps get an outline");
 const link = [...app.querySelectorAll("a")].find((a) => a.textContent === "Compare my lap with it");
 assert.equal(link.getAttribute("href"), "/analysis/le-mans/vs/garage16-best", "the server pairs my best lap here with the fastest one");

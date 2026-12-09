@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session
 
 from server.core.database import SessionLocal
 from server.accounts.discord_link import redeem_account_link_code, unlink_discord_user
-from server.core.models import Driver, DiscordChannel, Lap, RecordEvent, Team, TeamMembership
+from server.core.models import AppSetting, Driver, DiscordChannel, Lap, RecordEvent, Team, TeamMembership
 from server.core.config import discord_digest_seconds
 from server.core.env import env
 
@@ -97,6 +97,10 @@ async def announce_loop() -> None:
             await _post_pending_events()
         except Exception:
             logger.exception("Error posting record events")
+        try:
+            await _post_session_reports()
+        except Exception:
+            logger.exception("Error posting session reports")
         _touch_heartbeat()
         await asyncio.sleep(POLL_SECONDS)
 
@@ -300,6 +304,94 @@ async def _post_pending_events() -> None:
                 continue
             logger.error("Giving up on announcing event %s after %s attempts", event_id, _attempts[event_id])
         _finish(evt)
+
+
+# ------------------------------------------------- V1.0.5: session reports (manual share) --
+# A driver presses "Share in team Discord" on the dashboard; server/api/v1/dashboard.py then writes an
+# AppSetting "sr:<driver>:<team>:<key lap id>" = "pending <unix>" (the outbox — no table of its own).
+# Nothing here posts on its own: only rows a driver asked for. Each row is posted once (_sr_done keeps a
+# row whose stamp failed from being posted again), at most SR_MAX_ATTEMPTS tries, rows older than
+# SR_MAX_AGE_S are dropped instead of being posted late.
+SR_PREFIX = "sr:"
+SR_MAX_ATTEMPTS = 6
+SR_MAX_AGE_S = 3600
+SR_PER_TURN = 10
+_sr_done: set[str] = set()
+_sr_attempts: dict[str, int] = {}
+
+
+def _stamp_session_report(key: str, state: str) -> None:
+    db = _db()
+    try:
+        row = db.get(AppSetting, key)
+        if row is not None:
+            row.value = f"{state} {int(datetime.now(timezone.utc).timestamp())}"
+            db.commit()
+        _sr_done.discard(key)
+        _sr_attempts.pop(key, None)
+    except Exception:
+        db.rollback()
+        logger.exception("Could not stamp session report %s as %s", key, state)
+    finally:
+        db.close()
+
+
+async def _post_session_reports() -> None:
+    from server.analysis.session_report import discord_text, report_for
+
+    db = _db()
+    jobs = []
+    stamps = []   # (key, state) for rows that need no message
+    try:
+        rows = (db.query(AppSetting).filter(AppSetting.key.like(SR_PREFIX + "%"), AppSetting.value.like("pending%"))
+                .order_by(AppSetting.updated_at.asc()).limit(SR_PER_TURN).all())
+        now = datetime.now(timezone.utc).timestamp()
+        for row in rows:
+            try:
+                _p, driver_id, team_id, key_lap_id = row.key.split(":")
+                queued_at = float(row.value.split()[1])
+                driver_id, team_id, key_lap_id = int(driver_id), int(team_id), int(key_lap_id)
+            except (ValueError, IndexError):
+                stamps.append((row.key, "invalid"))
+                continue
+            if row.key in _sr_done:
+                stamps.append((row.key, "sent"))
+                continue
+            team = db.get(Team, team_id)
+            if now - queued_at > SR_MAX_AGE_S or team is None or not team.discord_announcements_enabled:
+                stamps.append((row.key, "skipped"))
+                continue
+            report = report_for(db, driver_id, key_lap_id)
+            driver = db.get(Driver, driver_id)
+            channels = sorted({str(c.channel_id) for c in db.query(DiscordChannel).filter(DiscordChannel.team_id == team_id)})
+            if report is None or driver is None or not channels:
+                stamps.append((row.key, "skipped"))
+                continue
+            jobs.append({"key": row.key, "channels": channels, **discord_text(report, driver.display_name)})
+    finally:
+        db.close()
+    for key, state in stamps:
+        _stamp_session_report(key, state)
+    for job in jobs:
+        embed = discord.Embed(title=job["title"], description=job["description"], color=discord.Color.blue())
+        retry = False
+        for ch_id in job["channels"]:
+            channel = client.get_channel(int(ch_id))
+            if channel is None:
+                logger.warning("Channel %s not found or not visible to the bot; skipping it for session report %s", ch_id, job["key"])
+                continue
+            try:
+                await channel.send(embed=embed)
+                _sr_done.add(job["key"])
+            except discord.DiscordException as exc:
+                if not _is_permanent(exc):
+                    logger.exception("Failed to send session report to channel %s", ch_id)
+                    retry = True
+        if retry and job["key"] not in _sr_done:
+            _sr_attempts[job["key"]] = _sr_attempts.get(job["key"], 0) + 1
+            if _sr_attempts[job["key"]] < SR_MAX_ATTEMPTS:
+                continue
+        _stamp_session_report(job["key"], "sent" if job["key"] in _sr_done else "failed")
 
 
 def _finish(evt: dict) -> None:

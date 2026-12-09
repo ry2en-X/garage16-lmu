@@ -6,8 +6,13 @@
 //   3. your recent records — one row per lap (activity.js)
 //   4. all your laps, filtered in the browser (track, valid only) — one request, no "Filter" button
 //
-// Every number comes from a real endpoint (driver profile, team records, /telemetry/laps); the
-// three requests run in parallel, team records too.
+// V1.0.5 WP-F: the last session's report on top (dashboard_sessions.js), "Your Best" in one compact line
+// per entry (newest track first, the track once per group, no Garage16 Best column while every
+// row is your own record) and "My Sessions" — one row per session, opening to its laps — instead of
+// 200 single laps. The filterable single-lap table stays behind a switch and is loaded only then.
+//
+// Every number comes from a real endpoint (driver profile, team records, /dashboard/sessions); the
+// requests run in parallel, team records too.
 
 import { api } from "../core/api.js";
 import { store } from "../core/state.js";
@@ -18,8 +23,11 @@ import { loadTrackNames, trackLabel } from "../core/tracks.js";
 
 import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { renderSessionList, renderSessionReport, shortDate } from "./dashboard_sessions.js";
+import { goalsCard } from "../core/goal.js";
 
 const LAPS_LIMIT = 200;
+const SESSIONS_PAGE = 10;
 
 export async function renderDashboard(container) {
   if (!store.isSignedIn()) {
@@ -33,29 +41,77 @@ export async function renderDashboard(container) {
 
   const actions = el("div", { class: "quick-actions" });
   container.appendChild(actions);
+  const cockpitTop = el("div", { class: "dash-report" });
+  container.appendChild(cockpitTop);
+  // V1.0.5 (C2): your lap-time goals per track and car (hidden while there are none)
+  container.appendChild(goalsCard());
   const cockpit = el("div");
   container.appendChild(cockpit);
 
-  const [profile, teams, laps] = await Promise.all([
+  const [profile, teams, sessions] = await Promise.all([
     session.driverId != null ? api.driverProfile(session.driverId).catch((err) => ({ error: err })) : Promise.resolve(null),
     api.myTeams().catch(() => []),
-    api.myLaps({ limit: LAPS_LIMIT }).catch((err) => ({ error: err })),
+    api.dashboardSessions({ limit: SESSIONS_PAGE }).catch(() => null),
     loadTrackNames(),   // The same track names as the leaderboard (tracks.js)
   ]);
+  const haveSessions = !!(sessions && Array.isArray(sessions.sessions));
+  // Without the sessions endpoint (older server, error) the page is what it was: the single laps.
+  const lapsAtStart = haveSessions ? null : await api.myLaps({ limit: LAPS_LIMIT }).catch((err) => ({ error: err }));
 
-  renderQuickActions(actions, Array.isArray(laps) ? laps : []);
+  renderQuickActions(actions, haveSessions ? lastLapOf(sessions) : (Array.isArray(lapsAtStart) ? lapsAtStart[0] : null));
+  if (haveSessions && sessions.report) {
+    const reportHost = el("div");
+    cockpitTop.appendChild(reportHost);
+    renderSessionReport(reportHost, sessions.report, sessions.share);
+  }
   if (profile && profile.error) cockpit.appendChild(el("div", { class: "notice notice--error" }, profile.error.message));
   else if (profile) await renderCockpit(cockpit, profile, teams);
 
-  container.appendChild(el("h2", {}, t("My Laps")));
-  if (laps && laps.error) container.appendChild(el("div", { class: "notice notice--error" }, laps.error.message));
-  else renderLapsBrowser(container, laps);
+  const head = el("div", { class: "dash-sessions__head" }, [el("h2", {}, haveSessions ? t("My Sessions") : t("My Laps"))]);
+  container.appendChild(head);
+  const body = el("div", { class: "dash-sessions__body" });
+  container.appendChild(body);
+  if (!haveSessions) {
+    drawLaps(body, lapsAtStart);
+    return;
+  }
+  let lapsData = null;
+  const modes = [["sessions", t("Sessions")], ["laps", t("Single laps")]];
+  const buttons = modes.map(([mode, label]) => el("button", { type: "button", class: `btn btn--ghost btn--sm${mode === "sessions" ? " active" : ""}`, "data-mode": mode }, label));
+  head.appendChild(el("div", { class: "dash-sessions__switch" }, buttons));
+  const show = async (mode) => {
+    buttons.forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+    head.querySelector("h2").textContent = mode === "sessions" ? t("My Sessions") : t("My Laps");
+    if (mode === "sessions") {
+      renderSessionList(body, sessions);
+      return;
+    }
+    body.innerHTML = "";
+    body.appendChild(el("p", { class: "subtitle" }, t("Loading …")));
+    if (lapsData === null) lapsData = await api.myLaps({ limit: LAPS_LIMIT }).catch((err) => ({ error: err }));
+    drawLaps(body, lapsData);
+  };
+  buttons.forEach((b) => b.addEventListener("click", () => show(b.dataset.mode)));
+  await show("sessions");
+}
+
+function drawLaps(host, laps) {
+  host.innerHTML = "";
+  if (laps && laps.error) host.appendChild(el("div", { class: "notice notice--error" }, laps.error.message));
+  else renderLapsBrowser(host, laps);
+}
+
+// the newest lap, as the quick action needs it: the last lap of the newest session
+function lastLapOf(sessions) {
+  const newest = sessions.sessions[0];
+  if (!newest || !newest.laps.length) return null;
+  const lap = newest.laps[newest.laps.length - 1];
+  return { id: lap.id, track_name: newest.track_name, lap_time: lap.t };
 }
 
 // ---------------------------------------------------------------- 1. quick actions
 
-function renderQuickActions(host, laps) {
-  const last = laps[0];   // newest first
+function renderQuickActions(host, last) {   // last: the newest lap (or null)
   const action = (href, title, hint, primary = false) => el("a", { href, class: `quick-action${primary ? " quick-action--primary" : ""}` }, [
     el("strong", {}, title), el("span", {}, hint),
   ]);
@@ -82,23 +138,29 @@ async function renderCockpit(container, profile, teams) {
   if (rows.length === 0) {
     bestCol.appendChild(el("div", { class: "empty-state" }, t("No valid laps yet — once your recorder client uploads one, it'll show up here.")));
   } else {
-    bestCol.appendChild(el("p", { class: "subtitle" }, t("One row per track and class — each class has its own Garage16 Best.")));
-    let previousTrack = null;
-    const body = rows.map((r) => {
-      const sameTrack = r.track_name === previousTrack;
-      previousTrack = r.track_name;
-      return el("tr", { class: sameTrack ? "best-table__more" : "" }, [
-        el("td", {}, sameTrack ? "" : trackLabel(r.track_name)),
-        el("td", {}, r.car_class ? el("span", { class: "tag tag--basic" }, r.car_class) : "—"),
-        el("td", { title: r.car_name }, r.car_model || r.car_name),
-        el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time))),
-        el("td", {}, classBestCell(r)),
-        el("td", { class: "best-table__when" }, formatDate(r.set_at)),
-        el("td", { class: "best-table__link" }, el("a", { class: "small-link", href: compareHref(r) }, t("vs. Garage16 Best →"))),
-      ]);
-    });
+    // V1.0.5: the column "Garage16 Best" says "Your record" in every row while you hold them all —
+    // then it carries no information and is left out.
+    const showBest = !rows.every(isOwnRecord);
+    bestCol.appendChild(el("p", { class: "subtitle" }, showBest
+      ? t("One row per track and class — each class has its own Garage16 Best.")
+      : t("One row per track and class — every one of them is also the Garage16 Best of its class.")));
+    const columns = [t("Class"), t("Car"), t("Your time"), ...(showBest ? [t("Garage16 Best")] : []), t("Set"), ""];
+    const body = [];
+    for (const group of groupByTrack(rows)) {
+      body.push(el("tr", { class: "best-table__group" }, el("th", { colspan: String(columns.length), scope: "colgroup" }, trackLabel(group.track_name))));
+      for (const r of group.rows) {
+        body.push(el("tr", {}, [
+          el("td", {}, r.car_class ? el("span", { class: "tag tag--basic" }, r.car_class) : "—"),
+          el("td", { class: "best-table__car", title: r.car_name }, r.car_model || r.car_name),
+          el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time))),
+          ...(showBest ? [el("td", {}, classBestCell(r))] : []),
+          el("td", { class: "best-table__when" }, shortDate(Date.parse(r.set_at) / 1000)),
+          el("td", { class: "best-table__link" }, el("a", { class: "small-link", href: compareHref(r) }, t("vs. Garage16 Best →"))),
+        ]));
+      }
+    }
     bestCol.appendChild(el("div", { class: "table-scroll" }, el("table", { class: "timing-table best-table" }, [
-      el("thead", {}, el("tr", {}, [t("Track"), t("Class"), t("Car"), t("Your time"), t("Garage16 Best"), t("Set"), ""].map((h) => el("th", {}, h)))),
+      el("thead", {}, el("tr", {}, columns.map((h) => el("th", {}, h)))),
       el("tbody", {}, body),
     ])));
   }
@@ -238,6 +300,26 @@ export function bestPerTrackAndClass(records) {
     trackLabel(a.track_name).localeCompare(trackLabel(b.track_name))
     || classRank(a.car_class) - classRank(b.car_class)
     || String(a.car_class || "").localeCompare(String(b.car_class || "")));
+}
+
+// Your fastest valid lap of the class is also the class's Garage16 Best.
+export function isOwnRecord(r) {
+  return r.class_best_time != null && r.lap_time - r.class_best_time <= 0.0005;
+}
+
+// Rows of bestPerTrackAndClass grouped by track: the track driven most recently first, and inside a
+// track the newest entry first ("last driven first").
+export function groupByTrack(rows) {
+  const groups = new Map();
+  for (const r of rows) {
+    if (!groups.has(r.track_name)) groups.set(r.track_name, { track_name: r.track_name, rows: [], last: 0 });
+    const group = groups.get(r.track_name);
+    group.rows.push(r);
+    group.last = Math.max(group.last, Date.parse(r.set_at) || 0);
+  }
+  const out = [...groups.values()].sort((a, b) => b.last - a.last || trackLabel(a.track_name).localeCompare(trackLabel(b.track_name)));
+  for (const group of out) group.rows.sort((a, b) => (Date.parse(b.set_at) || 0) - (Date.parse(a.set_at) || 0));
+  return out;
 }
 
 // The class's Garage16 Best: "Record" when it is yours, otherwise the gap and who holds it.

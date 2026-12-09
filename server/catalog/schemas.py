@@ -9,6 +9,8 @@ from pydantic import BaseModel
 class CatalogLayoutOut(BaseModel):
     track_name: str  # exactly the string LMU sent — this is what leaderboard queries use
     lap_count: int
+    # V1.0.5 WP-E: the short layout name ("WEC", "National"), "" for the plain layout
+    layout: str = ""
 
 
 class CatalogVenueOut(BaseModel):

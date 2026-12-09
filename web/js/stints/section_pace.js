@@ -7,7 +7,7 @@ import { link } from "../core/link.js";
 import { navigate } from "../core/router.js";
 import { TEXT_LINE } from "../core/chart_core.js";
 import * as S from "./stats.js";
-import { FLAG_LABELS, GREY, card, chart, ciText, dash, estimateTag, fin, lapTime, legend, note, signed, stat, stintColor } from "./ui.js";
+import { FLAG_LABELS, GREY, card, chart, ciText, dash, estimateTag, fin, lapTime, note, signed, slopeText, stat, stintColor } from "./ui.js";
 
 export const sessionX = (data) => { const m = new Map(); data.laps.forEach((l, i) => m.set(l.id, i + 1)); return m; };
 
@@ -124,7 +124,8 @@ export function paceSection({ data, state, clean, rerender, group }) {
     stat(t("Robust spread (MAD)"), fin(p.mad) ? `± ${p.mad.toFixed(3)} s` : dash, t("Median absolute deviation: hardly moved by a single bad lap.")),
     stat(t("Within 0.5 s of best"), `${p.within_half_second} / ${p.laps}`),
     stat(t("Best {0} in a row", [p.best_window ? p.best_window.n : state.window]), p.best_window ? lapTime(p.best_window.average) : dash, t("Fastest average over consecutive clean laps — your consistency window.")),
-    stat(t("Trend"), p.trend ? t("{0} s/lap", [signed(p.trend.slope, 3, "")]) + ciText(p.trend.ci) : dash, t("Theil–Sen slope of the clean lap times over the session: + = getting slower. In brackets: the 95 % range of the slope.")),
+    stat(t("Trend"), p.trend && p.trend.significant ? t("{0} s/lap", [signed(p.trend.slope, 3, "")]) + ciText(p.trend.ci) : slopeText(p.trend, { perLap: true }),
+      t("Theil–Sen slope of the clean lap times over the session, without the first two laps on each tyre set (warm-up): + = getting slower. In brackets: the 95 % range of the slope; n.s. = the range includes 0, no trend.")),
     stat(t("Consistency (trend removed)"), p.consistency ? `± ${p.consistency.sigma.toFixed(3)} s` : dash, t("Lap-to-lap spread around the trend line (robust): how evenly you drive, without the slow change from tyres and fuel.")),
   ] : [];
   const parts = [switcher, svgChart];

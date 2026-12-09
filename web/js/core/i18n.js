@@ -19,9 +19,16 @@
 //     server's `detail`), driver / track / car names, lap times (m:ss.mmm in both languages),
 //     and the channel names, units and groups the server defines for the analysis.
 //
+//   * V1.0.5: i18n/de.js (122 KB, 42 KB gzip) is loaded only when German is selected: English
+//     visitors never fetch it. main.js awaits initLanguage() BEFORE the router (and with it every
+//     module that calls t()) is loaded, so German pages never flash English text; tests do the
+//     same (`await initLanguage()`) after choosing German.
+//
 // Works in plain Node too (tests): no window or storage is needed, English is the default.
 
-import { DE } from "./i18n/de.js";
+// The German texts: empty until initLanguage() has loaded i18n/de.js (German only).
+let DE = {};
+let germanLoading = null;
 
 export const STORAGE_KEY = "garage16_language";
 export const LANGUAGES = [["en", "English"], ["de", "Deutsch"]];
@@ -47,6 +54,16 @@ export function suggestedLanguage() {
 
 let language = readStored() || suggestedLanguage();
 
+// Loads the German texts when German is selected (nothing to do for English). Safe to call many
+// times; if the file cannot be loaded the pages simply stay English (the lookup falls back to the key).
+export function initLanguage() {
+  if (language !== "de") return Promise.resolve();
+  if (!germanLoading) {
+    germanLoading = import("./i18n/de.js").then((module) => { DE = module.DE; }).catch(() => { germanLoading = null; });
+  }
+  return germanLoading;
+}
+
 export const getLanguage = () => language;
 export const hasChosenLanguage = () => readStored() !== null;
 export const locale = () => (language === "de" ? "de-DE" : "en-GB");
@@ -54,6 +71,7 @@ export const locale = () => (language === "de" ? "de-DE" : "en-GB");
 export function setLanguage(next) {
   if (!CODES.includes(next)) return false;
   language = next;
+  initLanguage();   // German: start loading the texts (switching reloads the page anyway)
   try {
     if (typeof localStorage !== "undefined") localStorage.setItem(STORAGE_KEY, next);
   } catch {

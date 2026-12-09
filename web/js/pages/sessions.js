@@ -4,7 +4,8 @@
 // server/analysis/lap_insights.py) — no lap file is opened, so the page is fast even with hundreds of
 // laps:
 //   GET /telemetry/analysis/sessions          consecutive laps grouped into sessions
-//   GET /telemetry/analysis/theoretical-best  best time over every 50 m stretch, summed
+//   GET /telemetry/analysis/theoretical-best  best S1 + S2 + S3, and (V1.0.5) an upper bound from 10–25
+//                                             mini-sectors of the fastest laps
 //
 // Numbers and their meaning are spelled out on the page: "spread" is the standard deviation
 // of the CLEAN laps (laps slower than 107 % of the session's median are left out as
@@ -16,7 +17,7 @@ import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el, formatDate, formatLapTime } from "../core/format.js";
 import { renderSignInPrompt } from "./auth.js";
-import { t, tp } from "../core/i18n.js";
+import { locale, t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { link } from "../core/link.js";
 
@@ -80,6 +81,55 @@ export function conditionsNote(c) {
   return el("div", { class: "subtitle sess__conditions" }, lines.join(" "));
 }
 
+// V1.0.5 WP-B: a lap named by its NUMBER and when it was driven ("Lap 5 · 30 Nov, 18:38"), never
+// by its database id (the block showed "lap #1915"). `laps` is the result's {id: {lap_number,
+// recorded_at}}; an id without that information is labelled as an id.
+export function lapName(lapId, laps) {
+  const info = (laps || {})[String(lapId)];
+  if (!info || info.lap_number === null || info.lap_number === undefined) return t("Lap ID {0}", [lapId]);
+  return info.recorded_at ? `${t("Lap {0}", [info.lap_number])} · ${dateOf(info.recorded_at)}` : t("Lap {0}", [info.lap_number]);
+}
+
+// V1.0.5 WP-B: what the theoretical best block shows. The sector-based ideal (best S1 + S2 + S3, the
+// game's own sector times) is the main figure; the finer mini-sector figure is labelled as an UPPER
+// BOUND — it is made of the second-best time per mini-sector of the fastest laps (server
+// lap_insights.theoretical_best), which no longer drifts with the number of laps, but still mixes
+// laps.
+export function idealParts(r) {
+  const parts = [];
+  if (r.sector_ideal) {
+    parts.push(el("div", { class: "sess__ideal-main" }, [
+      el("span", { class: "lap-time" }, formatLapTime(r.sector_ideal.time)),
+      el("span", { class: "analysis-diff--gain" }, ` ${fmtSigned(-r.sector_ideal.gain)} s`),
+      el("span", { class: "subtitle" }, ` ${t("vs. your best {0}", [formatLapTime(r.best_lap_time)])}`),
+    ]));
+    parts.push(el("div", { class: "subtitle" }, t("Best S1 + S2 + S3 of your valid laps.")));
+  }
+  if (r.time) {
+    const upper = [el("strong", {}, t("Upper bound (mini-sectors):")), ` ${formatLapTime(r.time)} (${fmtSigned(-r.gain)} s)`];
+    if (r.reference_lap_id !== r.best_lap_id) upper.push(` ${t("vs. {0}, your best lap with a time profile", [formatLapTime(r.reference_lap_time)])}`);
+    parts.push(el("div", { class: r.sector_ideal ? "sess__ideal-upper" : "sess__ideal-main" }, upper));
+    parts.push(el("div", { class: "subtitle" }, t("Second-best time in each of {0} mini-sectors, from your {1} fastest laps (within {2} % of your best).", [r.segments, r.fastest_laps, Number(r.within_pct).toLocaleString(locale())])));
+    parts.push(el("div", { class: "subtitle" }, t("A calculated figure: stretches of different laps, never driven as one lap.")));
+    // Sorted here: a JS object lists integer-like keys (lap ids) in ascending order, not in the
+    // server's order (most mini-sectors first)
+    const contributors = Object.entries(r.from_laps || {}).sort((x, y) => y[1] - x[1] || Number(x[0]) - Number(y[0])).slice(0, 5);
+    if (contributors.length) {
+      parts.push(el("div", { class: "sess__contrib" }, [
+        el("strong", {}, t("Mini-sectors come from: ")),
+        ...contributors.flatMap(([lapId, count], i) => [
+          i ? " · " : "",
+          el("a", { href: String(lapId) === String(r.reference_lap_id) ? link.analysis({ a: lapId }) : link.analysis({ a: r.reference_lap_id, b: lapId }) }, lapName(lapId, r.laps)),
+          ` (${tp("{0} mini-sector", "{0} mini-sectors", count)})`,
+        ]),
+      ]));
+    }
+  } else {
+    parts.push(el("div", { class: "subtitle" }, t("The stretch-by-stretch best needs laps uploaded with server 0.9.3 or newer.")));
+  }
+  return parts;
+}
+
 function idealBlock(trackName, carModel) {
   const slot = el("div", { class: "sess__ideal" });
   if (!carModel) {
@@ -100,32 +150,7 @@ function idealBlock(trackName, carModel) {
         if (note && Object.keys((res.conditions && res.conditions.groups) || {}).length) slot.appendChild(note);
         return;
       }
-      const r = res.result;
-      const parts = [];
-      if (r.time) {
-        parts.push(el("div", { class: "sess__ideal-main" }, [
-          el("span", { class: "lap-time" }, formatLapTime(r.time)),
-          el("span", { class: "analysis-diff--gain" }, ` ${fmtSigned(-r.gain)} s`),
-          el("span", { class: "subtitle" }, ` ${t("vs. your best {0}", [formatLapTime(r.reference_lap_time)])}`),
-        ]));
-        parts.push(el("div", { class: "subtitle" }, t("Sum of your fastest time over each of the {0} stretches of {1} m, from {2} valid laps.", [r.segments, r.step, r.laps_used])));
-        parts.push(el("div", { class: "subtitle" }, t("A calculated figure: stretches of different laps, never driven as one lap.")));
-        const contributors = Object.entries(r.from_laps || {}).slice(0, 5);
-        if (contributors.length) {
-          parts.push(el("div", { class: "sess__contrib" }, [
-            el("strong", {}, t("Best stretches come from: ")),
-            ...contributors.flatMap(([lapId, count], i) => [
-              i ? " · " : "",
-              el("a", { href: link.analysis({ a: r.reference_lap_id, b: lapId }) }, t("lap #{0}", [lapId])),
-              ` (${tp("{0} stretch", "{0} stretches", count)})`,
-            ]),
-          ]));
-        }
-      }
-      if (r.sector_ideal) {
-        parts.push(el("div", { class: "subtitle" }, t("By sectors only (best S1 + S2 + S3): {0} ({1} s).", [formatLapTime(r.sector_ideal.time), fmtSigned(-r.sector_ideal.gain)])));
-      }
-      if (!r.time) parts.push(el("div", { class: "subtitle" }, t("The stretch-by-stretch best needs laps uploaded with server 0.9.3 or newer.")));
+      const parts = idealParts(res.result);
       const note = conditionsNote(res.conditions);
       if (note) parts.push(note);
       if (res.laps_without_profile) parts.push(el("div", { class: "subtitle" }, tp("{0} older lap is not included (no time profile).", "{0} older laps are not included (no time profile).", res.laps_without_profile)));

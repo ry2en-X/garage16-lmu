@@ -6,6 +6,7 @@
 // LOSES time where it rises.
 
 import { distanceAt, indexForDistance, sectorDeltas } from "./model.js";
+import { t } from "../core/i18n.js";
 
 const finite = (v) => v !== null && v !== undefined && Number.isFinite(v);
 
@@ -88,6 +89,32 @@ export function deltaFacts(data) {
  * diff = A − B, negative = A faster. `best` marks the biggest gain, `worst` the
  * biggest loss; neither is marked when all sectors are equal or only one exists.
  */
+// V1.0.5 WP-B (F3): what the delta is matched to and where a recording begins late — the lines under
+// the delta chart. The server spreads the small difference between the telemetry and the official
+// lap times over the lap (delta_calibration), so header, delta chart and corner table show the same
+// total; that difference is the measurement uncertainty. Lap numbers 1/2 = sides a/b.
+export function deltaNotes(data) {
+  if (!data) return [];
+  const notes = [];
+  const cal = data.delta_calibration;
+  if (cal && finite(cal.residual_s)) {
+    if (cal.applied && Math.abs(cal.residual_s) >= 0.0005) {
+      notes.push(t("Matched to the official lap times; measurement uncertainty ±{0} s.", [Math.abs(cal.residual_s).toFixed(3)]));
+    } else if (!cal.applied) {
+      notes.push(t("The telemetry differs from the official lap times by {0} s — the delta is not reliable for these laps.", [Math.abs(cal.residual_s).toFixed(3)]));
+    }
+  }
+  const start = data.start || {};
+  [["a", 1], ["b", 2]].forEach(([side, n]) => {
+    const s = start[side];
+    if (!s || !(s.late || s.implausible)) return;
+    notes.push(s.implausible
+      ? t("Lap {0}: the first metres of the recording are implausible (from {1} m) — compared from {2} m.", [n, Math.round(s.start_offset_m), Math.round(s.clean_from_m)])
+      : t("Lap {0}: the recording begins {1} m after the line.", [n, Math.round(s.start_offset_m)]));
+  });
+  return notes;
+}
+
 export function sectorTable(data) {
   if (!data || !data.laps || !data.laps.a || !data.laps.b) return null;
   const a = data.laps.a.sector_times;

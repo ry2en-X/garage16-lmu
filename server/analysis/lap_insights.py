@@ -33,7 +33,7 @@ import numpy as np
 from server.analysis.distance_axis import distance_axis
 from server.analysis.telemetry_channels import G, _to_celsius, _to_kpa
 
-INSIGHTS_VERSION = 5   # 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
+INSIGHTS_VERSION = 6   # 6: V1.0.5 no corner at the ends of a lap (stored corners); 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
 #                         sector, energy left, pit lane, traffic, engine map; 4: profile and
 #                         corners on the telemetry-rate distance axis, pedal points interpolated
 #                         5: V0.9.8 — the distance axis spreads a stretch with a long speed gap in time
@@ -137,11 +137,30 @@ def time_profile(t: np.ndarray, lap_dist: np.ndarray, lap_time: float, step: flo
             "cum": [round(float(v), 3) for v in cum]}
 
 
+def line_offset_s(profile: dict) -> float:
+    """V1.0.5: the time from the line to the lap's first sample, which the profile's marks lack.
+
+    The client starts a lap's clock (t = 0) at its FIRST sample, and that sample lies a few metres
+    after the line (typically 2–12 m, at most PROFILE_MAX_START_M for a lap with a profile) — so
+    every mark of the profile is early by the time those metres took. Measured on real laps
+    (Paul Ricard, five laps starting 0–9 m after the line): uncorrected, the time at the 100 m
+    mark differed by up to 0.16 s between laps of the same pace; corrected, the laps agree, and
+    their samples end on the same track length. Estimated at the speed of the first stretch
+    (start .. first mark); 0 for a lap that starts on the line."""
+    cum = profile.get("cum") or []
+    start, step = float(profile.get("start") or 0.0), float(profile.get("step") or 0.0)
+    if not cum or not (0.0 < start < step) or not float(cum[0]) > 0:
+        return 0.0
+    return start * float(cum[0]) / (step - start)
+
+
 def segment_times(profile: dict, lap_time: float) -> Optional[List[float]]:
-    """The lap's time per profile segment; sums to lap_time exactly (up to rounding)."""
+    """The lap's time per profile segment, counted from the line (line_offset_s); sums to
+    lap_time exactly (up to rounding) — the last segment is closed with the official lap time."""
     if not profile or not profile.get("cum"):
         return None
-    cum = [0.0] + [float(v) for v in profile["cum"]] + [float(lap_time)]
+    offset = line_offset_s(profile)
+    cum = [0.0] + [float(v) + offset for v in profile["cum"]] + [float(lap_time)]
     segments = [b - a for a, b in zip(cum, cum[1:])]
     return segments if all(s > 0 for s in segments) else None
 
@@ -401,20 +420,103 @@ def conditions_summary(laps: Sequence[dict]) -> dict:
 # Theoretical best
 # ---------------------------------------------------------------------------
 
-def theoretical_best(laps: Iterable[dict]) -> Optional[dict]:
-    """laps: [{"id", "lap_time", "profile", "sector_times"}] — valid laps of ONE driver,
-    track layout and car. Uses the profile shape most laps share (same step and number of
-    marks — i.e. the same layout length), so segments are compared like for like.
+# V1.0.5 — the stretch-by-stretch figure, made robust. Up to V1.0.4 it was the MINIMUM of every 50 m
+# stretch over ALL valid laps. Every stretch time carries measurement noise (the time at a mark is
+# interpolated between samples whose distance comes from LMU's ~5 Hz scoring value: ±5–10 ms per
+# mark in real laps), and the minimum of N noisy values lies below the truth — the more laps, the
+# further. Summed over 100–270 stretches that made the figure up to 8.6 s too fast (198 laps, Paul
+# Ricard), growing with every lap driven. Now:
+#   * only the FASTEST laps: within THEO_WITHIN of the best lap, at most THEO_MAX_LAPS
+#   * 10–25 MINI-SECTORS instead of 100–270 stretches; their boundaries lie at the braking points of
+#     the reference lap's corners (stored at upload), or are equally long when it has none
+#   * per mini-sector the SECOND-best time of those laps (= the median of the three best): one lucky
+#     measurement no longer decides. A single lap counts only where it was clearly faster than every
+#     other one (THEO_CLEAR_GAIN_S, far above the noise) — except in the first mini-sector, whose
+#     time depends on where the recording began
+#   * never slower than the reference lap's own time in a mini-sector (the figure is "your best lap
+#     plus what your other fast laps did better")
+#   * each lap's marks are counted from the line (line_offset_s)
+# Every value is still a real, measured mini-sector time of a real lap. The sector-based ideal (best
+# S1 + S2 + S3, from the game's own sector times — no interpolation) stays the main figure in the
+# views; this one is shown as an upper bound.
+THEO_WITHIN = 0.015
+THEO_MAX_LAPS = 10
+THEO_SECTIONS_MIN, THEO_SECTIONS_MAX = 10, 25
+THEO_SECTION_TARGET_M = 300.0    # length of an equal mini-sector (laps without stored corners)
+THEO_SECTION_MIN_M = 100.0       # a mini-sector is never shorter
+THEO_CLEAR_GAIN_S = 0.10         # one lap faster than all others by more than this: a real gain
 
-      -> {"time", "best_lap_time", "best_lap_id", "gain", "segments": n, "step",
-          "laps_used", "from_laps": {lap_id: segments taken}, "sector_ideal": ...,
-          "segment_best": [[lap_id, seconds, start_m, end_m], ...]}
+
+def _section_marks(count: int, step: float, corners: Optional[Sequence]) -> Tuple[List[int], bool]:
+    """Boundaries of the mini-sectors as profile mark indices: [0, b1, ..., count] (0 = the line,
+    k = the k-th mark at k*step metres, count = the line again), and whether they follow corners.
+    `corners`: the reference lap's stored corners ([apex, braking point, ...]); a boundary goes to
+    each braking point (apex − 100 m without one), snapped to the profile's marks."""
+    if count <= THEO_SECTIONS_MIN:
+        return list(range(count + 1)), False                   # a short profile: every segment
+    min_len = max(1, int(math.ceil(THEO_SECTION_MIN_M / step - 1e-9)))
+    inner: List[int] = []
+    for corner in corners or []:
+        if not isinstance(corner, (list, tuple)) or not corner or not isinstance(corner[0], (int, float)):
+            continue
+        brake = corner[1] if len(corner) > 1 and isinstance(corner[1], (int, float)) else None
+        at = float(brake) if brake is not None else float(corner[0]) - 100.0
+        mark = int(round(at / step))
+        if min_len <= mark <= count - min_len:
+            inner.append(mark)
+    bounds = sorted(set([0, count] + inner))
+    aligned = len(bounds) >= 3
+    if not aligned:
+        # no usable corners: equally long mini-sectors
+        n = int(min(max(round(count * step / THEO_SECTION_TARGET_M), THEO_SECTIONS_MIN), THEO_SECTIONS_MAX, count))
+        bounds = sorted(set(int(round(x)) for x in np.linspace(0, count, n + 1)))
+    # too close together: the shortest mini-sector is merged with its shorter neighbour
+    while len(bounds) > 2:
+        lengths = np.diff(bounds)
+        j = int(np.argmin(lengths))
+        if lengths[j] >= min_len and len(lengths) <= THEO_SECTIONS_MAX:
+            break
+        if j == 0:
+            drop = 1
+        elif j == len(lengths) - 1:
+            drop = j
+        else:
+            drop = j if lengths[j - 1] <= lengths[j + 1] else j + 1
+        del bounds[drop]
+    # too few: the longest mini-sector is halved
+    while len(bounds) - 1 < THEO_SECTIONS_MIN:
+        lengths = np.diff(bounds)
+        j = int(np.argmax(lengths))
+        if lengths[j] < 2 * min_len:
+            break
+        bounds.insert(j + 1, bounds[j] + int(lengths[j] // 2))
+    return bounds, aligned
+
+
+def theoretical_best(laps: Iterable[dict]) -> Optional[dict]:
+    """laps: [{"id", "lap_time", "profile", "sector_times", optional "corners", "lap_number",
+    "recorded_at"}] — valid laps of ONE driver, track layout and car. Uses the profile shape most
+    laps share (same step and number of marks — i.e. the same layout length), so mini-sectors are
+    compared like for like. See the notes above THEO_WITHIN for how the figure is made.
+
+      -> {"time", "gain", "best_lap_time", "best_lap_id", "reference_lap_id", "reference_lap_time",
+          "segments": number of mini-sectors, "step": profile step (m), "laps_used": laps with a
+          profile, "fastest_laps": laps the mini-sectors were taken from, "within_pct",
+          "from_laps": {lap_id: mini-sectors taken}, "clear_gains": mini-sectors taken from a single
+          clearly faster lap, "sector_ideal": ..., "laps": {lap_id: {"lap_number", "recorded_at"}},
+          "segment_best": [[lap_id, seconds, start_m, end_m | None, lap_number], ...]}
     """
     laps = [lap for lap in laps if lap.get("lap_time") and lap["lap_time"] > 0]
     if not laps:
         return None
     best = min(laps, key=lambda lap: (lap["lap_time"], lap["id"]))
     out = {"best_lap_time": round(best["lap_time"], 3), "best_lap_id": best["id"], "laps_considered": len(laps)}
+    named: Dict[int, dict] = {}
+
+    def name(lap: dict) -> None:
+        # V1.0.5: the lap NUMBER (and when it was driven) for every lap the figure names — the views
+        # showed the database id as "lap #1915"
+        named[lap["id"]] = {"lap_number": lap.get("lap_number"), "recorded_at": lap.get("recorded_at")}
 
     sector_laps = [lap for lap in laps
                    if isinstance(lap.get("sector_times"), list) and len(lap["sector_times"]) == 3
@@ -429,42 +531,71 @@ def theoretical_best(laps: Iterable[dict]) -> Optional[dict]:
         if best in sector_laps:
             ideal["potential"] = [round(best["sector_times"][i] - mins[i], 3) for i in range(3)]
         out["sector_ideal"] = ideal
+        for pick in picks:
+            name(pick)
+    name(best)
 
-    shaped = [(lap, lap.get("profile")) for lap in laps]
     shapes: Dict[tuple, list] = {}
-    for lap, profile in shaped:
-        if not profile or not profile.get("cum"):
+    for lap in laps:
+        profile = lap.get("profile")
+        if not isinstance(profile, dict) or not profile.get("cum") or not profile.get("step"):
             continue
         segments = segment_times(profile, lap["lap_time"])
         if segments is None:
             continue
         shapes.setdefault((float(profile["step"]), len(profile["cum"])), []).append((lap, segments))
     if not shapes:
+        out["laps"] = {str(k): v for k, v in named.items()}
         return out
     (step, marks), usable = max(shapes.items(), key=lambda item: (len(item[1]), -item[0][1]))
     count = marks + 1
-    best_segments = []
-    for k in range(count):
-        lap, segments = min(usable, key=lambda pair: (pair[1][k], pair[0]["lap_time"], pair[0]["id"]))
-        best_segments.append((lap["id"], segments[k]))
-    ideal = sum(seconds for _, seconds in best_segments)
+    usable = sorted(usable, key=lambda pair: (pair[0]["lap_time"], pair[0]["id"]))
+    reference = usable[0][0]
+    limit = reference["lap_time"] * (1.0 + THEO_WITHIN)
+    fastest = [pair for pair in usable if pair[0]["lap_time"] <= limit + 1e-9][:THEO_MAX_LAPS]
+    corners = next((pair[0].get("corners") for pair in fastest if pair[0].get("corners")), None)
+    bounds, aligned = _section_marks(count, step, corners)
+
+    def section(segments: List[float], j: int) -> float:
+        return float(sum(segments[bounds[j]:bounds[j + 1]]))
+
+    chosen = []          # (lap, seconds, clear) per mini-sector
+    for j in range(len(bounds) - 1):
+        ranked = sorted(((section(segments, j), lap) for lap, segments in fastest),
+                        key=lambda item: (item[0], item[1]["lap_time"], item[1]["id"]))
+        value, lap = ranked[1] if len(ranked) > 1 else ranked[0]
+        clear = len(ranked) > 1 and j > 0 and ranked[1][0] - ranked[0][0] > THEO_CLEAR_GAIN_S
+        if clear:
+            value, lap = ranked[0]
+        own = section(usable[0][1], j)
+        if own <= value:
+            value, lap, clear = own, reference, False
+        chosen.append((lap, value, clear))
+    ideal = sum(value for _, value, _ in chosen)
     from_laps: Dict[int, int] = {}
-    for lap_id, _ in best_segments:
-        from_laps[lap_id] = from_laps.get(lap_id, 0) + 1
-    best_in_shape = min((pair for pair in usable), key=lambda pair: (pair[0]["lap_time"], pair[0]["id"]))[0]
+    for lap, _, _ in chosen:
+        from_laps[lap["id"]] = from_laps.get(lap["id"], 0) + 1
+        name(lap)
+    name(reference)
+    end_of = lambda j: round(bounds[j + 1] * step, 0) if bounds[j + 1] < count else None  # noqa: E731
     out.update({
         "time": round(ideal, 3),
-        "gain": round(best_in_shape["lap_time"] - ideal, 3),
-        "reference_lap_id": best_in_shape["id"],
-        "reference_lap_time": round(best_in_shape["lap_time"], 3),
+        "gain": round(reference["lap_time"] - ideal, 3),
+        "reference_lap_id": reference["id"],
+        "reference_lap_time": round(reference["lap_time"], 3),
         "step": step,
-        "segments": count,
+        "segments": len(chosen),
         "laps_used": len(usable),
+        "fastest_laps": len(fastest),
+        "within_pct": round(THEO_WITHIN * 100.0, 1),
+        "clear_gains": sum(1 for _, _, clear in chosen if clear),
+        "aligned_to_corners": aligned,
         "from_laps": {str(k): v for k, v in sorted(from_laps.items(), key=lambda kv: -kv[1])},
         "segment_best": [
-            [lap_id, round(seconds, 3), round(k * step, 0), (round((k + 1) * step, 0) if k + 1 < count else None)]
-            for k, (lap_id, seconds) in enumerate(best_segments)
+            [lap["id"], round(value, 3), round(bounds[j] * step, 0), end_of(j), lap.get("lap_number")]
+            for j, (lap, value, _) in enumerate(chosen)
         ],
+        "laps": {str(k): v for k, v in named.items()},
     })
     return out
 

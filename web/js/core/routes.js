@@ -90,7 +90,7 @@ export const ROUTES = [
   {
     name: "driver", paths: ["/driver/:slug"], load: mod("../pages/driver.js", "renderDriverProfile"), title: () => t("Driver"),
     resolve: async ({ slug }) => {
-      const found = await api.driverBySlug(slug);
+      const found = await api.driverBySlug(slug, "profile");   // V1.0.5: the profile comes along
       return { arg: String(found.driver_id), canonical: found.renamed ? `/driver/${found.slug}` : null };
     },
   },
@@ -120,6 +120,21 @@ export const ROUTES = [
         return q;
       }
       return p.track ? stintsByDay(p, search) : new URLSearchParams(search);
+    },
+  },
+  {
+    // V1.0.5 WP-G: training history of one track + car model (a link "Verlauf" from the dashboard, stints, circuits)
+    name: "training", load: mod("../pages/training.js", "renderTraining"), title: () => t("Training history"), auth: true,
+    paths: ["/training/:track", "/training/:track/:car"],
+    query: async (p, search) => {
+      const q = new URLSearchParams(search);
+      const track = await trackForSlug(p.track);
+      if (track) q.set("track", track);
+      if (track && p.car) {
+        const found = await classOrModelForSlug(track, p.car);
+        if (found.car) q.set("car", found.car);
+      }
+      return q;
     },
   },
   {

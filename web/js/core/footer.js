@@ -31,7 +31,33 @@ export function renderFooter(node = document.getElementById("siteFooter")) {
   node.appendChild(el("span", {}, t("Garage16 is a private hobby project and not affiliated with Studio 397 or Le Mans Ultimate.")));
 }
 
+// V1.0.5: the server's version and links are written into index.html when the page is served
+// (<meta name="garage16-version"> / <meta name="garage16-links">, see server/api/v1/pages.py).
+// Returns null when the page carries no (or only a partial) answer — then /public/stats is asked.
+export function embeddedInfo(doc = typeof document !== "undefined" ? document : null) {
+  if (!doc) return null;
+  const read = (name) => {
+    const node = doc.querySelector(`meta[name="${name}"]`);
+    return node ? node.getAttribute("content") || "" : "";
+  };
+  const version = read("garage16-version").trim();
+  const rawLinks = read("garage16-links").trim();
+  if (!version || !rawLinks) return null;
+  try {
+    const links = JSON.parse(rawLinks);
+    return links && typeof links === "object" ? { server_version: version, links } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function startFooter(node = document.getElementById("siteFooter")) {
+  const embedded = embeddedInfo();
+  if (embedded) {
+    info = embedded;
+    renderFooter(node);
+    return info;
+  }
   renderFooter(node);
   try {
     info = await api.publicStats();

@@ -81,7 +81,9 @@ class LapCheck:
     def review_status(self) -> Optional[str]:
         # "held" — a REVIEW lap is stored but not official until an admin clears it
         # (server/laps/official.py). "pending" (counts provisionally) remains only on laps judged before.
-        return "held" if self.is_valid and self.verdict.status == track_limits.STATUS_REVIEW else None
+        if self.is_valid and self.verdict.status == track_limits.STATUS_REVIEW:
+            return "held"
+        return None
 
     @property
     def status(self) -> str:
@@ -142,6 +144,8 @@ def sectors_ok(sector_times) -> Optional[bool]:
     LMU's sectors implausible sends [S1, 0, 0])."""
     if not isinstance(sector_times, (list, tuple)) or len(sector_times) < 2:
         return None
+    if sector_times[0] is None or sector_times[1] is None:   # stored as missing (V1.0.5)
+        return False
     try:
         return float(sector_times[0]) > 0 and float(sector_times[1]) > 0
     except (TypeError, ValueError):
@@ -249,6 +253,7 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
             columns, verdict, client_version=client_version, tail_samples=tail, plausible=validation.is_valid,
             plausibility_reasons=validation.reasons, reused_by_others=reused_by_others,
             inputs_version=inputs.get("version"), known_inputs_version=INPUTS_VERSION,
+            lap_time=getattr(metadata, "lap_time", None), sector_times=getattr(metadata, "sector_times", None),
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("Lap decision crashed for %s: %s", Path(path).name, exc)

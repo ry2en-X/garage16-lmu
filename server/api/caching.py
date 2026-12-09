@@ -24,7 +24,7 @@ import hashlib
 from typing import Dict, Tuple
 
 PUBLIC_PREFIX = "/api/v1/public/"
-PRIVATE_PREFIXES = ("/api/v1/laps/", "/api/v1/analysis/", "/api/v1/circuits/", "/api/v1/drivers/", "/api/v1/stints/")
+PRIVATE_PREFIXES = ("/api/v1/laps/", "/api/v1/analysis/", "/api/v1/circuits/", "/api/v1/drivers/", "/api/v1/stints/", "/api/v1/dashboard/")
 PRIVATE_CACHE = "private, no-cache"
 
 # path prefix below /api/v1/public/ -> seconds a copy may be used (first match wins)

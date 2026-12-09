@@ -30,6 +30,7 @@ const unexpected = [];
 globalThis.fetch = async (url) => {
   const p = new URL(url, "http://x").pathname;
   const json = (body, status = 200) => ({ ok: status < 400, status, statusText: String(status), json: async () => body, text: async () => JSON.stringify(body) });
+  if (p === "/api/v1/public/leaderboards/default") return json({ track_name: null, car_class: null, drivers: 0, laps: 0, source: null });   // V1.0.5 WP-E
   if (p === "/api/v1/public/activity") return json([{ driver_name: "Nito", track_name: "Le Mans", car_name: "#7", lap_time: 211.5, created_at: "2026-10-01T10:00:00" }]);
   if (p === "/api/v1/teams/mine") return json([{ id: 5, name: "Red", member_count: 3, role: "admin", invite_code: "ABCD" }]);
   if (p === "/api/v1/invitations/mine") return json([]);
@@ -46,6 +47,8 @@ globalThis.fetch = async (url) => {
     { record_type: "TEAM_BEST", track_name: "Spa", car_name: "#7", lap_time: 139.0, created_at: "2026-10-01T10:00:00" },
     { record_type: "PR", track_name: "Spa", car_name: "#7", lap_time: 139.0, created_at: "2026-10-01T10:00:00" }] });
   if (p === "/api/v1/laps") return json([]);
+  if (p === "/api/v1/dashboard/sessions") return json({ total: 0, offset: 0, sessions: [], report: null, share: { teams: [], shared: [] } });   // V1.0.5
+  if (p === "/api/v1/goals") return json({ goals: [] });   // V1.0.5 (C2) the dashboard's goals card
   if (p === "/api/v1/teams/5/records") return json([]);
   if (p === "/api/v1/public/catalog/venues") return json([{ venue: "Le Mans", lap_count: 3, layouts: [] }]);
   if (p === "/api/v1/public/catalog/class-options") return json([{ name: "Hypercar", lap_count: 3 }]);  // V0.9.6: a track is preselected

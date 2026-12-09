@@ -99,3 +99,15 @@ several codes could be live at once, and codes were 6 characters from an
 alphabet with lookalikes and `-`/`_`. Codes are now 8 characters from an
 unambiguous alphabet, shown as `ABCD-EFGH`; older 6-character codes still
 redeem.
+
+## V1.0.5 — session reports (shared by hand)
+
+- On the dashboard a driver can share the report of a session ("Share in team Discord",
+  `POST /api/v1/dashboard/session-report/share`). Only by click, only to teams with a connected channel whose
+  announcements are not switched off, never twice for the same session and team (409), at most 5 per
+  hour per driver (429).
+- No new table: the outbox entry is an `app_settings` row `sr:<driver>:<team>:<key_lap_id>` with the
+  value `pending <time>`. The bot's 10-second loop (`_post_session_reports`) posts the embed and sets
+  `sent`. `RecordEvent` is deliberately not used — its rows show up in profiles, the team console, the data
+  export and the leaderboard activity.
+- A "new personal best" is only claimed with official laps (a lap held for the track-limits review is not one).

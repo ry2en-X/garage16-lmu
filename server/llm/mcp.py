@@ -117,10 +117,11 @@ def _tools() -> Dict[str, dict]:
               "wear per lap; brake temperatures, lock-ups and wheelspin; ride height (min/p1/p5, above 200 / below "
               "120 km/h), suspension travel, damper velocity histograms (bump/rebound, low/high speed); front−rear "
               "slip balance per corner in entry/mid/exit; engine temperatures; the settings LMU reports (brake bias, "
-              "ARB, TC, ABS, engine map). Data only, no advice.", p_setup, ("lap_ids",),
+              "ARB, TC, ABS, engine map). session_note = the driver's own set-up name and text for the session "
+              "(set-up diary), null when there is none. Data only, no advice.", p_setup, ("lap_ids",),
               lambda db, d, a: digest.setup_data(db, d, a["lap_ids"])),
         _tool("stint_session", "The session a lap belongs to: stints, pit stops, tyre sets, fuel and every "
-              "lap's figures.", p_lap, ("lap_id",), lambda db, d, a: digest.stint_session(db, d, a["lap_id"])),
+              "lap's figures, and session_note (the driver's set-up name and text, null when none).", p_lap, ("lap_id",), lambda db, d, a: digest.stint_session(db, d, a["lap_id"])),
         _tool("leaderboard", "Public leaderboard of a track: best valid lap per driver, by class or car model.",
               p_board, ("track",), lambda db, d, a: digest.leaderboard(db, **a)),
         _tool("list_tracks", "Tracks and classes with valid laps on this server.", {}, (),

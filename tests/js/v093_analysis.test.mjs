@@ -257,8 +257,11 @@ const IDEAL = {
   found: true, laps_without_profile: 1, calculated: true,
   conditions: { selected: "dry", groups: { dry: { laps: 2, best: 209.9 }, wet: { laps: 1, best: 230.1 } }, excluded_laps: 1,
                 laps_without_conditions: 0, mixed_on_request: false, grip_levels: [2, 3], track_temp_c: [24.0, 37.5], varying: true },
-  result: { time: 209.4, gain: 0.5, reference_lap_id: 12, reference_lap_time: 209.9, step: 50, segments: 272, laps_used: 2,
-            from_laps: { 12: 200, 11: 72 }, sector_ideal: { time: 209.7, gain: 0.2, sectors: [70, 70, 69.7] } },
+  // V1.0.5: 14 mini-sectors of the fastest laps instead of 272 stretches of 50 m; lap numbers + dates
+  result: { time: 209.4, gain: 0.5, best_lap_id: 12, best_lap_time: 209.9, reference_lap_id: 12, reference_lap_time: 209.9,
+            step: 50, segments: 14, laps_used: 2, fastest_laps: 2, within_pct: 1.5,
+            from_laps: { 12: 10, 11: 4 }, sector_ideal: { time: 209.7, gain: 0.2, sectors: [70, 70, 69.7] },
+            laps: { 12: { lap_number: 2, recorded_at: 1700000300 }, 11: { lap_number: 1, recorded_at: 1700000100 } } },
 };
 const page = document.createElement("div");
 root.appendChild(page);
@@ -269,8 +272,9 @@ assert.equal(page.querySelectorAll(".sess__bar").length, 3);
 assert.ok(page.querySelector(".sess__bar--invalid") && page.querySelector(".sess__bar--best").getAttribute("href") === "/analysis/12");
 page.querySelector(".sess__ideal-btn").click();
 await sleep(20);
-assert.ok(text(page).includes("3:29.400"), "the theoretical best");
-assert.ok(text(page).includes("272 stretches of 50 m"));
+assert.ok(text(page).includes("3:29.700"), "the theoretical best: by sectors (V1.0.5: the main figure)");
+assert.ok(text(page).includes("Upper bound (mini-sectors): 3:29.400"), "V1.0.5: the mini-sector figure is an upper bound");
+assert.ok(text(page).includes("14 mini-sectors, from your 2 fastest laps"));
 assert.ok(page.querySelector('a[href="/analysis/12/vs/11"]'), "compare your best with a lap that holds best stretches");
 assert.ok(text(page).includes("1 older lap is not included"));
 assert.ok(calls.some((u) => u.includes("theoretical-best") && u.includes("track_name=Le+Mans") && u.includes("car_model=Ferrari+499P")));

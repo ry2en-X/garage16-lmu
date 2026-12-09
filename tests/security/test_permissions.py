@@ -30,6 +30,7 @@ PUBLIC = {
     # Everything under /api/v1/public/ is public — and the same for every visitor (cached)
     ("GET", "/api/v1/public/leaderboards/car/{track_name}/{car_model}"),   # the public leaderboards
     ("GET", "/api/v1/public/leaderboards/class/{track_name}/{car_class}"),
+    ("GET", "/api/v1/public/leaderboards/default"),                # V1.0.5: the combination the leaderboard opens at
     ("GET", "/api/v1/public/activity"),
     ("GET", "/api/v1/public/catalog/cars"),
     ("GET", "/api/v1/public/catalog/class-options"),

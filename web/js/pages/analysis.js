@@ -25,7 +25,9 @@ import { renderLapPicker } from "./analysis_picker.js";
 import { openCompareDialog, referenceMessage } from "./analysis_compare.js";
 import { renderGrid } from "../analysis/grid.js";
 import { chooseMaxPoints } from "../analysis/insights.js";
-import { addWidget, createLayoutStore, requiredChannels, setTrackmapMode } from "../analysis/layout.js";
+import { addWidget, compactLayout, createLayoutStore, requiredChannels, resizeWidget, setTrackmapMode } from "../analysis/layout.js";
+import { readView, renderViewSwitch, saveView, viewLayout } from "../analysis/views.js";
+import { helpNote } from "../analysis/help.js";
 import { moduleForType } from "../analysis/modules.js";
 import { createEventsStore } from "../analysis/events.js";
 import { applyColors, basicDataNotice, createViewState, distanceAt, EXTRA_SIDES, indexForDistance, lapColor, lapName } from "../analysis/model.js";
@@ -41,6 +43,7 @@ import { link } from "../core/link.js";
 import { copyLinkButton } from "../core/copy_link.js";
 const GRID_STEP_M = 2;
 const QUICK_MODES = ["wr", "team_best", "my_best"];
+const INCLUDE_PARTS = ["health", "events", "corner_history"];   // V1.0.5 WP-C: answers the compare request brings along
 
 // The page's parameters: core/routes.js turns /analysis/123/vs/456 or
 // /analysis/fuji-speedway/porsche-963/vs/class-best into a=, b=, quick=, track= …; a string is an
@@ -156,24 +159,42 @@ export async function renderAnalysis(container) {
     return;
   }
 
+  // V1.0.5 WP-C: the comparison is requested at once with the channels of the stored layout —
+  // it no longer waits for the channel catalog (both travel in parallel), and it brings the
+  // health reports, the events and the corner history along (`included`).
+  const status = notice(t("Loading lap data…"));
+  container.appendChild(status);
+  const maxPoints = chooseMaxPoints(container.clientWidth);
+  const extra = extras.laps.filter((id) => id !== a && id !== b);
+  const firstStore = createLayoutStore(window.localStorage, { onColors: applyColors });
+  const fetchCompare = (channels, include) =>
+    api.analysisCompare({ lapA: a, lapB: b || undefined, channels, step: GRID_STEP_M, maxPoints, extra, include });
+  const catalogRequest = api.analysisChannels();
+  const initialView = readView(window.localStorage);
+  const guessLayout = () => (initialView === "overview" ? firstStore.get() : viewLayout(initialView));
+  const guessed = requiredChannels(guessLayout());
+  let comparison = fetchCompare(guessed, INCLUDE_PARTS);
+  comparison.catch(() => {});   // handled below; no "unhandled rejection" while the catalog is awaited
   let catalog;
   try {
-    catalog = await api.analysisChannels();
+    catalog = await catalogRequest;
   } catch (err) {
+    status.remove();
     container.appendChild(notice(err.message, true));
     return;
   }
   const validChannels = new Set(catalog.channels.map((c) => c.key));
   const layoutStore = createLayoutStore(window.localStorage, { validChannels, onColors: applyColors });
-  const maxPoints = chooseMaxPoints(container.clientWidth);
-  const wanted = requiredChannels(layoutStore.get());
-
-  const status = notice(t("Loading lap data…"));
-  container.appendChild(status);
+  const wanted = requiredChannels(initialView === "overview" ? layoutStore.get() : viewLayout(initialView, { validChannels }));
   let data;
   try {
-    const extra = extras.laps.filter((id) => id !== a && id !== b);
-    data = await api.analysisCompare({ lapA: a, lapB: b || undefined, channels: wanted, step: GRID_STEP_M, maxPoints, extra });
+    try {
+      data = await comparison;
+    } catch (err) {
+      // A stored layout may name a channel that no longer exists (the guess above): ask again with the checked list
+      if (wanted.join() === guessed.join()) throw err;
+      data = await fetchCompare(wanted, INCLUDE_PARTS);
+    }
   } catch (err) {
     status.className = "notice notice--error";
     status.textContent = err.message;
@@ -283,14 +304,38 @@ function renderResult(container, baseData, catalog, ids, env) {
   const keep = (list = extraIds) => Object.fromEntries(list.slice(0, 2).map((id, i) => [EXTRA_SIDES[i], String(id)]));
   const state = createViewState(baseData);
   const selection = createSelection();
-  const history = createLazy(() => api.analysisCornerHistory(ids.a));
+  // V1.0.5 WP-C: the compare answer carries health / events / corner history (`included`);
+  // the single endpoints are the fallback (a part that could not be computed is null)
+  const included = baseData.included || {};
+  const history = createLazy(() => (included.corner_history ? Promise.resolve(included.corner_history) : api.analysisCornerHistory(ids.a)));
   const lapSectors = createLazy(() => api.analysisLapSectors(ids.a));
   // The data-quality report of each lap, loaded when a tile asks for it
-  const health = { a: createLazy(() => api.analysisLapHealth(ids.a)), b: ids.b ? createLazy(() => api.analysisLapHealth(ids.b)) : null };
+  const includedHealth = (side) => (included.health && included.health[side]) || null;
+  const health = {
+    a: createLazy(() => (includedHealth("a") ? Promise.resolve(includedHealth("a")) : api.analysisLapHealth(ids.a))),
+    b: ids.b ? createLazy(() => (includedHealth("b") ? Promise.resolve(includedHealth("b")) : api.analysisLapHealth(ids.b))) : null,
+  };
   const trackSurface = createLazy(() => api.analysisTrackSurface({ lapA: ids.a, lapB: ids.b || undefined, extra: ids.extra || [] }));
   // Track-limits findings + lock-ups/wheelspin of both laps, loaded once (small)
-  const events = createEventsStore(() => api.analysisEvents({ lapA: ids.a, lapB: ids.b || undefined }));
+  const events = createEventsStore(() => (included.events ? Promise.resolve(included.events) : api.analysisEvents({ lapA: ids.a, lapB: ids.b || undefined })));
   container._analysis = { state, layoutStore, events }; // read by tests/js/*.test.mjs
+
+  // V1.0.5 WP-C: ready-made views (analysis/views.js) and the car-physics tile that takes room only when opened
+  const storage = window.localStorage;
+  let view = readView(storage);
+  let physicsOpen = false;
+  const validForViews = new Set(catalog.channels.map((c) => c.key));
+  const baseLayout = () => (view === "overview" ? layoutStore.get() : viewLayout(view, { validChannels: validForViews, colors: layoutStore.get().colors }));
+  // What is drawn: the base layout, with the physics tile as a thin row until it is opened (never stored)
+  const effectiveLayout = () => {
+    let layout = baseLayout();
+    if (editing) return layout;
+    for (const tile of layout.widgets.filter((w) => w.type === "physics")) {
+      const h = physicsOpen ? Math.max(tile.h, 9) : 2;
+      if (h !== tile.h) layout = resizeWidget(layout, tile.id, tile.w, h);
+    }
+    return physicsOpen ? layout : compactLayout(layout);
+  };
 
   // A view of the shared state whose subscriptions can be released when the windows are
   // rebuilt (layout change) — otherwise every rebuild would leave listeners behind.
@@ -353,19 +398,30 @@ function renderResult(container, baseData, catalog, ids, env) {
     pickerSlot.scrollIntoView && pickerSlot.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
   const customizeButton = el("button", { type: "button", class: "btn btn--ghost btn--sm analysis-customize", "aria-pressed": "false", onclick: () => setEditing(!editing) }, T.customize);
-  // One compact row — the main action, the lap actions as a group, the view on the right
-  container.appendChild(el("div", { class: "analysis-toolbar" }, [
-    el("button", { type: "button", class: "btn btn--sm analysis-compare-open", onclick: () => openCompareDialog({
-      lapA: baseData.laps.a,
-      onCompare: (lapB, note) => go(ids.a, lapB, note ? { note } : {}),
-    }) }, T.compareButton),
-    el("div", { class: "btn-group", role: "group", "aria-label": t("Laps") }, [
+  // One compact row — the main action, the lap actions as a group, the view on the right.
+  // V1.0.5 (F7): on a phone the lap actions sit behind one "Laps ▾" button instead of filling four rows.
+  const lapActions = el("div", { class: "btn-group analysis-lapmenu__items", role: "group", "aria-label": t("Laps") }, [
       el("button", { class: "btn btn--ghost btn--sm", onclick: () => showPicker("a") }, t("Change Lap 1")),
       el("button", { class: "btn btn--ghost btn--sm", onclick: () => showPicker("b") }, hasB ? t("Change Lap 2") : t("Compare with…")),
       hasB ? el("button", { class: "btn btn--ghost btn--sm", title: t("Swap laps"), onclick: () => go(ids.b, ids.a, keep()) }, `⇄ ${t("Swap laps")}`) : null,
       hasB ? el("button", { class: "btn btn--ghost btn--sm", title: t("Remove Lap 2"), onclick: () => go(ids.a, null) }, t("Remove Lap 2")) : null,
       hasB && extraIds.length < 2 ? el("button", { class: "btn btn--ghost btn--sm analysis-add-lap", onclick: () => showPicker("extra") }, t("+ Lap 3/4 over it")) : null,
-    ]),
+  ]);
+  const lapMenuButton = el("button", { type: "button", class: "btn btn--ghost btn--sm analysis-lapmenu__toggle", "aria-expanded": "false",
+    onclick: () => {
+      const open = !lapMenu.classList.contains("analysis-lapmenu--open");
+      lapMenu.classList.toggle("analysis-lapmenu--open", open);
+      lapMenuButton.setAttribute("aria-expanded", open ? "true" : "false");
+    } }, `${t("Laps")} ▾`);
+  const lapMenu = el("div", { class: "analysis-lapmenu" }, [lapMenuButton, lapActions]);
+  // a tap on an action closes the menu again (the page changes or a picker opens below)
+  lapActions.addEventListener("click", () => { lapMenu.classList.remove("analysis-lapmenu--open"); lapMenuButton.setAttribute("aria-expanded", "false"); });
+  container.appendChild(el("div", { class: "analysis-toolbar" }, [
+    el("button", { type: "button", class: "btn btn--sm analysis-compare-open", onclick: () => openCompareDialog({
+      lapA: baseData.laps.a,
+      onCompare: (lapB, note) => go(ids.a, lapB, note ? { note } : {}),
+    }) }, T.compareButton),
+    lapMenu,
     customizeButton,
     copyLinkButton(),   // The readable address of exactly this comparison
   ]));
@@ -455,12 +511,19 @@ function renderResult(container, baseData, catalog, ids, env) {
       health,
       fetchDistribution: (opts) => api.analysisDistribution({ lapA: ids.a, lapB: ids.b || undefined, ...opts }),
       onTrackmapMode: (mode) => {
+        if (view !== "overview") return;   // a ready-made view stays as it is; only YOUR layout remembers the choice
         const map = layoutStore.get().widgets.find((w) => w.type === "trackmap");
         if (map) layoutStore.set(setTrackmapMode(layoutStore.get(), map.id, mode));
       },
       // `index` is an index of the overview grid. Take the user THERE: if that spot is outside
       // what is on screen (zoomed in elsewhere), move the view first — a pinned cursor
       // nobody can see is useless — then pin by distance on whichever grid is now current.
+      physicsOpen: () => physicsOpen,
+      setPhysicsOpen: (open) => {
+        if (physicsOpen === !!open) return;
+        physicsOpen = !!open;
+        if (grid) grid.relayout(effectiveLayout());
+      },
       pinAtDistance: (metres) => state.pinCursor(indexForDistance(state.data.grid, metres)),
       pinAt: (index) => {
         const metres = distanceAt(baseData.grid, index);
@@ -484,7 +547,7 @@ function renderResult(container, baseData, catalog, ids, env) {
     if (grid) grid.destroy();
     releaseSubscriptions();
     workspace.classList.toggle("analysis-workspace--editing", editing);
-    grid = renderGrid(gridSlot, layoutStore.get(), windowContext(), {
+    grid = renderGrid(gridSlot, effectiveLayout(), windowContext(), {
       catalog, editing, onLayoutChange: applyLayout,
       onDraw: (box) => picker && picker.chooseFor(box),
     });
@@ -520,7 +583,7 @@ function renderResult(container, baseData, catalog, ids, env) {
 
   async function loadThenRebuild(message) {
     statusSlot.innerHTML = "";
-    const missing = requiredChannels(layoutStore.get()).filter((k) => !baseData.channels[k]);
+    const missing = requiredChannels(effectiveLayout()).filter((k) => !baseData.channels[k]);
     if (missing.length) {
       statusSlot.appendChild(notice(T.loadingChannels));
       try {
@@ -554,15 +617,37 @@ function renderResult(container, baseData, catalog, ids, env) {
       });
       return;
     }
+    if (on && view !== "overview") {   // "Customise view" works on YOUR layout
+      view = "overview";
+      saveView(storage, "overview");
+      drawViewSwitch();
+    }
     editing = on;
-    rebuild();
+    if (on) loadThenRebuild(); else rebuild();
   }
 
+  // The ready-made views above the tiles (analysis/views.js)
+  const viewSlot = el("div", { class: "analysis-views-slot" });
+  const drawViewSwitch = () => {
+    viewSlot.innerHTML = "";
+    viewSlot.appendChild(renderViewSwitch(el, view, chooseView));
+  };
+  function chooseView(id) {
+    if (id === view) return;
+    if (editing) { editing = false; }
+    view = id;
+    saveView(storage, id);
+    drawViewSwitch();
+    loadThenRebuild();
+  }
+  drawViewSwitch();
+  container.appendChild(viewSlot);
   container.appendChild(statusSlot);
   container.appendChild(editorSlot);
   container.appendChild(workspace);
-  container.appendChild(el("p", { class: "subtitle" },
-    t("Hover a chart to read exact values · click to pin the position (click again to release) · mouse wheel zooms · drag pans · double-click resets · ← → step along the lap. Touch: drag sideways to scrub, tap to place the cursor, hold to pin, pinch to zoom, double-tap resets.")));
+  container.appendChild(helpNote(
+    t("Hover a chart to read exact values · click to pin the position (click again to release) · mouse wheel zooms · drag pans · double-click resets · ← → step along the lap. Touch: drag sideways to scrub, tap to place the cursor, hold to pin, pinch to zoom, double-tap resets."),
+    { className: "analysis-usage-help" }));
   loadThenRebuild();
 
   // --- zoom refinement: finer data for the stretch the user zoomed into

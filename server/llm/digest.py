@@ -40,6 +40,11 @@ MAX_LIST = 100
 REFERENCE_KINDS = {"garage16_best": "wr", "team_best": "team_best", "my_best": "my_best"}
 
 
+def _sector_text(sector_times) -> Optional[str]:
+    """E.g. 32.46/null/null: a missing sector time (stored as None since V1.0.5) is "null", never 0.0."""
+    return "/".join("null" if s is None else str(_r(s)) for s in (sector_times or [])) or None
+
+
 def _r(value, digits: int = 3):
     if value is None:
         return None
@@ -146,7 +151,7 @@ def list_laps(db: Session, viewer: Driver, *, track: Optional[str] = None, car: 
     laps = laps[:limit]
     rows = [[lap.id, _when(lap),
              lap.track_name, lap.car_model or lap.car_name, lap.lap_number, _r(lap.lap_time),
-             "/".join(str(_r(s)) for s in (lap.sector_times or [])) or None, bool(lap.is_valid),
+             _sector_text(lap.sector_times), bool(lap.is_valid),
              _reason(lap), _r(lap.track_temp, 1)] for lap in laps]
     return {
         **_table(["id", "date", "track", "car", "lap_no", "lap_time", "sectors", "valid", "invalid_reason", "track_temp"], rows),
@@ -388,6 +393,10 @@ def compare_laps(db: Session, viewer: Driver, lap_a: int, *, lap_b: Optional[int
         "corner_columns": {"entry/min/exit": "km/h", "brake/turn_in/throttle_on": "m from the line",
                            "brake_max": "%", "coast_s/trail_s/time": "s"},
         "delta_by_segment": _table(["from_m", "to_m", "segment_delta_s", "cumulative_delta_s"], segments),
+        # V1.0.5: the delta (and corner deltas) are calibrated to the official lap-time difference;
+        # residual_s = what the telemetry alone measured differently (measurement uncertainty)
+        "delta_calibration": result.get("delta_calibration"),
+        "recording_start": {side: result.get("start", {}).get(side) for side in ("a", "b")},
     }
 
 
@@ -429,7 +438,21 @@ def stint_session(db: Session, viewer: Driver, lap_id: int) -> dict:
         "pit_stops": slim(result.get("pit_stops")),
         "tyre_sets": slim(result.get("tyre_sets")),
         "laps": _table(present, rows),
+        # V1.0.5 WP-G: the driver's own words about the set-up of this session (set-up diary)
+        "session_note": _session_note(db, viewer, lap_id),
     }
+
+
+def _session_note(db: Session, viewer: Driver, lap_id: int):
+    from server.analysis.training_history import notes_for_laps
+    from server.api.v1.stints import _teammate_ids
+    from server.core.models import Lap
+
+    lap = db.get(Lap, int(lap_id))
+    if lap is None:
+        return None
+    found = notes_for_laps(db, viewer.id, _teammate_ids(db, viewer), [lap])
+    return found[0]["note"] if found else None
 
 
 def leaderboard(db: Session, *, track: str, car_class: Optional[str] = None, car: Optional[str] = None,
@@ -440,16 +463,16 @@ def leaderboard(db: Session, *, track: str, car_class: Optional[str] = None, car
     limit = max(1, min(int(limit or 10), 50))
     track = _match_track(db, track)
     if car:
-        entries = car_leaderboard(track, car, limit=limit, db=db)
+        entries = car_leaderboard(track, car, limit=limit, days=None, team_id=None, db=db)
     elif car_class:
-        entries = class_leaderboard(track, car_class, limit=limit, db=db)
+        entries = class_leaderboard(track, car_class, limit=limit, days=None, team_id=None, db=db)
     else:
         raise _bad_request("Give car_class (e.g. Hypercar, GT3, LMP2) or car (a car model).")
     rows = []
     for rank, e in enumerate(entries, start=1):
         d = e.model_dump() if hasattr(e, "model_dump") else dict(e)
         rows.append([rank, d.get("driver_name"), _r(d.get("lap_time")),
-                     "/".join(str(_r(s)) for s in (d.get("sector_times") or [])) or None, d.get("lap_id")])
+                     _sector_text(d.get("sector_times")), d.get("lap_id")])
     return {"track": track, "car_class": car_class, "car": car,
             **_table(["rank", "driver", "lap_time", "sectors", "lap_id"], rows)}
 

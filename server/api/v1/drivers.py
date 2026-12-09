@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
@@ -25,6 +25,8 @@ from server.accounts.schemas import (
     DriverProfileOut,
     DriverTeamOut,
 )
+from server.catalog.catalog import class_sort_key
+from server.catalog.display import track_display_map
 from server.core.database import get_db
 from server.core.models import Driver, Lap, RecordEvent, TeamMembership
 from server.laps.official import official_filter
@@ -56,30 +58,40 @@ def lookup_driver_by_display_name(
 
 
 @router.get("/public/drivers/{driver_id}", response_model=DriverProfileOut)
-def driver_public_profile(driver_id: int, db: Session = Depends(get_db)) -> DriverProfileOut:
+def driver_public_profile(
+    driver_id: int,
+    include: Optional[str] = Query(default=None, max_length=40),
+    track: Optional[str] = Query(default=None, min_length=1, max_length=120),
+    car_model: Optional[str] = Query(default=None, min_length=1, max_length=120),
+    db: Session = Depends(get_db),
+) -> DriverProfileOut:
     """Public, unauthenticated — same trust level as the leaderboard
     itself (which already names this driver on every lap they've set).
     Every field here is something already visible elsewhere in the
     public API (leaderboards, team member lists); this just collects it
     into one place per driver, per §4.
+
+    V1.0.5 WP-E: `?include=progress` adds the progress overview (the answer of .../progress, optionally
+    for `track` + `car_model`) — the driver page needs one request instead of two in a row.
     """
     driver = db.query(Driver).filter(Driver.id == driver_id).one_or_none()
     if driver is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Driver not found.")
 
-    total_laps = db.execute(
-        select(func.count()).select_from(Lap).where(Lap.driver_id == driver_id, official_filter())
-    ).scalar_one()
-    tracks_driven = db.execute(
-        select(func.count(func.distinct(Lap.track_name))).where(
-            Lap.driver_id == driver_id, official_filter()
-        )
-    ).scalar_one()
-    cars_driven = db.execute(
-        select(func.count(func.distinct(Lap.car_model))).where(
-            Lap.driver_id == driver_id, official_filter(), Lap.car_model.is_not(None)
-        )
-    ).scalar_one()
+    # V1.0.5 WP-E: one query for all five figures (before: three). total_laps = official laps; laps_all and
+    # laps_valid say how many more the driver uploaded (held, quarantined, invalid) so the page can explain
+    # why its number is smaller than the one in the API.
+    official = official_filter()
+    counts = db.execute(
+        select(
+            func.count(Lap.id),
+            func.coalesce(func.sum(case((Lap.is_valid.is_(True), 1), else_=0)), 0),
+            func.coalesce(func.sum(case((official, 1), else_=0)), 0),
+            func.count(func.distinct(case((official, Lap.track_name)))),
+            func.count(func.distinct(case((official & Lap.car_model.is_not(None), Lap.car_model)))),
+        ).where(Lap.driver_id == driver_id)
+    ).one()
+    laps_all, laps_valid, total_laps, tracks_driven, cars_driven = (int(v or 0) for v in counts)
 
     # Personal records: this driver's own best valid lap per (track,
     # car_model) — same car-identity grouping as records.py's PR/WR logic
@@ -99,8 +111,17 @@ def driver_public_profile(driver_id: int, db: Session = Depends(get_db)) -> Driv
     pr_rows = db.execute(
         select(ranked.c.track_name, ranked.c.car_name, ranked.c.car_class, ranked.c.car_model, ranked.c.lap_time, ranked.c.uploaded_at)
         .where(ranked.c.rank == 1)
-        .order_by(ranked.c.lap_time.asc())
     ).all()
+    # V1.0.5 WP-E: grouped by track, the track driven last first (the newest official lap there, not only the
+    # newest record); inside a track by class, then lap time
+    last_driven = {
+        track: when for track, when in db.execute(
+            select(Lap.track_name, func.max(Lap.uploaded_at))
+            .where(Lap.driver_id == driver_id, official_filter()).group_by(Lap.track_name)
+        ).all()
+    }
+    pr_rows = sorted(pr_rows, key=lambda r: (
+        -(last_driven.get(r[0]) or r[5]).timestamp(), r[0], class_sort_key(r[2] or ""), r[4]))
     # The Garage16 Best of each (track, class) these records are in — "Your Best" shows one
     # row per class, so a GT3 lap is measured against the GT3 record, never against a Hypercar.
     # One query for every pair (no request per row); same lap set as the class leaderboard.
@@ -122,11 +143,14 @@ def driver_public_profile(driver_id: int, db: Session = Depends(get_db)) -> Driv
         .order_by(RecordEvent.created_at.desc())
         .limit(30)
     ).all()
+    displays = track_display_map(db, {r[0] for r in pr_rows} | {ev.track_name for ev, _cm in activity_rows})
+    for record in personal_records:
+        record.track_display = displays.get(record.track_name)
     recent_activity = [
         DriverActivityItem(
             record_type=ev.record_type, track_name=ev.track_name, car_name=ev.car_name,
             lap_time=ev.lap_time, previous_best=ev.previous_best, created_at=ev.created_at.isoformat(),
-            lap_id=ev.lap_id, car_model=car_model,
+            lap_id=ev.lap_id, car_model=car_model, track_display=displays.get(ev.track_name),
         )
         for ev, car_model in activity_rows
     ]
@@ -145,6 +169,8 @@ def driver_public_profile(driver_id: int, db: Session = Depends(get_db)) -> Driv
         driver_id=driver.id, display_name=driver.display_name,
         total_laps=total_laps or 0, tracks_driven=tracks_driven or 0, cars_driven=cars_driven or 0,
         personal_records=personal_records, recent_activity=recent_activity, teams=teams,
+        laps_all=laps_all, laps_valid=laps_valid,
+        progress=_progress(db, driver_id, track, car_model) if include == "progress" else None,
     )
 
 
@@ -171,7 +197,13 @@ def driver_progress(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "track and car_model go together.")
     if db.query(Driver.id).filter(Driver.id == driver_id).one_or_none() is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Driver not found.")
+    return _progress(db, driver_id, track, car_model)
 
+
+def _progress(db: Session, driver_id: int, track: Optional[str], car_model: Optional[str]) -> dict:
+    """The progress overview of a driver (also part of the profile with ?include=progress)."""
+    if (track is None) != (car_model is None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "track and car_model go together.")
     rows = db.execute(
         select(
             Lap.track_name, Lap.car_model, func.max(Lap.car_name), func.max(Lap.car_class),
@@ -182,8 +214,10 @@ def driver_progress(
         .having(func.count(Lap.id) >= 2)
     ).all()
     rows = sorted(rows, key=lambda r: (-(r[5] or 0), r[0], r[1]))
+    displays = track_display_map(db, {r[0] for r in rows})   # V1.0.5 WP-E
     combos = [
-        {"track_name": t, "car_model": cm, "car_name": cn, "car_class": cc, "laps": n, "last_day": _day(last)}
+        {"track_name": t, "track_display": displays.get(t), "car_model": cm, "car_name": cn, "car_class": cc,
+         "laps": n, "last_day": _day(last)}
         for t, cm, cn, cc, n, last in rows
     ]
     if track is None:

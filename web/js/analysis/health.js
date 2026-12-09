@@ -9,6 +9,7 @@
 
 import { el, formatLapTime } from "../core/format.js";
 import { formatMetres, LAP_COLORS } from "./model.js";
+import { helpNote } from "./help.js";
 import { t } from "../core/i18n.js";
 
 const pct = (share, digits = 1) => (share * 100).toFixed(digits);
@@ -119,7 +120,7 @@ export function renderHealth(widget, ctx) {
           ? el("div", { class: "notice notice--error" }, `${label}: ${report.error}`)
           : lapColumn(side, label, report));
       });
-      body.appendChild(el("div", { class: "subtitle health__caption" }, t("Measured on the recorded file before any analysis. A 'limited' recording can still be compared — the numbers say where its limits are.")));
+      body.appendChild(helpNote(t("Measured on the recorded file before any analysis. A 'limited' recording can still be compared — the numbers say where its limits are.")));
     });
   return { element, destroy() { alive = false; } };
 }

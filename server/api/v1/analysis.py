@@ -166,14 +166,20 @@ def lap_health(
     samples, gaps, time/distance only forward, distance-axis anchoring, speed vs lap distance,
     duration vs lap time, implausible jumps, the resolution of a braking point — plus the lap's
     validation verdict next to it. The file part is cached by the file's content hash."""
+    lap = _lap_for_viewer(db, lap_id, viewer)
+    body = _health_body(lap, _telemetry_file(lap))
+    return Response(content=body, media_type="application/json",
+                    headers={"Cache-Control": PRIVATE_REVALIDATE, "Vary": VARY_AUTH})
+
+
+def _health_body(lap: Lap, path: Path) -> bytes:
+    """The /laps/{id}/health answer as JSON bytes (also embedded by /analysis/compare?include=health)."""
     from server.analysis.telemetry_health import (
         HEALTH_VERSION,
         report,
         safe_file_health,
     )
 
-    lap = _lap_for_viewer(db, lap_id, viewer)
-    path = _telemetry_file(lap)
     key = AnalysisCache.make_key("health", HEALTH_VERSION, lap.telemetry_hash or str(lap.id), lap.lap_time)
     cached = analysis_cache.get(key)
     if cached is None:
@@ -181,9 +187,7 @@ def lap_health(
         analysis_cache.put(key, _compact_json(part))
     else:
         part = json.loads(cached)
-    body = _compact_json({"lap_id": lap.id, **report(part, lap)})
-    return Response(content=body, media_type="application/json",
-                    headers={"Cache-Control": PRIVATE_REVALIDATE, "Vary": VARY_AUTH})
+    return _compact_json({"lap_id": lap.id, **report(part, lap)})
 
 
 # ---------------------------------------------------------------------------
@@ -317,6 +321,7 @@ def compare_laps(
     end: Optional[float] = Query(default=None, ge=0, description="Only this stretch of track: last metre."),
     max_points: Optional[int] = Query(default=None, ge=50, le=8000, description="Upper bound for points per series."),
     extra: Optional[str] = Query(default=None, max_length=40, description="V0.9.4: up to two more lap ids, comma-separated."),
+    include: Optional[str] = Query(default=None, max_length=60, description="V1.0.5: health, events, corner_history — embedded as `included`."),
     viewer: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
@@ -342,6 +347,10 @@ def compare_laps(
       corners     V0.9.1 corner table; V0.9.4 adds braking/throttle details and phases
       extra_delta V0.9.4, with `extra`: {c: [...], d: [...]} each extra lap minus the reference
       analysis_version  version of the computation
+      included    V1.0.5, only with `include=health,events,corner_history`: the answers of
+                  /laps/{id}/health ({a, b}), /analysis/events and /analysis/corner-history
+                  (for Lap 1) in one response instead of three more requests. A part that
+                  cannot be computed is null. The single endpoints stay.
 
     How much data is sent: only the requested channels are read and
     returned; `max_points` bounds the points per series (the grid is widened to
@@ -383,6 +392,10 @@ def compare_laps(
     for side, _lap_id, row, _path, name in extra_rows:
         headers[side] = _lap_header(row, name)
     headers_json = _compact_json(headers)
+    included_json = _included_json(
+        _parse_include(include), db, viewer,
+        {"a": (lap_a, lap_a_row, path_a), "b": (lap_b, lap_b_row, path_b) if lap_b_row is not None else None},
+    )
     cache_key = AnalysisCache.make_key(
         "compare",
         lap_a_row.telemetry_hash, lap_b_row.telemetry_hash if lap_b_row is not None else None,  # order matters
@@ -390,7 +403,7 @@ def compare_laps(
         tuple(keys), round(step, 4), start, end, max_points,
         tuple((side, row.telemetry_hash, tuple(row.sector_times or [])) for side, _i, row, _p, _n in extra_rows),
     )
-    etag = AnalysisCache.etag_for(cache_key, headers_json.decode("utf-8"))
+    etag = AnalysisCache.etag_for(cache_key, headers_json.decode("utf-8") + (included_json or b"").decode("utf-8"))
     response_headers = {"ETag": etag, "Cache-Control": PRIVATE_REVALIDATE, "Vary": VARY_AUTH}
     if _etag_matches(request, etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=response_headers)
@@ -427,7 +440,47 @@ def compare_laps(
 
     # 4. {"laps": <fresh headers>, <cached numeric members>}
     body = b'{"laps":' + headers_json + b"," + numeric[1:]
+    if included_json is not None:
+        body = body[:-1] + b',"included":' + included_json + b"}"
     return Response(content=body, media_type="application/json", headers=response_headers)
+
+
+INCLUDE_PARTS = ("health", "events", "corner_history")
+
+
+def _parse_include(value: Optional[str]) -> List[str]:
+    if not value:
+        return []
+    parts = [p.strip() for p in value.split(",") if p.strip()]
+    unknown = [p for p in parts if p not in INCLUDE_PARTS]
+    if unknown:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown include: {', '.join(unknown)}.")
+    return [p for p in INCLUDE_PARTS if p in parts]
+
+
+def _included_json(parts: List[str], db: Session, viewer: Driver, rows: dict) -> Optional[bytes]:
+    """The `included` object of /analysis/compare (None without `include`). Every part is the
+    body of the matching single endpoint; a part that fails is null, never an error for the
+    comparison itself (the page then asks the single endpoint)."""
+    if not parts:
+        return None
+    out: List[bytes] = []
+    for part in parts:
+        try:
+            if part == "health":
+                sides = [b'"a":' + _health_body(rows["a"][1], rows["a"][2])]
+                sides.append(b'"b":' + (_health_body(rows["b"][1], rows["b"][2]) if rows["b"] else b"null"))
+                body = b"{" + b",".join(sides) + b"}"
+            elif part == "events":
+                body = _events_body(rows)
+            else:
+                from server.api.v1.circuits import corner_history_body
+                body = corner_history_body(db, rows["a"][1])
+        except Exception:  # noqa: BLE001 - an optional part must not break the comparison
+            logger.exception("compare include %s failed", part)
+            body = b"null"
+        out.append(b'"' + part.encode() + b'":' + body)
+    return b"{" + b",".join(out) + b"}"
 
 
 @router.get("/analysis/line")
@@ -677,14 +730,26 @@ def lap_events(
     if lap_b is not None:
         lap_b_row, path_b, _ = _open_lap(db, lap_b, viewer)
     rows = {"a": (lap_a, lap_a_row, path_a), "b": (lap_b, lap_b_row, path_b) if lap_b is not None else None}
+    cache_key, validation_json, etag = _events_key(rows)
+    headers = {"ETag": etag, "Cache-Control": PRIVATE_REVALIDATE, "Vary": VARY_AUTH}
+    if _etag_matches(request, etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(content=_events_body(rows, cache_key, validation_json), media_type="application/json", headers=headers)
+
+
+def _events_key(rows: dict) -> tuple:
+    lap_a_row, lap_b_row = rows["a"][1], (rows["b"][1] if rows["b"] else None)
     cache_key = AnalysisCache.make_key(
         "events", lap_a_row.telemetry_hash, lap_b_row.telemetry_hash if lap_b_row is not None else None,
     )
     validation_json = _compact_json({side: _validation_findings(r[1]) if r else None for side, r in rows.items()})
-    etag = AnalysisCache.etag_for(cache_key, validation_json.decode("utf-8"))
-    headers = {"ETag": etag, "Cache-Control": PRIVATE_REVALIDATE, "Vary": VARY_AUTH}
-    if _etag_matches(request, etag):
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return cache_key, validation_json, AnalysisCache.etag_for(cache_key, validation_json.decode("utf-8"))
+
+
+def _events_body(rows: dict, cache_key=None, validation_json=None) -> bytes:
+    """The /analysis/events answer as JSON bytes (also embedded by /analysis/compare?include=events)."""
+    if cache_key is None:
+        cache_key, validation_json, _etag = _events_key(rows)
     wheels = analysis_cache.get(cache_key)
     if wheels is None:
         measured = {}
@@ -698,8 +763,7 @@ def lap_events(
                 measured[side] = []
         wheels = _compact_json(measured)
         analysis_cache.put(cache_key, wheels)
-    body = b'{"track_limits":' + validation_json + b',"wheels":' + wheels + b"}"
-    return Response(content=body, media_type="application/json", headers=headers)
+    return b'{"track_limits":' + validation_json + b',"wheels":' + wheels + b"}"
 
 
 # ---------------------------------------------------------------------------

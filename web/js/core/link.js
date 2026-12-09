@@ -52,9 +52,11 @@ export const link = {
   home: () => "/",
   page: (name, query) => withQuery(`/${name}`, query),
 
-  leaderboard(track, key) {
+  // V1.0.5 WP-E: `filters` = { days: 7 | 30, team: team id } -> /leaderboard/monza/hypercar?days=30&team=3
+  leaderboard(track, key, filters) {
     if (!track) return "/leaderboard";
-    return key ? `/leaderboard/${slugify(track)}/${slugify(key)}` : `/leaderboard/${slugify(track)}`;
+    const path = key ? `/leaderboard/${slugify(track)}/${slugify(key)}` : `/leaderboard/${slugify(track)}`;
+    return withQuery(path, { days: filters && filters.days, team: filters && filters.team });
   },
 
   driver: (id, name) => `/driver/${ref(id, name)}`,
@@ -84,6 +86,13 @@ export const link = {
     if (p.lap) return withQuery(`/stints/lap/${p.lap}`, extra);
     if (p.track && p.date) return withQuery(`/stints/${slugify(p.track)}/${p.date}${p.n > 1 ? `-${p.n}` : ""}`, extra);
     return withQuery("/stints", extra);
+  },
+
+  // V1.0.5: the training history of one track + car model: { track, car[, driver] }
+  training(p = {}) {
+    if (!p.track) return "/training";
+    const where = p.car ? `/training/${slugify(p.track)}/${slugify(p.car)}` : `/training/${slugify(p.track)}`;
+    return withQuery(where, { driver: p.driver });
   },
 
   legal: (tab) => LEGAL_PATHS[tab] || LEGAL_PATHS.imprint,

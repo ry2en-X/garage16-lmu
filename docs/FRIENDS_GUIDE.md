@@ -239,6 +239,26 @@ auf der Website selbst siehst, und kann nichts ändern.
 Einen Schlüssel, den du nicht mehr brauchst, löschst du dort mit **„Löschen“** — der Assistent hat
 dann sofort keinen Zugriff mehr. Höchstens fünf Schlüssel gleichzeitig.
 
+## Sessions, Setup-Notizen, Ziele und Verlauf (ab V1.0.5)
+
+- **Dashboard:** „Meine Sessions“ zeigt eine Zeile pro Session (Strecke, Auto, Training/Quali/Rennen,
+  Runden, Bestzeit, Median, Konstanz). Aufklappen zeigt die Einzelrunden. Oben steht der **Bericht
+  deiner letzten Session**; mit „Im Team-Discord teilen“ schickst du ihn in den Kanal deines Teams
+  (nur wenn du klickst).
+- **Setup-Notiz:** In der Stint-Analyse (und an deiner eigenen Runde in der Rundenanalyse) kannst du
+  pro Session einen Setup-Namen und eine Notiz speichern („Low wing, Heckstabi +1“). Lesen können sie
+  nur du und deine Teamkollegen. KI-Assistenten bekommen die Notiz bei den Setup-Daten mit.
+- **Verlauf:** Der Link „Verlauf“ (Dashboard, Stint-Analyse, Strecken-Seite) zeigt alle Sessions einer
+  Strecke mit einem Auto über die Zeit: Bestzeit, Median, Konstanz, Sektoren, Streckentemperatur und
+  deine Notizen — so siehst du, was dich schneller gemacht hat.
+- **Ziele:** Auf der Verlauf-Seite eine Zielzeit (oder Zielsektoren) setzen; das Dashboard zeigt den
+  Fortschritt.
+- **Leaderboard:** Filter für den Zeitraum (alle / 30 / 7 Tage) und „Nur mein Team“; die schnellsten
+  Sektoren sind farbig markiert, dazu die theoretische Bestzeit je Fahrer (Summe seiner besten Sektoren).
+- **Stint-Prognose:** Eine Prognose erscheint erst, wenn der Trend belastbar ist (mindestens 8 saubere
+  Runden nach den Einfahrrunden). Vorher steht dort „Noch kein stabiler Trend“ — das ist Absicht:
+  In den ersten Runden wirst du schneller, weil Reifen und Strecke kommen, nicht weil das Auto so bleibt.
+
 ## Runden analysieren und vergleichen (ab V0.9)
 
 **Zwei Dashboards (ab V0.9.4):**

@@ -141,7 +141,7 @@ dass am NAS selbst etwas repariert werden müsste.
 
 ## Zurück auf eine ältere Version (Migrationen)
 
-Jede Version mit Migration nennt ihren Rückweg in `docs/ADMIN_GUIDE.md` (aktuell Kapitel 8.2, V1.0.4) bzw.
+Jede Version mit Migration nennt ihren Rückweg in `docs/ADMIN_GUIDE.md` (aktuell Kapitel 8.2, V1.0.5) bzw.
 für ältere Versionen in `docs/archive/UPDATES_V0_9_BIS_V1_0.md`. Die Reihenfolge ist immer: **im
 neuen Ordner** die Migration zurücknehmen (`alembic downgrade <Revision der alten Version>`, mit der
 Datenbank-URL, weil `exec` sie nicht erbt), dann den neuen Stack stoppen und den alten Ordner starten.

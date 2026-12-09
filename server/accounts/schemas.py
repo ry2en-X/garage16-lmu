@@ -268,6 +268,8 @@ class DriverPersonalRecordOut(BaseModel):
     class_best_time: Optional[float] = None
     class_best_driver_id: Optional[int] = None
     class_best_driver_name: Optional[str] = None
+    # V1.0.5 WP-E: the readable track name (venue + layout where the venue has several)
+    track_display: Optional[str] = None
 
 
 class DriverActivityItem(BaseModel):
@@ -285,6 +287,7 @@ class DriverActivityItem(BaseModel):
     # The lap behind the entry (link to the analysis, one row per lap) and the car model
     lap_id: Optional[int] = None
     car_model: Optional[str] = None
+    track_display: Optional[str] = None   # V1.0.5 WP-E
 
 
 class DriverTeamOut(BaseModel):
@@ -310,6 +313,12 @@ class DriverProfileOut(BaseModel):
     personal_records: List[DriverPersonalRecordOut]
     recent_activity: List[DriverActivityItem]
     teams: List[DriverTeamOut]
+    # V1.0.5 WP-E: all uploaded laps / valid ones (total_laps = the official ones: valid and not held or
+    # quarantined — the number the leaderboards and records are built from)
+    laps_all: Optional[int] = None
+    laps_valid: Optional[int] = None
+    # V1.0.5 WP-E: with ?include=progress: the answer of /drivers/{id}/progress (combos, selected, days)
+    progress: Optional[dict] = None
 
 
 class LinkCodeResponse(BaseModel):
@@ -354,3 +363,5 @@ class AccountExport(BaseModel):
     # The connected PCs (name and dates — never a token)
     devices: List[dict] = []
     api_keys: List[dict] = []   # V1.0.4: LLM interface keys (name, prefix, dates — never the key)
+    session_notes: List[dict] = []   # V1.0.5: set-up diary (notes on sessions)
+    track_goals: List[dict] = []     # V1.0.5: lap-time goals

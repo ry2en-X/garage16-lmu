@@ -319,7 +319,8 @@ def test_an_old_clients_lap_keeps_working_and_says_it_could_not_be_verified(clie
     # Not checkable -> held for an admin; and since the upload claims client 0.9.4, the
     # signals that version always records are reported missing as well
     assert lap.review_status == "held"
-    assert sorted(f["code"] for f in lap.validation["findings"]) == ["not_verifiable", "signals_missing"]
+    # V1.0.5: the synthetic 90.0 s lap with 30/30/30 sectors also carries the whole-seconds warning (info)
+    assert sorted(f["code"] for f in lap.validation["findings"] if f["code"] != "lap_time_whole_seconds") == ["not_verifiable", "signals_missing"]
 
 
 # ---------------------------------------------------------------- re-checking stored laps

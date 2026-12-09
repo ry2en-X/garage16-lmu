@@ -6,7 +6,7 @@ import { el, formatLapTime } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import * as S from "./stats.js";
-import { FLAG_LABELS, card, chart, dash, f, fin, lapTime, legend, note, signed, table } from "./ui.js";
+import { FLAG_LABELS, card, chart, dash, f, fin, lapTime, note, signed, slopeText, table } from "./ui.js";
 
 export function compareSection({ data, clean }) {
   if (data.stints.length < 2) return null;
@@ -41,7 +41,7 @@ export function compareSection({ data, clean }) {
       rowFor(t("Best"), (n) => lapTime(of(n).length ? Math.min(...of(n).map((l) => l.lap_time)) : null)),
       rowFor(t("Median"), (n) => lapTime(S.median(of(n).map((l) => l.lap_time)))),
       rowFor(t("Spread"), (n) => f(S.stdev(of(n).map((l) => l.lap_time)), 3, "s")),
-      rowFor(t("Change / lap"), (n) => { const d = S.degradation(data.laps, clean, n); return d.ok ? signed(d.slope, 3) : dash; }),
+      rowFor(t("Change / lap"), (n) => slopeText(S.degradation(data.laps, clean, n))),
       rowFor(t("Fuel / lap"), (n) => f(S.median(of(n).map((l) => l.fuel_used_l)), 2, "L")),
       rowFor(t("Tyre wear / lap"), (n) => f(S.median(of(n).map((l) => l.wear_used_avg)), 3, "%")),
       rowFor(t("Tyre temperature (avg)"), (n) => f(S.median(of(n).map((l) => l.tyre_temp_avg)), 1, "°C")),
@@ -84,12 +84,16 @@ export function sectorsSection({ data, clean }) {
   ], { id: "stint-sectors" });
 }
 
-export function driversSection({ data }) {
-  const box = el("div", {}, note(t("Loading …")));
-  api.stintDrivers({ trackName: data.track_name, carModel: data.car_model }).then((res) => {
+export function driversSection({ data, state }) {
+  const box = el("div");
+  const fill = (res) => {
     box.innerHTML = "";
-    if (!res.drivers.length) { box.appendChild(note(t("No valid laps on this track yet."))); return; }
-    if (res.drivers.length < 2) box.appendChild(note(t("Join a team to compare yourself with your team mates here.")));
+    if (!res.drivers.length) { box.appendChild(note(t("No valid laps on this track yet."))); return true; }
+    const alone = res.drivers.length < 2;
+    // V1.0.5 (E3): "join a team" only to a driver without a team; in a team, but no team mate has
+    // driven this combination: say that (and the section folds)
+    if (alone && res.in_team === false) box.appendChild(note(t("Join a team to compare yourself with your team mates here.")));
+    else if (alone) box.appendChild(note(data.car_model ? t("No team mate has driven this track with this car yet.") : t("No team mate has driven this track yet.")));
     box.appendChild(table([t("Driver"), t("Valid laps"), t("Best"), t("Median (clean)"), t("Spread"), t("Within 0.5 s of best"), t("Fuel / lap"), t("Energy / lap"), t("Tyre wear / lap")],
       res.drivers.map((d) => {
         const c = d.consistency || {};
@@ -98,8 +102,21 @@ export function driversSection({ data }) {
           f(d.fuel_per_lap_l, 2, "L"), f(d.energy_per_lap_pct, 2, "%"), f(d.wear_per_lap_pct, 3, "%")] };
       })));
     box.appendChild(note(t("All valid laps on this track{0}, every session together; laps slower than 107 % of a driver's median are not in the median and spread.", [data.car_model ? ` ${t("with this car")}` : ""])));
+    return alone;
+  };
+  // V1.0.5: the team comparison comes with the session (include=team); an older server: ask for it
+  if (data.team && Array.isArray(data.team.drivers)) {
+    const alone = fill(data.team);
+    return card(t("You and your team mates"), box, { id: "stint-drivers", collapsed: alone, summary: alone ? t("no team mate here") : null });
+  }
+  box.appendChild(note(t("Loading …")));
+  const section = card(t("You and your team mates"), box, { id: "stint-drivers" });
+  api.stintDrivers({ trackName: data.track_name, carModel: data.car_model }).then((res) => {
+    const alone = fill(res);
+    // folded once it is clear that only you are in the table — unless you opened or closed it yourself
+    if (alone && section.setOpen && !(state && state.open && "stint-drivers" in state.open)) section.setOpen(false);
   }).catch((err) => { box.innerHTML = ""; box.appendChild(el("div", { class: "notice notice--error" }, err.message)); });
-  return card(t("You and your team mates"), box, { id: "stint-drivers" });
+  return section;
 }
 
 // V1.0.3: every lap of the session as a CSV file (for a spreadsheet). Plain numbers with a dot as

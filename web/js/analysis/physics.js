@@ -11,6 +11,7 @@ import { el } from "../core/format.js";
 import { clamp, formatValue, LAP_COLORS, niceTicks, physicsSnapshot, WHEEL_LABEL, WHEELS } from "./model.js";
 import { coalesce, cssVar, fitCanvas, onResize } from "./charts.js";
 
+import { helpNote } from "./help.js";
 import { t } from "../core/i18n.js";
 const GG_SIZE = 300;
 const SLIP_NEEDLE_DEGREES_PER_DEGREE = 4; // a 5° slip angle is easier to see as a 20° needle
@@ -95,7 +96,7 @@ export function createPhysicsView(state) {
     el("div", { class: "phys__title" }, t("G-G diagram")),
     gg,
     ggReadout,
-    el("div", { class: "subtitle", style: "margin:6px 0 0;" }, t("Right turn = +, accelerating = +. The faint line is the whole lap.")),
+    helpNote(t("Right turn = +, accelerating = +. The faint line is the whole lap.")),
   ]);
 
   const element = el("div", { class: "phys" }, cardEls.length === 2 ? [cardEls[0], ggCard, cardEls[1]] : [...cardEls, ggCard]);

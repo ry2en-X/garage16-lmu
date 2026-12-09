@@ -6,7 +6,7 @@ import { t } from "../core/i18n.js";
 import { TEXT_LINE, WHEEL_COLORS } from "../core/chart_core.js";
 import * as S from "./stats.js";
 import { sessionX, lapTitle, sessionDecor } from "./section_pace.js";
-import { REASON_LABELS, card, chart, ciText, dash, duration, estimateTag, f, fin, lapTime, legend, note, signed, stintColor, table } from "./ui.js";
+import { REASON_LABELS, card, chart, ciText, dash, duration, estimateTag, f, fin, lapTime, note, signed, slopeText, stintColor, table } from "./ui.js";
 
 export function stintsSection({ data, clean }) {
   const reasons = REASON_LABELS();
@@ -22,7 +22,7 @@ export function stintsSection({ data, clean }) {
         String(st.tyre_set || dash),
         lapTime(members.length ? Math.min(...members.map((l) => l.lap_time)) : null),
         lapTime(S.median(members.map((l) => l.lap_time))),
-        deg.ok ? el("span", { title: deg.ci ? t("95 % range: {0} to {1} s", [deg.ci[0].toFixed(3), deg.ci[1].toFixed(3)]) : "" }, signed(deg.slope, 3, "s")) : el("span", { class: "subtitle", title: t("At least {0} clean laps needed.", [S.MIN_DEGRADATION_LAPS]) }, dash),
+        deg.ok ? slopeText(deg) : el("span", { class: "subtitle", title: t("At least {0} clean laps after the warm-up laps needed.", [S.MIN_DEGRADATION_LAPS]) }, dash),
         f(S.median(members.map((l) => l.fuel_used_l)), 2, "L"),
         f(S.median(members.map((l) => l.energy_used_pct)), 2, "%"),
         f(S.median(members.map((l) => l.wear_used_avg)), 3, "%"),
@@ -34,7 +34,7 @@ export function stintsSection({ data, clean }) {
   });
   return card(t("Stints"), [
     table([t("Stint"), t("Laps"), { text: t("Clean"), title: t("Clean laps under the current filter / all laps") }, t("Compound"), t("Tyre set"), t("Best"), t("Median"),
-      { text: t("Change / lap"), title: t("Theil–Sen slope of the clean lap times over the tyre age: tyres AND the car getting lighter together.") },
+      { text: t("Change / lap"), title: t("Theil–Sen slope of the clean lap times over the tyre age, without the first two laps on the tyre set (warm-up): tyres AND the car getting lighter together. n.s. = its 95 % range includes 0, no trend.") },
       t("Fuel / lap"), t("Energy / lap"), t("Tyre wear / lap"), t("Tread left"), t("Duration"), t("Why a new stint")], rows),
     note(t("A new stint starts after a pit stop; for laps without pit lane data where new tyres, fuel or another compound were measured.")),
   ], { id: "stint-stints" });
@@ -48,14 +48,14 @@ export function tyresSection({ data, clean }) {
   }));
   const lines = data.stints.map((st) => {
     const deg = S.degradation(laps, clean, st.number);
-    if (!deg.ok) return null;
+    if (!deg.ok || !deg.significant) return null;   // V1.0.5: no line where there is no trend
     const ages = laps.filter((l) => l.stint === st.number).map((l) => l.tyre_age);
     const lo = Math.min(...ages);
     const hi = Math.max(...ages);
     return { kind: "line", color: stintColor(st.number), dashed: true, width: 1.5, legend: false, tooltip: false, points: [[lo, deg.intercept + deg.slope * lo], [hi, deg.intercept + deg.slope * hi]] };
   }).filter(Boolean);
   const parts = [chart([...series, ...lines], { legend: true, integerX: true, yFormat: (v) => formatLapTime(v), xLabel: t("tyre age (laps)"), yLabel: t("lap time"), title: t("Lap time over tyre age"),
-    tooltipTitle: (x) => t("tyre age {0}", [x]), legendExtra: [{ label: t("trend per stint"), color: TEXT_LINE, dashed: true }] })];
+    tooltipTitle: (x) => t("tyre age {0}", [x]), legendExtra: lines.length ? [{ label: t("trend per stint"), color: TEXT_LINE, dashed: true }] : [] })];
   const fc = S.fuelCorrectedDegradation(laps, clean);
   if (fc.ok) {
     parts.push(el("p", {}, [estimateTag(), " ", t("Separated from the fuel load ({0} laps): tyres {1} per lap of age, fuel {2} per litre.", [fc.n, signed(fc.per_lap_tyre, 3, "s") + ciText(fc.per_lap_tyre_ci), signed(fc.per_litre, 3, "s") + ciText(fc.per_litre_ci)]),

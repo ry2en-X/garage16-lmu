@@ -11,7 +11,7 @@ import { api } from "../core/api.js";
 import { el, formatLapTime } from "../core/format.js";
 import { t, tp } from "../core/i18n.js";
 import * as S from "./stats.js";
-import { card, chart, dash, dateOf, f, fin, lapTime, note, signed, table } from "./ui.js";
+import { card, chart, dash, dateOf, f, fin, lapTime, note, nsTag, signed, table } from "./ui.js";
 
 const A_COLOR = "#E0472B";
 const B_COLOR = "#4C9BE8";
@@ -22,7 +22,10 @@ export function sessionFigures(data, state) {
   const laps = data.laps.filter((l) => clean.has(l.id));
   const times = laps.map((l) => l.lap_time);
   const p = S.paceSummary(data.laps, clean, { window: state.window });
+  // V1.0.5: only stints whose slope is significant (without the warm-up laps) give a number; with
+  // slopes that are all "n.s." the table says so instead of a number
   const degs = data.stints.map((st) => S.degradation(data.laps, clean, st.number)).filter((d) => d.ok);
+  const sig = degs.filter((d) => d.significant);
   return {
     clean,
     laps: data.laps.length,
@@ -31,7 +34,8 @@ export function sessionFigures(data, state) {
     median: S.median(times),
     spread: p && p.consistency ? p.consistency.sigma : null,
     bestWindow: p && p.best_window ? p.best_window.average : null,
-    degradation: degs.length ? S.median(degs.map((d) => d.slope)) : null,
+    degradation: sig.length ? S.median(sig.map((d) => d.slope)) : null,
+    degradationNs: degs.length > 0 && !sig.length,
     fuel: S.median(laps.map((l) => l.fuel_used_l)),
     energy: S.median(laps.map((l) => l.energy_used_pct)),
     wear: S.median(laps.map((l) => l.wear_used_avg)),
@@ -81,6 +85,13 @@ export function sessionsSection({ data, state }) {
       return { cells: [label, el("span", { class: better === "a" ? "cmp-better" : null }, fmt(a)), el("span", { class: better === "b" ? "cmp-better" : null }, fmt(b)),
         fin(diff) ? signed(diff, 3, "") : dash] };
     };
+    // "n.s." where a session's slope is not significant — then there is no difference either
+    const slopeRow = (label, a, b) => {
+      const cell = (x) => (fin(x.degradation) ? signed(x.degradation, 3) : x.degradationNs ? nsTag() : dash);
+      const r = row(label, a.degradation, b.degradation, (v) => signed(v, 3));
+      if (!fin(a.degradation) || !fin(b.degradation)) r.cells = [label, cell(a), cell(b), dash];
+      return r;
+    };
     const plain = (label, a, b, fmt) => ({ cells: [label, fmt(a), fmt(b), fin(a) && fin(b) ? signed(b - a, 1, "") : dash] });
     out.appendChild(table(["", nameA, nameB, t("Difference")], [
       { cells: [t("Laps (clean)"), `${fa.laps} (${fa.cleanLaps})`, `${fb.laps} (${fb.cleanLaps})`, dash] },
@@ -88,7 +99,7 @@ export function sessionsSection({ data, state }) {
       row(t("Median"), fa.median, fb.median, lapTime),
       row(t("Best {0} in a row", [state.window]), fa.bestWindow, fb.bestWindow, lapTime),
       row(t("Consistency (trend removed)"), fa.spread, fb.spread, (v) => (fin(v) ? `± ${v.toFixed(3)} s` : dash)),
-      row(t("Change / lap"), fa.degradation, fb.degradation, (v) => signed(v, 3)),
+      slopeRow(t("Change / lap"), fa, fb),
       row(t("Fuel / lap"), fa.fuel, fb.fuel, (v) => f(v, 2, "L")),
       row(t("Energy / lap"), fa.energy, fb.energy, (v) => f(v, 2, "%")),
       row(t("Tyre wear / lap"), fa.wear, fb.wear, (v) => f(v, 3, "%")),
@@ -98,11 +109,17 @@ export function sessionsSection({ data, state }) {
     out.appendChild(note(t("Both sessions with the same filter. Difference = the other session minus this one; the better value is marked. Tyre temperature is not better or worse by itself — it is only set side by side.")));
   };
 
+  // V1.0.5: your own sessions on this track and car (and the drivers) come with the session
+  // (include=compare); another driver's — or an older server — are asked for
+  const included = data.compare && Array.isArray(data.compare.sessions) ? data.compare : null;
+  const listFor = (driverId) => (included && (driverId === undefined || driverId === included.driver_id)
+    ? Promise.resolve(included)
+    : api.stintSessions({ driverId, trackName: data.track_name, carModel: data.car_model || undefined, limit: 30 }));
   const loadSessions = async () => {
     pickSession.innerHTML = "";
     pickSession.appendChild(el("option", { value: "" }, t("Loading …")));
     try {
-      const res = await api.stintSessions({ driverId: Number(pickDriver.value) || undefined, trackName: data.track_name, carModel: data.car_model || undefined, limit: 30 });
+      const res = await listFor(Number(pickDriver.value) || undefined);
       pickSession.innerHTML = "";
       pickSession.appendChild(el("option", { value: "" }, t("— choose a session —")));
       const thisIds = new Set(data.laps.map((l) => l.id));
@@ -150,7 +167,7 @@ export function sessionsSection({ data, state }) {
   pickSession.addEventListener("change", () => loadOther(Number(pickSession.value) || null));
 
   // the drivers you may look at come with the session list
-  api.stintSessions({ trackName: data.track_name, carModel: data.car_model || undefined, limit: 1 }).then((res) => {
+  (included ? Promise.resolve(included) : api.stintSessions({ trackName: data.track_name, carModel: data.car_model || undefined, limit: 1 })).then((res) => {
     for (const d of res.drivers || []) {
       const selected = choice.driver ? d.id === choice.driver : d.own;
       pickDriver.appendChild(el("option", { value: d.id, ...(selected ? { selected: "selected" } : {}) }, d.own ? t("{0} (you)", [d.name]) : d.name));

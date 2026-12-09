@@ -24,6 +24,8 @@ import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import { copyLinkButton } from "../core/copy_link.js";
 import { routeQuery, setAddress, setTitle } from "../core/router.js";
+import { store } from "../core/state.js";
+import { layoutOptionLabel, trackDisplay } from "../core/tracks.js";
 export async function renderLeaderboard(container) {
   container.appendChild(el("h1", {}, t("Leaderboard")));
   container.appendChild(el("p", { class: "subtitle" }, t("Each driver's best valid lap, fastest first.")));
@@ -60,6 +62,18 @@ export async function renderLeaderboard(container) {
   [searchField, venueField, layoutField, classField, carField].forEach((node) => form.appendChild(node));
   container.appendChild(form);
 
+  // V1.0.5 WP-E: period and "only my team" (the team box only for a signed-in driver who is in a team);
+  // both live in the address (?days=30&team=3) so a link opens the same table
+  const periodSelect = el("select", { id: "periodSelect" }, [
+    el("option", { value: "" }, t("All time")),
+    el("option", { value: "30" }, t("Last 30 days")),
+    el("option", { value: "7" }, t("Last 7 days")),
+  ]);
+  const periodField = el("div", { class: "field" }, [el("label", { for: "periodSelect" }, t("Period")), periodSelect]);
+  const teamSelect = el("select", { id: "teamSelect" }, [el("option", { value: "" }, t("All drivers"))]);
+  const teamField = el("div", { class: "field", style: "display:none;" }, [el("label", { for: "teamSelect" }, t("Drivers")), teamSelect]);
+  container.appendChild(el("div", { class: "board-filters" }, [periodField, teamField]));
+
   const hintBox = el("div");
   container.appendChild(hintBox);
   const resultsBox = el("div");
@@ -70,9 +84,31 @@ export async function renderLeaderboard(container) {
   // what the address asks for (a shared link), used once
   const wanted = (() => {
     const q = routeQuery();   // /leaderboard/<track>/<class or car> (core/routes.js)
-    return { track: q.get("track"), cls: q.get("class"), car: q.get("car") };
+    return { track: q.get("track"), cls: q.get("class"), car: q.get("car"), days: q.get("days"), team: q.get("team") };
   })();
   let firstLoad = true;
+  let days = ["7", "30"].includes(wanted.days) ? Number(wanted.days) : 0;   // 0 = all time
+  periodSelect.value = days ? String(days) : "";
+  let teamId = null;   // the team whose drivers only are shown (one of mine)
+  const filters = () => ({ days: days || undefined, teamId: teamId || undefined });
+
+  // my teams, for the "only my team" choice — signed-in drivers only; a failure just leaves the choice away
+  async function loadMyTeams() {
+    if (!store.isSignedIn()) return;
+    try {
+      const teams = await api.myTeams();
+      if (!Array.isArray(teams) || !teams.length) return;
+      teams.forEach((team) => teamSelect.appendChild(el("option", { value: String(team.id) },
+        teams.length === 1 ? t("Only my team ({0})", [team.name]) : t("Only {0}", [team.name]))));
+      teamField.style.display = "";
+      if (wanted.team && teams.some((team) => String(team.id) === wanted.team)) {
+        teamSelect.value = wanted.team;
+        teamId = Number(wanted.team);
+      }
+    } catch {
+      // the filter is optional
+    }
+  }
 
   function lapsLabel(n) {
     return n ? tp("{0} lap", "{0} laps", n) : t("no laps yet");
@@ -109,14 +145,28 @@ export async function renderLeaderboard(container) {
     if (fromUrl || busiest) classSelect.value = fromUrl || busiest.name;
   }
 
-  // The venue of the newest lap on the platform (public activity feed); null when there is none
-  async function recentVenue() {
+  // V1.0.5 WP-E: the combination with the most drivers (then laps) of the last 30 days — the table that
+  // has something to compare; where the server has no such answer: the venue of the newest lap, as before
+  async function startVenue() {
+    try {
+      const best = await api.defaultLeaderboard(30);
+      if (best && best.track_name) {
+        const venue = venues.find((v) => v.layouts.some((l) => l.track_name === best.track_name));
+        if (venue) {
+          wanted.track = best.track_name;   // its layout is the one shown first
+          if (!wanted.cls && best.car_class) wanted.cls = best.car_class;
+          return venue;
+        }
+      }
+    } catch {
+      // an older server: the fallback below
+    }
     try {
       const entries = await api.recentActivity(1);
       const track = entries && entries[0] && entries[0].track_name;
       if (!track) return null;
       const venue = venues.find((v) => v.layouts.some((l) => l.track_name === track));
-      if (venue) wanted.track = track;   // its layout is the one shown first
+      if (venue) wanted.track = track;
       return venue || null;
     } catch {
       return null;
@@ -154,8 +204,8 @@ export async function renderLeaderboard(container) {
     } else if (!q && urlVenue) {
       venueSelect.value = urlVenue.venue;          // A shared link
     } else if (!q && !previous) {
-      // Start with the track of the most recent activity (else the busiest one) instead of an empty page
-      const recent = firstLoad ? await recentVenue() : null;
+      // Start with the busiest combination of the last 30 days (else the busiest track) instead of an empty page
+      const recent = firstLoad ? await startVenue() : null;
       const busiest = [...venues].filter((v) => v.lap_count > 0).sort((a, b) => b.lap_count - a.lap_count)[0];
       const start = recent || busiest;
       if (start) venueSelect.value = start.venue;
@@ -193,7 +243,7 @@ export async function renderLeaderboard(container) {
       const busiest = [...venue.layouts].sort((a, b) => b.lap_count - a.lap_count)[0];
       // V1.0.4: layouts with laps first, the ones nobody has driven yet in their own group at the end
       appendGrouped(layoutSelect, [...venue.layouts].sort((a, b) => b.lap_count - a.lap_count), (l) => l.lap_count > 0,
-        (l) => el("option", { value: l.track_name }, `${l.track_name} · ${lapsLabel(l.lap_count)}`));
+        (l) => el("option", { value: l.track_name }, `${layoutOptionLabel(l, venue.layouts)} · ${lapsLabel(l.lap_count)}`));
       layoutSelect.value = busiest.track_name; // the most-driven variant first
       if (firstLoad && wanted.track && venue.layouts.some((l) => l.track_name === wanted.track)) layoutSelect.value = wanted.track;
       layoutField.style.display = "";
@@ -227,6 +277,8 @@ export async function renderLeaderboard(container) {
     currentTrack = layoutSelect.value;
     await onTrackResolved();
   });
+  periodSelect.addEventListener("change", () => { days = Number(periodSelect.value) || 0; runSearch(); });
+  teamSelect.addEventListener("change", () => { teamId = Number(teamSelect.value) || null; runSearch(); });
   classSelect.addEventListener("change", () => runSearch());
   carSelect.addEventListener("change", () => runSearch());
 
@@ -259,16 +311,16 @@ export async function renderLeaderboard(container) {
     if (!resultsBox.querySelector("table")) showLoading();
     try {
       const entries = mode === "class"
-        ? await api.classLeaderboard(track, key, 20)
-        : await api.carLeaderboard(track, key, 20);
+        ? await api.classLeaderboard(track, key, 20, filters())
+        : await api.carLeaderboard(track, key, 20, filters());
       if (seq !== searchSeq) return;   // a newer choice is already loading
       resultsBox.innerHTML = "";
-      const boardLink = link.leaderboard(track, key);
+      const boardLink = link.leaderboard(track, key, { days: days || undefined, team: teamId || undefined });
       resultsBox.appendChild(el("div", { class: "board-head" }, [
         el("h2", { class: "board-title" }, `${boardTrackLabel()} · ${key}`),
         copyLinkButton(() => boardLink),
       ]));
-      resultsBox.appendChild(renderTable(entries));
+      resultsBox.appendChild(renderTable(entries, { filtered: Boolean(days || teamId) }));
       // Keep the choice in the address (a link opens this table); no re-render
       // The readable address of this table (a link opens the same table)
       setAddress(boardLink);
@@ -283,10 +335,12 @@ export async function renderLeaderboard(container) {
   }
   let searchSeq = 0;
 
-  // the venue's readable name; the LMU name of the layout where a venue has several
+  // the venue's readable name, with the layout as an addition where the venue has several ("Silverstone · WEC")
   function boardTrackLabel() {
     const venue = venues.find((v) => v.venue === venueSelect.value);
-    return venue && venue.layouts.length === 1 ? venue.venue : currentTrack;
+    if (!venue) return currentTrack;
+    const layout = venue.layouts.find((l) => l.track_name === currentTrack);
+    return trackDisplay(venue.venue, layout && layout.layout, venue.layouts.length);
   }
 
   function showLoading() {
@@ -297,15 +351,50 @@ export async function renderLeaderboard(container) {
   // A loading notice from the start (the busiest track is chosen by itself, see loadVenues)
   showLoading();
 
+  const teamsReady = loadMyTeams();
+  if (wanted.team) await teamsReady;   // a team link: the first table already needs it
   await loadVenues("");
 }
 
-function renderTable(entries) {
+const SECTORS = [0, 1, 2];
+
+// V1.0.5 WP-E: the fastest time of each sector among the rows (null / 0 = not timed: never a best)
+export function bestSectorValues(entries) {
+  return SECTORS.map((i) => {
+    const values = entries.map((e) => (e.sector_times || [])[i]).filter((v) => Number.isFinite(v) && v > 0);
+    return values.length ? Math.min(...values) : null;
+  });
+}
+
+// "30.123 · 29.100 · —": each sector in its own span, the table's fastest one marked (.sector--best)
+export function sectorCell(entry, bests) {
+  const spans = [];
+  SECTORS.forEach((i) => {
+    const value = (entry.sector_times || [])[i];
+    const timed = Number.isFinite(value) && value > 0;
+    if (i) spans.push(" · ");
+    const best = timed && bests[i] !== null && value === bests[i];
+    spans.push(el("span", { class: best ? "sector--best" : "", title: best ? t("Fastest sector {0} in this table", [i + 1]) : null }, timed ? value.toFixed(3) : "—"));
+  });
+  return el("td", { class: "sector-cells" }, spans);
+}
+
+// the theoretical best lap: only where the server sent one (all three sectors timed); marked as such
+export function theoreticalCell(entry) {
+  if (!Number.isFinite(entry.theoretical_best)) return el("td", { class: "lap-theory" }, "—");
+  const gain = entry.lap_time - entry.theoretical_best;
+  const title = t("Theoretical best: the sum of this driver's three fastest sectors ({0}). {1} s faster than the best lap.", [
+    (entry.best_sectors || []).map((v) => (Number.isFinite(v) ? v.toFixed(3) : "—")).join(" · "), gain.toFixed(3)]);
+  return el("td", { class: "lap-theory", title }, formatLapTime(entry.theoretical_best));
+}
+
+function renderTable(entries, { filtered = false } = {}) {
   if (!entries.length) {
-    return el("div", { class: "empty-state" }, t("No valid laps recorded here yet."));
+    return el("div", { class: "empty-state" }, filtered ? t("No valid laps for this filter.") : t("No valid laps recorded here yet."));
   }
 
   const leader = entries[0].lap_time;
+  const bests = bestSectorValues(entries);
   const rows = entries.map((entry, i) => {
     const pos = i + 1;
     return el("tr", {}, [
@@ -314,11 +403,8 @@ function renderTable(entries) {
       el("td", {}, el("span", { class: "lap-time" }, formatLapTime(entry.lap_time))),
       // The gap to P1, and the sectors in seconds (not "0:29.425")
       el("td", { class: "lap-gap" }, pos === 1 ? "—" : `+${(entry.lap_time - leader).toFixed(3)}`),
-      el(
-        "td",
-        { class: "sector-cells" },
-        (entry.sector_times || []).map((s) => (s > 0 ? s.toFixed(3) : "—")).join(" · ")
-      ),
+      sectorCell(entry, bests),
+      theoreticalCell(entry),
       el(
         "td",
         {},
@@ -330,8 +416,9 @@ function renderTable(entries) {
     ]);
   });
 
+  const heads = ["#", t("Driver"), t("Lap"), t("Gap"), t("Sectors"), t("Theoretical best"), t("Status"), t("Set"), t("Analysis")];
   const table = el("table", { class: "timing-table" }, [
-    el("thead", {}, el("tr", {}, ["#", t("Driver"), t("Lap"), t("Gap"), t("Sectors"), t("Status"), t("Set"), t("Analysis")].map((h) => el("th", {}, h)))),
+    el("thead", {}, el("tr", {}, heads.map((h) => el("th", {}, h)))),
     el("tbody", {}, rows),
   ]);
 

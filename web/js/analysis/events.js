@@ -8,6 +8,7 @@
 import { el } from "../core/format.js";
 import { formatMetres, indexForDistance, LAP_COLORS, WHEEL_LABEL } from "./model.js";
 
+import { helpNote } from "./help.js";
 import { t } from "../core/i18n.js";
 import { findingText, tierText } from "../core/findings.js";
 
@@ -133,7 +134,7 @@ export function renderEvents(widget, ctx) {
       return row;
     });
     body.appendChild(el("div", { class: "events__wrap" }, el("table", { class: "events__table" }, el("tbody", {}, rows))));
-    body.appendChild(el("div", { class: "subtitle events__caption" }, t("Click an event to move the cursor there. Red = the lap does not count, orange = an admin looks at it, yellow = measured from the telemetry.")));
+    body.appendChild(helpNote(t("Click an event to move the cursor there. Red = the lap does not count, orange = an admin looks at it, yellow = measured from the telemetry.")));
   }
 
   const off = store.subscribe(render);

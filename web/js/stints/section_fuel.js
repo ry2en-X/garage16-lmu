@@ -102,12 +102,16 @@ export function stateSection({ data, clean, group }) {
   } else if (data.summary.has_context) {
     parts.push(note(t("No damage reported by LMU in this session.")));
   }
-  return card(t("Vehicle state"), parts, { id: "stint-state" });
+  // V1.0.5: folded while no correlation can be given (too few clean laps) and nothing was damaged
+  const nothing = !corr.some((c) => c.ok) && !damaged.length;
+  return card(t("Vehicle state"), parts, { id: "stint-state", collapsed: nothing, summary: nothing ? t("too few laps") : null });
 }
 
 export function trafficSection({ data, clean, group }) {
   const tr = S.trafficSummary(data.laps, clean);
-  if (!tr.measured) return card(t("Traffic"), note(t("Not recorded for these laps: the gaps to other cars come with client 0.9.4.")), { id: "stint-traffic" });
+  if (!tr.measured) return card(t("Traffic"), note(t("Not recorded for these laps: the gaps to other cars come with client 0.9.4.")), { id: "stint-traffic", collapsed: true, summary: t("not recorded") });
+  // V1.0.5: no traffic lap and no blue flag — folded
+  const quiet = tr.traffic_laps === 0 && tr.blue_flag_laps === 0;
   const places = data.laps.map((l, i) => [i + 1, fin(l.place) ? l.place : null]);
   const placeChart = places.filter((p) => fin(p[1])).length >= 2 && new Set(places.map((p) => p[1]).filter(fin)).size > 1
     ? chart([{ kind: "line", color: "#4C9BE8", label: t("Position"), format: (v) => `P${v}`, points: places },
@@ -124,12 +128,13 @@ export function trafficSection({ data, clean, group }) {
       stat(t("Places gained / lost"), `+${tr.places_gained} / −${tr.places_lost}`, null, measuredTag()),
     ]),
     note(t("The difference is measured; that the traffic caused all of it is not proven.")),
-  ], { id: "stint-traffic" });
+  ], { id: "stint-traffic", collapsed: quiet, summary: quiet ? t("no traffic") : null });
 }
 
 export function pitSection({ data }) {
   if (!data.pit_stops.length) {
-    return card(t("Pit stops"), note(data.summary.has_pit_data ? t("No pit stop in this session.") : t("No pit lane data for these laps (client older than 0.9.4).")), { id: "stint-pits" });
+    return card(t("Pit stops"), note(data.summary.has_pit_data ? t("No pit stop in this session.") : t("No pit lane data for these laps (client older than 0.9.4).")),
+      { id: "stint-pits", collapsed: true, summary: data.summary.has_pit_data ? t("no pit stop") : t("not recorded") });
   }
   const rows = data.pit_stops.map((p) => ({ cells: [
     String(p.lap_number), p.kind === "stop" ? t("stop") : t("drive-through"), f(p.lane_s, 1, "s"), f(p.stationary_s, 1, "s"),

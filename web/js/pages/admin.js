@@ -13,6 +13,7 @@ import { allFindings, findingText, ruleTitle, tierText } from "../core/findings.
 import { renderRulesTab } from "./admin_rules.js";
 import { link } from "../core/link.js";
 import { llmToggle, renderLlmTab } from "./admin_llm.js";
+import { renderReviewGroups } from "./admin_review.js";
 export async function renderAdmin(container) {
   let token = adminStore.getToken();
 
@@ -452,6 +453,9 @@ async function renderReviewTab(token) {
   const wrap = el("div");
   wrap.appendChild(el("p", { class: "subtitle", style: "margin-top:16px;" }, t("Laps the automatic check could not decide on its own. \"Waiting\": not counted until you decide (since V0.9.9). \"Counts provisionally\": flagged before V0.9.9. Every finding says what was seen, where on the lap and from which signal.")));
   wrap.appendChild(rulesBlock(token));
+  // V1.0.5: by session and place, with the map and the decision for a whole group
+  wrap.appendChild(await renderReviewGroups(token));
+  wrap.appendChild(el("h2", {}, t("Single laps")));
   const list = el("div");
   wrap.appendChild(list);
 
