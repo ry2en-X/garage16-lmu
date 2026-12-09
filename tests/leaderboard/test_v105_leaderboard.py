@@ -138,3 +138,26 @@ def test_on_a_class_board_the_sectors_come_from_the_car_of_the_best_lap_only(cli
     row = {r["driver_name"]: r for r in client.get(f"{PUB}/class/Monza/Hypercar").json()}["TwoCars"]
     assert row["best_sectors"] == [30.0, 30.0, 30.0]
     assert row["theoretical_best"] == 90.0
+
+
+def test_sector_bests_without_drivers_and_with_laps_that_have_no_sector_times(client):
+    """The two guards of best_sectors_by_driver: no drivers -> nothing to read; a lap whose sector_times
+    is not a list (an old upload without sectors) adds nothing — the driver keeps the bests of the others."""
+    from server.laps.leaderboard_ranking import best_sectors_by_driver
+
+    a = _register(client, "NoSectors")
+    with SessionLocal() as db:
+        assert best_sectors_by_driver(db, [], []) == {}
+    _add(a, 91.0, sectors=[30.5, 30.5, 30.0])
+    db = SessionLocal()
+    try:
+        db.add(Lap(driver_id=a, track_name="Monza", car_name="Livery", car_class="Hypercar", car_model="963",
+                   session_type=10, lap_number=2, lap_time=90.5, sector_times=None, is_valid=True, started_at=0.0,
+                   recorded_at=_ts("2026-11-02"), sample_count=10, telemetry_hash="lb105-nosectors", telemetry_path="x",
+                   uploaded_at=_now()))
+        db.commit()
+    finally:
+        db.close()
+    with SessionLocal() as db:
+        got = best_sectors_by_driver(db, [Lap.track_name == "Monza"], [a])
+    assert got == {a: ([30.5, 30.5, 30.0], None)}
