@@ -16,6 +16,9 @@ import { isBasicLap } from "../analysis/model.js";
 
 import { t, tp } from "../core/i18n.js";
 import { trackLabel } from "../core/tracks.js";
+import { createFilterBar } from "../core/lap_filters.js";
+
+export const PICKER_PAGE = 100;
 // Marks laps from clients older than 0.9.0 (fewer channels) next to the lap time.
 function basicTag(item) {
   return isBasicLap(item)
@@ -58,29 +61,114 @@ function basicLegend(laps) {
   ]);
 }
 
-// Across all tracks the laps are grouped per track (the most recent track open), so the
-// first choice is "which track", not a scroll through one long table.
-function lapTable(laps, options) {
-  if (!laps.length) return el("div", { class: "empty-state" }, t("No laps found here."));
-  if (!options.showTrack) return el("div", {}, [basicLegend(laps), oneTable(laps, options)]);
-  const groups = new Map();
-  for (const lap of laps) {
-    if (!groups.has(lap.track_name)) groups.set(lap.track_name, []);
-    groups.get(lap.track_name).push(lap);
+// V1.0.6 WP-3: a lap list that grows. append(laps) adds laps (never one twice, by id) to the groups already
+// there — a group that is open stays open, the choice stays where it is — and the group's table is drawn
+// again so the best lap is marked among all laps loaded.
+function growingLapList({ showTrack, onPick, excludeId }) {
+  const root = el("div", { class: "picker__laps" });
+  const legend = el("div");
+  const body = el("div");
+  root.append(legend, body);
+  const seen = new Set();
+  const all = [];
+  const groups = new Map();         // track -> { laps, details, meta, host }
+  let single = null;                // without tracks: { laps, host }
+  const options = { onPick, excludeId };
+  const empty = el("div", { class: "empty-state" }, t("No laps found here."));
+  const best = (laps) => laps.filter((l) => l.is_valid && l.lap_time > 0).reduce((a, b) => (!a || b.lap_time < a.lap_time ? b : a), null);
+
+  function drawGroup(g) {
+    const top = best(g.laps);
+    g.meta.textContent = `${tp("{0} lap", "{0} laps", g.laps.length, [g.laps.length])}${top ? ` · ${t("best")} ${formatLapTime(top.lap_time)}` : ""}`;
+    g.host.replaceChildren(oneTable(g.laps, options));
   }
-  const nodes = [...groups].map(([track, list], i) => {
-    const best = list.filter((l) => l.is_valid && l.lap_time > 0).reduce((a, b) => (!a || b.lap_time < a.lap_time ? b : a), null);
-    const group = el("details", { class: "picker__group", "data-track": track }, [
-      el("summary", {}, [
-        el("strong", {}, trackLabel(track)),
-        el("span", { class: "subtitle picker__group-meta" }, `${tp("{0} lap", "{0} laps", list.length, [list.length])}${best ? ` · ${t("best")} ${formatLapTime(best.lap_time)}` : ""}`),
-      ]),
-      oneTable(list, options),
-    ]);
-    if (i === 0) group.open = true;
-    return group;
-  });
-  return el("div", {}, [basicLegend(laps), ...nodes]);
+
+  function append(laps) {
+    const fresh = laps.filter((l) => !seen.has(l.id));
+    for (const l of fresh) { seen.add(l.id); all.push(l); }
+    if (!all.length) { body.replaceChildren(empty); legend.replaceChildren(); return 0; }
+    if (empty.parentNode === body) body.replaceChildren();
+    if (showTrack) {
+      const touched = new Set();
+      for (const lap of fresh) {
+        let g = groups.get(lap.track_name);
+        if (!g) {
+          const meta = el("span", { class: "subtitle picker__group-meta" });
+          const host = el("div");
+          const details = el("details", { class: "picker__group", "data-track": lap.track_name }, [
+            el("summary", {}, [el("strong", {}, trackLabel(lap.track_name)), meta]), host]);
+          if (!groups.size) details.open = true;
+          g = { laps: [], details, meta, host };
+          groups.set(lap.track_name, g);
+          body.appendChild(details);
+        }
+        g.laps.push(lap);
+        touched.add(g);
+      }
+      touched.forEach(drawGroup);
+    } else {
+      if (!single) { single = { laps: [], host: el("div") }; body.appendChild(single.host); }
+      single.laps.push(...fresh);
+      single.host.replaceChildren(oneTable(single.laps, options));
+    }
+    legend.replaceChildren(...[basicLegend(all)].filter(Boolean));
+    return fresh.length;
+  }
+  return { root, append, count: () => all.length };
+}
+
+// "Load older" below a growing list. fetchPage(offset) -> { laps, hasMore }. One request at a time (a second
+// click does nothing); reset() starts again for another filter and drops the answer of a request still running.
+function pagedLaps(host, { fetchPage, label, view }) {
+  const footer = el("div", { class: "picker__more" });
+  host.append(view.root, footer);
+  let offset = 0;
+  let loading = false;
+  let more = false;
+  let token = 0;
+  let error = null;
+
+  const draw = () => {
+    footer.innerHTML = "";
+    if (error) footer.appendChild(el("div", { class: "notice notice--error" }, error));
+    if (!view.count()) {
+      if (loading) footer.appendChild(el("div", { class: "notice" }, t("Loading…")));
+      return;
+    }
+    footer.appendChild(el("span", { class: "subtitle" }, tp("{0} lap loaded", "{0} laps loaded", view.count())));
+    if (more) {
+      const button = el("button", { type: "button", class: "btn btn--ghost", "data-more": "laps", ...(loading ? { disabled: "disabled" } : {}) }, loading ? t("Loading…") : label);
+      button.addEventListener("click", () => load());
+      footer.appendChild(button);
+    } else if (view.count() && !loading && !error) {
+      footer.appendChild(el("span", { class: "subtitle", "data-all-loaded": "1" }, t("All loaded")));
+    }
+  };
+
+  async function load() {
+    if (loading) return;
+    const mine = ++token;
+    loading = true;
+    error = null;
+    draw();
+    try {
+      const page = await fetchPage(offset);
+      if (mine !== token) return;
+      offset += page.laps.length;
+      more = page.hasMore;
+      view.append(page.laps);
+    } catch (err) {
+      if (mine !== token) return;
+      error = err.message;
+    }
+    loading = false;
+    draw();
+  }
+  // another filter: the list is emptied by the caller (a new view); an answer still on its way is dropped
+  // the first block was drawn by the caller: go on from there
+  function setStart(count, hasMore) { offset = count; more = hasMore; draw(); }
+  function restart() { token += 1; loading = false; offset = 0; more = false; error = null; return load(); }
+  return { load, restart, draw, setStart };
 }
 
 export function renderLapPicker(container, { title, context = {}, excludeId, onPick }) {
@@ -183,20 +271,33 @@ export function renderLapPicker(container, { title, context = {}, excludeId, onP
   }
 
   async function showMine() {
-    body.appendChild(notice(t("Loading…")));
-    try {
-      let laps;
-      if (hasTrack && session.driverId != null) {
-        laps = (await api.analysisDriverLaps(session.driverId, { trackName: context.track, limit: 100 })).laps;
-      } else {
-        laps = await api.myLaps({ limit: 200 });
+    const ownDriver = hasTrack && session.driverId != null;
+    const state = { track: "", car: "" };
+    const filterSlot = el("div");
+    const host = el("div");
+    body.append(filterSlot, host);
+    const fetchPage = async (offset) => {
+      if (ownDriver) {
+        const data = await api.analysisDriverLaps(session.driverId, { trackName: context.track, carModel: state.car || undefined, limit: PICKER_PAGE, offset });
+        return { laps: data.laps, hasMore: !!data.has_more };
       }
-      body.innerHTML = "";
-      body.appendChild(lapTable(laps, { showTrack: !hasTrack, onPick, excludeId }));
-    } catch (err) {
-      body.innerHTML = "";
-      body.appendChild(notice(err.message, true));
-    }
+      const rows = await api.myLaps({ trackName: state.track || undefined, exact: !!state.track, carModel: state.car || undefined, limit: PICKER_PAGE + 1, offset });
+      return { laps: rows.slice(0, PICKER_PAGE), hasMore: rows.length > PICKER_PAGE };
+    };
+    const label = ownDriver ? t("Load more laps") : t("Load older");
+    const fresh = () => {
+      host.innerHTML = "";
+      const pager = pagedLaps(host, { fetchPage, label, view: growingLapList({ showTrack: !hasTrack, onPick, excludeId }) });
+      return pager.restart();
+    };
+    // what you have driven (all laps, however old) for the filters — asked at the same time as the first block
+    // of laps, not before it; an older server has no such answer and the list works without the filters
+    api.myLapFacets().then((answer) => {
+      const facets = (answer && answer.facets) || [];
+      const forTrack = hasTrack ? facets.filter((f) => f.track_name === context.track) : facets;
+      if (forTrack.length) filterSlot.appendChild(createFilterBar({ facets: forTrack, state, useTrack: !hasTrack, onChange: () => { fresh(); } }));
+    }).catch(() => {});
+    await fresh();
   }
 
   async function showDriver() {
@@ -224,7 +325,18 @@ export function renderLapPicker(container, { title, context = {}, excludeId, onP
         for (const match of matches) {
           const data = await api.analysisDriverLaps(match.driver_id, { trackName: context.track, limit: 50 });
           results.appendChild(el("h2", {}, data.driver_name));
-          results.appendChild(lapTable(data.laps, { showTrack: false, onPick, excludeId }));
+          const view = growingLapList({ showTrack: false, onPick, excludeId });
+          const section = el("div");
+          results.appendChild(section);
+          view.append(data.laps);
+          const pager = pagedLaps(section, {
+            view, label: t("Load more laps"),
+            fetchPage: async (offset) => {
+              const next = await api.analysisDriverLaps(match.driver_id, { trackName: context.track, limit: 50, offset });
+              return { laps: next.laps, hasMore: !!next.has_more };
+            },
+          });
+          pager.setStart(data.laps.length, !!data.has_more);
         }
       } catch (err) {
         results.innerHTML = "";

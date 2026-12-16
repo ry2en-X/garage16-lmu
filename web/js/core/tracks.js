@@ -49,7 +49,32 @@ export function trackDisplay(venue, layout, layoutCount, raw) {
 // next to it (track_display) — preferred, as it needs no catalog request.
 export function trackLabel(raw, serverDisplay) {
   if (!raw) return serverDisplay || "";
-  return serverDisplay || labels.get(raw) || raw;
+  return serverDisplay || labels.get(raw) || shortTrackName(raw);
+}
+
+// V1.0.6 WP-11: the fallback while the venue list has not arrived: the same short names as the server
+// (server/catalog/catalog.py VENUES) and the client (client/tracks.py); tests/web/test_v106_track_names.py compares them.
+export const SHORT_VENUES = [
+  ["Bahrain", ["bahrain", "sakhir"]], ["Barcelona", ["barcelona", "catalunya"]], ["Le Mans", ["sarthe", "lemans"]],
+  ["COTA", ["cota", "americas"]], ["Paul Ricard", ["paulricard", "ricard"]], ["Daytona", ["daytona"]], ["Fuji", ["fuji"]],
+  ["Long Beach", ["longbeach"]], ["Imola", ["imola", "enzoedino", "enzo"]], ["Indianapolis", ["indianapolis"]],
+  ["Interlagos", ["interlagos", "carlospace"]], ["Lusail", ["lusail", "qatar"]], ["Road Atlanta", ["roadatlanta", "michelin"]],
+  ["Monza", ["monza"]], ["Portimão", ["portimao", "algarve"]], ["Sebring", ["sebring"]], ["Silverstone", ["silverstone"]],
+  ["Spa", ["spa", "francorchamps"]], ["Watkins Glen", ["watkinsglen", "watkins"]], ["Laguna Seca", ["lagunaseca", "weathertech"]],
+];
+
+const fold = (text) => String(text || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// the short venue name of a raw LMU string ("Daytona International Speedway Road Course" -> "Daytona"); a track
+// that is not listed stays exactly as LMU sent it. The layout is left out (the server's list adds it).
+export function shortTrackName(raw) {
+  const cleaned = String(raw || "").trim();
+  const words = fold(cleaned).split(/[^a-z0-9]+/).filter(Boolean);
+  const compact = words.join("");
+  for (const [name, keywords] of SHORT_VENUES) {
+    if (keywords.some((k) => (k.length >= 5 ? compact.includes(k) : words.includes(k)))) return name;
+  }
+  return cleaned;
 }
 
 // V1.0.5 WP-E: the entry of a layout dropdown inside one venue: its short name ("WEC"), the raw string

@@ -1,4 +1,4 @@
-# Garage16 — Leitfaden für Fahrer (V1.0.1)
+# Garage16 — Leitfaden für Fahrer (V1.0.6)
 
 Kein Python, kein Terminal, keine Konfigurationsdateien, nichts zu kopieren. Der Ablauf:
 
@@ -64,13 +64,17 @@ Voraussetzungen: Windows 10/11 und Le Mans Ultimate.
 ## 3. Client verbinden
 
 Garage16 aus dem Startmenü (oder vom Desktop) öffnen. Beim allerersten Start öffnet sich das
-Fenster **"Connect Garage16 to your account"**:
+Fenster **„Verbinde Garage16 mit deinem Konto“** (englisch: "Connect Garage16 to your account"). Seit
+1.0.6 spricht Garage16 **Deutsch, wenn Windows Deutsch ist**, sonst Englisch; die Sprache lässt sich später in
+den Einstellungen ändern (siehe „Das Fenster“ unten). Die Namen in Klammern sind die englischen.
 
-- **Server address:** ist schon ausgefüllt. Falls nicht: die Adresse der Garage16-Website.
-- **Email** und **Password:** die deines Garage16-Kontos aus Schritt 1.
-- **Connect** klicken.
+- **Serveradresse** (Server address): ist schon ausgefüllt. Falls nicht: die Adresse der Garage16-Website.
+  Wer sie ändern muss, findet sie unter **Erweitert**.
+- **E-Mail** (Email) und **Passwort** (Password): die deines Garage16-Kontos aus Schritt 1. Das Auge im
+  Passwortfeld zeigt das Passwort kurz an.
+- **Verbinden** (Connect) klicken.
 
-Unten im Fenster führen Links zur Registrierung, zur Einrichtungsanleitung, zu den
+Unten im Fenster führen Links zur Registrierung („Konto erstellen“), zur Einrichtungsanleitung, zu den
 Nutzungsbedingungen und zur Datenschutzerklärung.
 
 **Mehrere PCs:** Sim-Rig und Laptop können gleichzeitig verbunden sein (ab 1.0.1). Auf der Website
@@ -80,7 +84,7 @@ kannst einen trennen, den du nicht mehr nutzt — er zeigt dann **„Reconnect a
 Deine Anmeldung speichert Garage16 auf dem PC verschlüsselt (Windows-Datenschutz-API); nur dein
 Windows-Benutzer auf diesem PC kann sie lesen.
 
-Meldungen im Fenster:
+Meldungen im Fenster (auf deutschem Windows stehen sie auf Deutsch; hier die englischen Texte):
 - *"Email or password is wrong…"* — genau die Daten von der Website verwenden; Passwort vergessen →
   Website → Konto → „Passwort vergessen?“.
 - *"Couldn't reach that server…"* — Adresse und Internetverbindung prüfen.
@@ -97,25 +101,53 @@ Meldungen im Fenster:
 ## 4. LMU starten
 
 Le Mans Ultimate normal starten. Reihenfolge egal — Garage16 wartet
-einfach, bis LMU läuft. Im Garage16-Fenster siehst du:
+einfach, bis LMU läuft. Oben im Garage16-Fenster zeigen zwei Lampen den Stand — **„LMU“** und
+**„Server“** (Maus darauf: eine Erklärung). Dazu siehst du:
 
-- **"Waiting for LMU to start..."** — normal, solange LMU nicht läuft
-- **"Connected to LMU shared memory."** und **Connected** — es klappt
+- **"Waiting for LMU to start..."** (deutsch „Warte darauf, dass LMU startet …“) und die Lampe „Wartet auf
+  LMU“ — normal, solange LMU nicht läuft
+- **"Connected to LMU shared memory."** und die Lampe **Verbunden** (Connected) — es klappt
 
-Läuft LMU und Garage16 bleibt trotzdem dauerhaft bei "Waiting…", prüf in
-den LMU-Einstellungen, ob der Shared-Memory-Output aktiviert ist.
+Findet Garage16 nach etwa einer Minute noch keine Daten, obwohl LMU läuft, erscheint ein Hinweis auf den
+Shared Memory (die Schnittstelle, über die LMU Live-Daten bereitstellt). Dann in den LMU-Einstellungen
+prüfen, ob der Shared-Memory-Output aktiviert ist.
 
 ## 5. Fahren
 
 Fahren. Jede abgeschlossene Runde wird automatisch hochgeladen; im
-Fenster erscheint sie unter "Last lap" (grün = gültig, rot = ungültig)
-und in der Aktivitätsliste. Du musst nichts bedienen — das Fenster kann
-im Hintergrund bleiben.
+Fenster erscheint sie in der Karte **„Letzte Runde“** (Last lap) mit Zeit, Sektoren und **Gültig** bzw.
+**Ungültig** (und dem Grund) und in der **Aktivität**-Liste. Ein Klick auf eine hochgeladene Runde (in der
+Liste oder auf die Karte) öffnet ihre Analyse. Du musst nichts bedienen — das Fenster kann im Hintergrund
+bleiben. Fährst du eine neue Bestzeit, zeigt ein lila Hinweis im Fenster etwa 20 Sekunden lang
+„Neue persönliche Bestzeit …“; ob die Runde ein neues **Garage16 Best** ist, sagt der Server — erst dann
+steht dort „Neues Garage16 Best“. Eine Windows-Benachrichtigung gibt es nicht.
 
 Deine Zeiten siehst du im Browser: **Leaderboard** (Strecke, Klasse,
 optional Auto wählen; jeder Fahrername ist anklickbar und öffnet ein
 Fahrerprofil), dein **Garage16-Dashboard** (nach dem Einloggen) und die
 **Teams**-Seite.
+
+## Das Fenster (ab 1.0.6): Einstellungen, Kompaktansicht, Sprache
+
+- **Einstellungen:** das **Zahnrad** in der Kopfzeile. Drei Reiter: **Allgemein** (Design:
+  *Wie Windows* / *Hell* / *Dunkel*; Sprache: *Wie Windows* / *Deutsch* / *English*; Autostart mit Windows,
+  wahlweise minimiert), **Runden und Konto** (wie lange die großen Telemetriedateien auf dem PC bleiben —
+  Standard 14 Tage, nur Runden, die der Server angenommen hat; Konto neu verbinden, Log-Ordner öffnen) und
+  **Fehlersuche** (nur auf Bitte des Admins, siehe unten). Der Dialog scrollt, wenn der Bildschirm klein
+  ist; „Schließen“ bleibt unten.
+- **Kompaktansicht:** ein kleines Fenster (mit Titelleiste, zum Verschieben), das **immer im Vordergrund** bleibt — zwei Lampen
+  und die letzte Rundenzeit, gut neben dem Spiel. Öffnen mit dem Knopf **Kompaktansicht**; zurück zum
+  ganzen Fenster per **Doppelklick auf die Zeit**, **Esc**, den Knopf dort oder das Schließen-Kreuz des kleinen Fensters (das Programm läuft weiter). Eine ungültige Runde hat ein
+  rotes ✗ vor der Zeit. Hast du mehrere Monitore mit verschiedener Skalierung, kann das Fenster auf dem
+  zweiten Monitor etwas zu groß oder klein wirken.
+- **Hinweise** erscheinen als farbige Streifen oben (Server nicht erreichbar, Update, Anmeldung abgelehnt …),
+  je mit einem Knopf zum Beheben. Sind es mehr als drei oder ist das Fenster zu niedrig, steht dort
+  „+2 weitere Hinweise“ — ein Klick zeigt alle.
+- **Fenstergröße und -ort** merkt sich Garage16.
+- **Fehlersuche (Le Mans):** Einstellungen → Fehlersuche → „Die Rohwerte der Zeiten der nächsten Runde
+  aufzeichnen“. Garage16 schreibt dann **eine** Runde als Datei auf deinen PC (nur Zahlen; keine Namen,
+  keine E-Mail, keine Anmeldung) und schaltet sich danach selbst aus. **Ordner öffnen** zeigt die Datei;
+  schicken musst du sie nur, wenn der Admin dich darum bittet. Erst einschalten, wenn die Session läuft.
 
 ## Teams
 
@@ -141,6 +173,11 @@ bei Befehlen wie `/pb` und `/teambest`:
 4. Die Karte auf der Website springt von selbst auf **linked** — kein
    Neuladen nötig.
 
+Seit 1.0.6 schlägt der Bot bei `/pb`, `/wr`, `/teambest` und `/leaderboard` Strecke und Auto schon beim
+Tippen vor, und die Rekord-Meldungen heißen **Garage16 Best** (die schnellste gültige Runde auf Garage16,
+kein offizieller Weltrekord). Wie ein Server den Bot einlädt und Kanäle verbindet, steht Schritt für Schritt
+auf der Website unter **`/discord`** (Link in der Fußzeile: „Discord bot guide“).
+
 Den Code brauchst du nur, um **dein eigenes** Discord-Konto zu verbinden.
 Nutze nie einen Code, den dir jemand anderes schickt — er würde dein
 Discord-Konto mit **dessen** Fahrerprofil verbinden.
@@ -154,7 +191,9 @@ warten und einen neuen Code erzeugen).
 ## Updates und Serverumzug — was du davon merkst
 
 - **Neue Garage16-Version:** Ab 1.0.1 sagt dir das Fenster selbst Bescheid (*"Garage16 v… is
-  available"*, mit Knopf **Open download page**). Website → **Download** → die Setup-Datei laden
+  available"* — deutsch „Garage16 v… ist verfügbar“ —, mit Knopf **Open download page** / „Download-Seite
+  öffnen“). Der Server nennt die neue Version schon, bevor ihr Installer fertig ist; lädt der Knopf dann
+  noch die alte Version, ist das neue Release noch nicht fertig — später noch einmal versuchen. Website → **Download** → die Setup-Datei laden
   und einfach **erneut ausführen**.
   Sie aktualisiert an Ort und Stelle; Anmeldung und aufgezeichnete Runden
   bleiben erhalten.

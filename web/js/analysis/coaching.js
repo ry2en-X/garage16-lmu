@@ -39,9 +39,28 @@ export function pointUncertainty(a, b, key) {
 // V1.0.5 WP-B (F6): a lock-up in ONE lap is a driving matter. Brake bias is a setup change and is
 // only suggested when the same wheel locks in the same corner in at least LOCK_SETUP.min of the last
 // LOCK_SETUP.of laps. lockHistory: {laps: recent laps looked at (incl. Lap 1, at most LOCK_SETUP.of),
-// wheels: {fl: laps with a lock-up of that wheel in this corner, ...}} — the server does not deliver
-// it yet (lock-ups are measured from Lap 1's file only), so today every lock-up gets the driving hint.
+// wheels: {fl: laps with a lock-up of that wheel in this corner, ...}}.
+// V1.0.6 WP-6: the server stores the lock-up spots of every lap and delivers the counts with /analysis/events
+// ("lock_history", only for the driver's own Lap 1, only once the spots of the laps are computed) —
+// without it every lock-up still gets the cautious driving hint.
 export const LOCK_SETUP = Object.freeze({ min: 3, of: 5 });
+
+// Pure: the lock history of ONE corner from the events answer's "lock_history"
+// ({laps, events: [{wheel, at, count}]}): per wheel, the largest count among Lap 1's lock-ups inside the corner.
+// null when the server did not deliver a history or no lock-up of the corner is in it.
+export function lockHistoryForCorner(history, lockups, corner) {
+  if (!history || !Array.isArray(history.events) || !(history.laps > 0)) return null;
+  const wheels = {};
+  for (const lock of lockups) {
+    if (!(lock.at >= corner.start && lock.at <= corner.end)) continue;
+    let found = null; // the server's entry for THIS lock-up: same wheel, the nearest start (it rounds like the events view)
+    for (const e of history.events) {
+      if (e.wheel === lock.wheel && Math.abs(e.at - lock.at) < 0.5 && (!found || Math.abs(e.at - lock.at) < Math.abs(found.at - lock.at))) found = e;
+    }
+    if (found && num(found.count)) wheels[lock.wheel] = Math.max(wheels[lock.wheel] || 0, found.count);
+  }
+  return Object.keys(wheels).length ? { laps: history.laps, wheels } : null;
+}
 
 export function lockupRepeated(lockHistory, wheel) {
   if (!lockHistory || !lockHistory.wheels || !(lockHistory.laps > 0) || lockHistory.laps > LOCK_SETUP.of) return false;
@@ -82,7 +101,12 @@ export function cornerHints(corner, lockups = [], lockHistory = null) {
     if (lockupRepeated(lockHistory, lock.wheel)) {
       if (seen.has(lock.wheel)) continue;
       seen.add(lock.wheel);
-      hints.push({ kind: "lockup_setup", value: lock.peak, text: t("{0} locks in this braking zone in {1} of your last {2} laps — less brake pressure, or move the brake bias to the rear.", [wheel, lockHistory.wheels[lock.wheel], lockHistory.laps]) });
+      // a front wheel that locks needs less bias on the front (to the rear); a rear wheel the other way round (V1.0.6 A4)
+      const rear = /^r/i.test(String(lock.wheel));
+      const text = rear
+        ? t("{0} locks in this braking zone in {1} of your last {2} laps — less brake pressure, or move the brake bias to the front.", [wheel, lockHistory.wheels[lock.wheel], lockHistory.laps])
+        : t("{0} locks in this braking zone in {1} of your last {2} laps — less brake pressure, or move the brake bias to the rear.", [wheel, lockHistory.wheels[lock.wheel], lockHistory.laps]);
+      hints.push({ kind: "lockup_setup", value: lock.peak, text });
     } else {
       hints.push({ kind: "lockup", value: lock.peak, text: t("{0} locks in the braking zone at {1} — press the brake a little less hard at the start of braking or release it sooner.", [wheel, formatMetres(lock.at)]) });
     }
@@ -149,7 +173,8 @@ export function renderCoaching(widget, ctx) {
     const lockups = ctx.events && ctx.events.get()
       ? (ctx.events.get().wheels && ctx.events.get().wheels.a || []).filter((e) => e.type === "lockup")
       : [];
-    const plan = coachingPlan(corners, lockups);
+    const lockData = ctx.events && ctx.events.get() ? ctx.events.get().lock_history : null;   // (not `history`: the corner history below)
+    const plan = coachingPlan(corners, lockups, (c) => lockHistoryForCorner(lockData, lockups, c));
     if (!plan.losses.length) {
       body.appendChild(el("div", { class: "subtitle" }, t("Lap 1 loses no corner by more than {0} s against Lap 2.", [COACH.minLoss.toFixed(2)])));
     } else {

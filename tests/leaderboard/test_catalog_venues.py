@@ -32,16 +32,16 @@ def _venues(client, **params):
 @pytest.mark.parametrize(
     "raw,venue",
     [
-        ("Fuji Speedway", "Fuji Speedway"),
-        ("Fuji Speedway - Classic", "Fuji Speedway"),
-        ("FUJI_SPEEDWAY_GP", "Fuji Speedway"),
-        ("Circuit de la Sarthe", "Circuit de la Sarthe (Le Mans)"),
-        ("Le Mans 24h", "Circuit de la Sarthe (Le Mans)"),
-        ("Spa-Francorchamps Endurance", "Spa-Francorchamps"),
-        ("Autodromo Enzo e Dino Ferrari", "Imola (Enzo e Dino Ferrari)"),
-        ("Autódromo Internacional do Algarve", "Portimão (Algarve)"),
-        ("Circuit of the Americas Grand Prix", "Circuit of the Americas"),
-        ("COTA", "Circuit of the Americas"),
+        ("Fuji Speedway", "Fuji"),
+        ("Fuji Speedway - Classic", "Fuji"),
+        ("FUJI_SPEEDWAY_GP", "Fuji"),
+        ("Circuit de la Sarthe", "Le Mans"),
+        ("Le Mans 24h", "Le Mans"),
+        ("Spa-Francorchamps Endurance", "Spa"),
+        ("Autodromo Enzo e Dino Ferrari", "Imola"),
+        ("Autódromo Internacional do Algarve", "Portimão"),
+        ("Circuit of the Americas Grand Prix", "COTA"),
+        ("COTA", "COTA"),
     ],
 )
 def test_layout_strings_group_under_their_venue(raw, venue):
@@ -49,7 +49,7 @@ def test_layout_strings_group_under_their_venue(raw, venue):
 
 
 def test_a_short_keyword_must_be_a_whole_word_so_spa_does_not_match_espanya():
-    assert catalog.venue_for("Circuit de Barcelona-Catalunya España") != "Spa-Francorchamps"
+    assert catalog.venue_for("Circuit de Barcelona-Catalunya España") != "Spa"
     assert catalog.venue_for("Espanya Circuit") == "Espanya Circuit"
 
 
@@ -63,7 +63,7 @@ def test_every_known_track_is_listed_before_a_single_lap_exists(client):
     venues = _venues(client)
     assert set(catalog.known_venue_names()) <= set(venues)
     assert all(v["layouts"] == [] and v["lap_count"] == 0 for v in venues.values())
-    assert "Fuji Speedway" in venues
+    assert "Fuji" in venues
 
 
 def test_layouts_appear_by_themselves_from_real_laps(client):
@@ -71,7 +71,7 @@ def test_layouts_appear_by_themselves_from_real_laps(client):
     _upload(client, account, "Fuji Speedway", car_model="a")
     _upload(client, account, "Fuji Speedway - Classic", car_model="b", lap_time=95.0)
     _upload(client, account, "Fuji Speedway - Classic", car_model="c", lap_time=96.0)
-    fuji = _venues(client)["Fuji Speedway"]
+    fuji = _venues(client)["Fuji"]
     assert {(l["track_name"], l["lap_count"]) for l in fuji["layouts"]} == {("Fuji Speedway", 1), ("Fuji Speedway - Classic", 2)}
     assert fuji["lap_count"] == 3
 
@@ -90,14 +90,14 @@ def test_searching_fuji_returns_the_whole_track_with_every_variant(client):
     _upload(client, account, "Monza", car_model="c")
     for query in ("fuji", "FUJI", "Fuji Speed", "  fuji "):
         found = _venues(client, q=query)
-        assert list(found) == ["Fuji Speedway"], query
-        assert len(found["Fuji Speedway"]["layouts"]) == 2
+        assert list(found) == ["Fuji"], query
+        assert len(found["Fuji"]["layouts"]) == 2
 
 
 @pytest.mark.parametrize(
     "query,venue",
-    [("le mans", "Circuit de la Sarthe (Le Mans)"), ("sarthe", "Circuit de la Sarthe (Le Mans)"), ("portimao", "Portimão (Algarve)"),
-     ("PORTIMÃO", "Portimão (Algarve)"), ("spa", "Spa-Francorchamps"), ("americas", "Circuit of the Americas"), ("imola", "Imola (Enzo e Dino Ferrari)")],
+    [("le mans", "Le Mans"), ("sarthe", "Le Mans"), ("portimao", "Portimão"),
+     ("PORTIMÃO", "Portimão"), ("spa", "Spa"), ("americas", "COTA"), ("imola", "Imola")],
 )
 def test_search_ignores_case_accents_and_spaces_and_finds_known_tracks_with_no_laps(client, query, venue):
     assert list(_venues(client, q=query)) == [venue]
@@ -106,7 +106,7 @@ def test_search_ignores_case_accents_and_spaces_and_finds_known_tracks_with_no_l
 def test_search_also_matches_layout_names_and_returns_nothing_for_gibberish(client):
     account = _register(client)
     _upload(client, account, "Fuji Speedway - Classic")
-    assert list(_venues(client, q="classic")) == ["Fuji Speedway"]
+    assert list(_venues(client, q="classic")) == ["Fuji"]
     assert _venues(client, q="zzzzqqq") == {}
 
 
@@ -154,4 +154,4 @@ def test_silverstone_layouts_are_one_venue():
     from server.catalog import catalog
     assert catalog.venue_for("Silverstone Grand Prix Circuit - ELMS") == "Silverstone"
     assert catalog.venue_for("Silverstone National Circuit") == "Silverstone"
-    assert catalog.venue_for("Sebring International Raceway") == "Sebring International Raceway"
+    assert catalog.venue_for("Sebring International Raceway") == "Sebring"

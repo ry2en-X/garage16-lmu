@@ -290,6 +290,17 @@ class UploadResponse(BaseModel):
     # V1.0.4, only with duplicate: "file" = this exact file was already uploaded (a retry — normal);
     # "same_lap" = the same lap came in as another file (Garage16 recording twice on one PC)
     duplicate_of: Optional[str] = None
+    # V1.0.6: true only when THIS upload made the lap the new Garage16 Best of its track and car model
+    # (the "WR" record event, the same one the Discord announcement comes from; a first lap of a
+    # combination counts). False for laps that are no record, invalid, held for review, or duplicates.
+    garage16_best: bool = False
+    # V1.0.6 (WP-11d): what the server made of the lap, so the desktop client celebrates only what counts.
+    # is_valid: the server's own verdict (after its checks — the client's claim is only one input).
+    # personal_best: true only when THIS upload is the driver's new best of that track and car model (the "PR"
+    # record event); false for invalid laps, laps held for review and duplicates. None: the answer does not say
+    # (older servers do not send either field, and the client then falls back to its own comparison).
+    is_valid: Optional[bool] = None
+    personal_best: Optional[bool] = None
 
 
 class LapSummary(BaseModel):
@@ -332,6 +343,9 @@ class LeaderboardEntry(BaseModel):
     # (null where there is none) and, only when all three exist, their sum — the theoretical best lap
     best_sectors: Optional[List[Optional[float]]] = None
     theoretical_best: Optional[float] = None
+    # V1.0.6 WP-4: the car of the ranked lap (model = the name, car_name = the livery / number of that lap)
+    car_model: Optional[str] = None
+    car_name: Optional[str] = None
 
 
 class RecentActivityEntry(BaseModel):
@@ -411,6 +425,16 @@ class AdminLapReportOut(BaseModel):
     resolution: Optional[str] = None
 
 
+class AdminDeviceOut(BaseModel):
+    """V1.0.6 WP-2: one connected PC of a driver (admin only; revoked PCs are not listed)."""
+
+    name: str
+    client_version: Optional[str] = None
+    last_upload_at: Optional[str] = None
+    last_used_at: Optional[str] = None
+    version_status: str = "unknown"   # current | behind | below_min | unknown
+
+
 class AdminDriverOut(BaseModel):
     """GET /admin/drivers — includes email, unlike every public/driver-
     facing schema in this project (DriverProfileOut, DriverLookupOut):
@@ -426,6 +450,11 @@ class AdminDriverOut(BaseModel):
     locked_reason: Optional[str] = None
     total_laps: int
     llm_access: bool = False   # V1.0.4: may use the LLM interface while the mode is "selected"
+    # V1.0.6 WP-2: the version the driver uploaded with last (laps, upload log, connected PCs)
+    client_version: Optional[str] = None
+    last_upload_at: Optional[str] = None
+    version_status: str = "unknown"   # current | behind (below latest) | below_min (below minimum) | unknown
+    devices: List[AdminDeviceOut] = Field(default_factory=list)
 
 
 class AdminInvalidateRequest(BaseModel):

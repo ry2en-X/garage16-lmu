@@ -21,10 +21,12 @@ import i18n_check  # noqa: E402
 # German entries that are deliberately the same as the English text (names and cognates).
 SAME_IN_BOTH_LANGUAGES = {
     # "Client" and "Download" (download page) are the usual German words too
-    "Admin", "Analyse", "Client", "Stint {0} − Stint {1}", "Dashboard", "Delta", "Discord", "Download", "GARAGE16", "Garage16", "Garage16 Best", "Lap ID",
+    "Admin", "Analyse", "Client", "Stint {0} − Stint {1}", "Dashboard", "Delta", "Discord", "Download", "GARAGE16", "Garage16", "Garage16 Best", "Lap ID", "Qualifying",
     "Lap ID:", "Layout", "Leaderboard", "Leaderboards →", "PBs", "Status", "System", "Team Best", "Teams",
     # The usual German statistics words
     "Median", "Trend",
+    # V1.0.6: a driving session is "Session" in German too (the game's and the community's word); a sign-in is "Sitzung"
+    "Session", "Sessions",
     # "Uploads" is the usual German word too (admin operations tab)
     "Uploads",
     "Teams →", "Version", "ok", "{0}: {1} s @ {2}",

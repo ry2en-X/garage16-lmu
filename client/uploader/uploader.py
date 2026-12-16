@@ -38,7 +38,7 @@ import os
 import time
 import uuid
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Callable, Iterator, NamedTuple, Optional
 
 import requests
 
@@ -47,7 +47,7 @@ from client.api_paths import fall_back, url_for
 
 logger = logging.getLogger("garage16.uploader")
 
-CLIENT_VERSION = "1.0.4"
+CLIENT_VERSION = "1.0.6"
 DEFAULT_BACKEND_URL = "https://api.example-lmu-garage.invalid"  # placeholder, replace with real backend
 UPLOAD_ENDPOINT = "/api/v1/laps/upload"   # V1.0.2; servers before 1.0.2: /telemetry/upload (client/api_paths.py)
 MAX_RETRIES = 5
@@ -235,10 +235,29 @@ def _is_transient_status(status_code: int) -> bool:
     return status_code in _TRANSIENT_STATUS_CODES or status_code >= 500
 
 
+def _flag(value) -> Optional[bool]:
+    """A yes/no the server sent, or None when it did not say (older servers) or sent something else."""
+    return value if isinstance(value, bool) else None
+
+
+class ServerLap(NamedTuple):
+    """What the server answered for one uploaded lap. None = the answer does not say: garage16_best from servers
+    before 1.0.6, is_valid / personal_best from servers before 1.0.6 (WP-11d)."""
+    lap_id: int
+    garage16_best: Optional[bool] = None
+    is_valid: Optional[bool] = None
+    personal_best: Optional[bool] = None
+
+
 class _AuthAbort(Exception):
     """Internal signal: the auth token itself is bad (401) — abort the
     whole run_once() cycle rather than retrying every other pending lap
     with the same dead token."""
+
+
+class UnusableLap(Exception):
+    """The lap's own file says it cannot be uploaded and never will be (its telemetry file is gone or not named).
+    Retrying every 15 seconds would change nothing: run_once() marks it and says so once."""
 
 
 class UpdateRequired(Exception):
@@ -281,6 +300,18 @@ class Uploader:
         # V1.0.4: laps the server already had from another recording (UploadResponse.duplicate_of
         # "same_lap") — client/main.py says once "is Garage16 running twice?"
         self.same_lap_twice = 0
+        # V1.0.6, for the window (client/main.py): how many recorded laps the server does not have
+        # yet (None before the first look), whether the last attempt got no answer at all, and
+        # on_lap(file name, "uploading" | "uploaded" | "rejected" | "waiting") for each step
+        self.waiting: Optional[int] = None
+        # What the server answered per uploaded lap (file name -> ServerLap); the window takes its entry when it is
+        # told "uploaded"
+        self.server_laps: dict = {}
+        # V1.0.6 WP-11d: laps that can never be uploaded because their telemetry file is missing (file names)
+        self.unusable: set = set()
+        self.unreachable = False
+        self.on_lap: Optional[Callable[[str, str], None]] = None
+        self._rejected = False
         # How much metadata the server takes (index into _LEVELS): 0 = all (0.9.4 server),
         # 1 = without lap_context (0.9.3.1), 2 = without the 0.9.3.1 fields (0.9.3), 3 = 0.9.2.
         # Lowered for this run when a server refuses unknown fields.
@@ -295,12 +326,26 @@ class Uploader:
     def legacy_metadata(self, value: bool) -> None:
         self.metadata_level = len(_LEVELS) - 1 if value else 0
 
+    def _tell(self, meta_path: Path, step: str) -> None:
+        """News for the window. A problem there must never stop an upload."""
+        if self.on_lap is None:
+            return
+        try:
+            self.on_lap(meta_path.name, step)
+        except Exception:  # noqa: BLE001
+            logger.exception("Upload news not delivered")
+
     def _sign(self, payload_bytes: bytes) -> str:
         return hmac.new(self.client_secret, payload_bytes, hashlib.sha256).hexdigest()
 
     def _build_payload(self, meta_path: Path, legacy: Optional[bool] = None, level: Optional[int] = None) -> dict:
         raw_metadata = json.loads(meta_path.read_text(encoding="utf-8"))
-        parquet_path = meta_path.parent / raw_metadata["telemetry_file"]
+        name = raw_metadata.get("telemetry_file") if isinstance(raw_metadata, dict) else None
+        if not isinstance(name, str) or not name or Path(name).name != name:
+            raise UnusableLap("the lap file names no telemetry file")
+        parquet_path = meta_path.parent / name
+        if not parquet_path.is_file():
+            raise UnusableLap(f"the telemetry file {name} is missing")
 
         # Hash the raw telemetry bytes so the server can detect any
         # mismatch between what was recorded and what arrived. Streamed in
@@ -328,6 +373,7 @@ class Uploader:
         }
 
     def upload_one(self, meta_path: Path) -> bool:
+        self._rejected = False
         payload = self._build_payload(meta_path)
         fields = {
             "envelope": json.dumps(payload["envelope"]),
@@ -358,22 +404,28 @@ class Uploader:
                             url_for(self.backend_url, UPLOAD_ENDPOINT), data=body, timeout=30,
                             headers={**headers, "Content-Type": body.content_type},
                         )
+                self.unreachable = False
                 if resp.status_code == 200:
-                    self.recorder.mark_uploaded(meta_path)
-                    logger.info("Uploaded %s", meta_path.name)
+                    answer, server_valid = {}, None
                     try:
                         answer = resp.json()
-                        lap_id = answer.get("lap_id")
-                        if isinstance(lap_id, int) and not isinstance(lap_id, bool):
-                            self.last_uploaded_lap_id = lap_id
-                        if answer.get("duplicate_of") == "same_lap":
-                            # V1.0.4: the server already had this lap from another recording — a
-                            # second Garage16 on this PC (or a second installation) records too
-                            self.same_lap_twice += 1
-                            logger.warning("The server already had %s from another recording — is Garage16 "
-                                           "running twice?", meta_path.name)
+                        flag = answer.get("is_valid")
+                        server_valid = flag if isinstance(flag, bool) else None
                     except (ValueError, AttributeError):
-                        pass  # the id is a convenience; the upload itself succeeded
+                        answer = {}  # the id is a convenience; the upload itself succeeded
+                    self.recorder.mark_uploaded(meta_path, server_valid=server_valid)
+                    logger.info("Uploaded %s", meta_path.name)
+                    lap_id = answer.get("lap_id")
+                    if isinstance(lap_id, int) and not isinstance(lap_id, bool):
+                        self.last_uploaded_lap_id = lap_id
+                        self.server_laps[meta_path.name] = ServerLap(
+                            lap_id, _flag(answer.get("garage16_best")), server_valid, _flag(answer.get("personal_best")))
+                    if answer.get("duplicate_of") == "same_lap":
+                        # V1.0.4: the server already had this lap from another recording — a
+                        # second Garage16 on this PC (or a second installation) records too
+                        self.same_lap_twice += 1
+                        logger.warning("The server already had %s from another recording — is Garage16 "
+                                       "running twice?", meta_path.name)
                     return True
 
                 if resp.status_code == 401:
@@ -435,6 +487,7 @@ class Uploader:
                         meta_path.name, reason,
                     )
                     self.recorder.mark_rejected(meta_path, reason)
+                    self._rejected = True
                     return False
 
                 logger.warning(
@@ -442,6 +495,7 @@ class Uploader:
                     attempt, MAX_RETRIES, meta_path.name, resp.status_code, resp.text[:200],
                 )
             except requests.RequestException as exc:
+                self.unreachable = True
                 logger.warning(
                     "Upload failed (attempt %d/%d) for %s: %s",
                     attempt, MAX_RETRIES, meta_path.name, exc,
@@ -463,15 +517,34 @@ class Uploader:
         successes = 0
         self.update_required = None  # re-evaluated fresh every cycle
         self.auth_rejected = False
-        for meta_path in self.recorder.pending_uploads():
+        self.unreachable = False
+        try:
+            pending = list(self.recorder.pending_uploads())
+        except Exception:  # noqa: BLE001 — whatever is wrong with the folder, the loop (and its cleanup) goes on
+            logger.exception("The list of laps to upload could not be read")
+            pending = []
+        self.waiting = len(pending)
+        for meta_path in pending:
+            self._rejected = False
+            self._tell(meta_path, "uploading")
             try:
-                if self.upload_one(meta_path):
+                uploaded = self.upload_one(meta_path)
+                if uploaded:
                     successes += 1
+                if uploaded or self._rejected:
+                    self.waiting -= 1
+                self._tell(meta_path, "uploaded" if uploaded else "rejected" if self._rejected else "waiting")
+            except UnusableLap as exc:
+                self._mark_unusable(meta_path, str(exc))
+                self.waiting -= 1
+                self._tell(meta_path, "rejected")
             except _AuthAbort:
                 self.auth_rejected = True
+                self._tell(meta_path, "waiting")
                 break
             except UpdateRequired as exc:
                 self.update_required = exc
+                self._tell(meta_path, "waiting")
                 break
             except Exception:
                 logger.exception(
@@ -479,7 +552,17 @@ class Uploader:
                     "continuing with the rest of the queue.",
                     meta_path.name,
                 )
+                self._tell(meta_path, "waiting")
         return successes
+
+    def _mark_unusable(self, meta_path: Path, reason: str) -> None:
+        """Marks a lap that can never be uploaded (once: it is not offered again) and says so in the log."""
+        logger.error("%s cannot be uploaded: %s — marking it, not trying again.", meta_path.name, reason)
+        self.unusable.add(meta_path.name)
+        try:
+            self.recorder.mark_rejected(meta_path, f"Local problem: {reason}")
+        except (OSError, ValueError):
+            logger.warning("Could not mark %s", meta_path.name, exc_info=True)
 
     def run_forever(self, poll_seconds: int = 15) -> None:
         logger.info("Uploader watching for pending laps every %ds", poll_seconds)

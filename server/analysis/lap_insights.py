@@ -33,7 +33,7 @@ import numpy as np
 from server.analysis.distance_axis import distance_axis
 from server.analysis.telemetry_channels import G, _to_celsius, _to_kpa
 
-INSIGHTS_VERSION = 6   # 6: V1.0.5 no corner at the ends of a lap (stored corners); 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
+INSIGHTS_VERSION = 7   # 7: V1.0.6 the lock-up spots per lap are stored (laps.lock_spots, filled in by the same recomputation); 6: V1.0.5 no corner at the ends of a lap (stored corners); 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
 #                         sector, energy left, pit lane, traffic, engine map; 4: profile and
 #                         corners on the telemetry-rate distance axis, pedal points interpolated
 #                         5: V0.9.8 — the distance axis spreads a stretch with a long speed gap in time
@@ -639,17 +639,25 @@ def group_sessions(laps: Iterable[dict], gap_seconds: float = SESSION_GAP_SECOND
     """laps: [{"id", "lap_number", "lap_time", "is_valid", "recorded_at", "session_type",
     "track_name", "car_model", "stats"}] of ONE driver. Consecutive laps on the same track,
     car and session type, without a pause longer than `gap_seconds`, form a session.
-    Newest session first."""
+    A lap may carry "starts_session" (bool): the cut already made over all of the driver's laps — then
+    that decides instead of the neighbours in `laps`. Newest session first."""
     ordered = sorted(laps, key=lambda lap: (lap.get("recorded_at") or 0, lap["id"]))
     sessions: List[List[dict]] = []
     for lap in ordered:
         if sessions:
             last = sessions[-1][-1]
-            same = (last.get("track_name") == lap.get("track_name") and last.get("car_model") == lap.get("car_model")
-                    and last.get("session_type") == lap.get("session_type"))
-            if same and (lap.get("recorded_at") or 0) - (last.get("recorded_at") or 0) <= gap_seconds:
-                sessions[-1].append(lap)
-                continue
+            if lap.get("starts_session") is not None:
+                # V1.0.6 (A2): the cut was made over ALL the driver's laps (server/analysis/session_cut.py) before a
+                # filter removed some — the neighbours given here are not the real neighbours any more
+                if not lap["starts_session"]:
+                    sessions[-1].append(lap)
+                    continue
+            else:
+                same = (last.get("track_name") == lap.get("track_name") and last.get("car_model") == lap.get("car_model")
+                        and last.get("session_type") == lap.get("session_type"))
+                if same and (lap.get("recorded_at") or 0) - (last.get("recorded_at") or 0) <= gap_seconds:
+                    sessions[-1].append(lap)
+                    continue
         sessions.append([lap])
 
     out = []

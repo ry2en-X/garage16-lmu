@@ -393,6 +393,9 @@ defaults apply otherwise. Full list with production notes: `.env.example`.
 | `GARAGE16_NEW_DRIVER_REVIEW_LAPS` | V1.0.1: a driver with fewer official laps whose lap beats the Garage16 Best of others is held for an admin (`server/laps/fair_play.py`, `0` = off) | 10 |
 | `GARAGE16_MAX_DEVICES` | V1.0.1: PCs one account may have connected at once (the one used longest ago is disconnected) | 5 |
 | `GARAGE16_LATEST_CLIENT_VERSION` | V1.0.1: the newest desktop client; older clients show "a new version is available" | the client released with the server |
+| `GARAGE16_BACKGROUND_TASKS` | V1.0.6: the server's own background tasks (automatic release of held laps when the admin switched it on, warm-up of the circuit outlines); `0` = off | on |
+| `GARAGE16_AUTO_RELEASE_INTERVAL_S` / `GARAGE16_AUTO_RELEASE_FIRST_S` | V1.0.6: seconds between two runs of the automatic release / until the first run after the start | 900 / 60 |
+| `GARAGE16_PREWARM_DELAY_S` | V1.0.6: seconds after the start until the circuit outlines are warmed up | 5 |
 | `CADDY_SITE_ADDRESS` | Reverse proxy access variant switch — `:80` (Tunnel) or a real domain (direct/VPS) | `:80` |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Only used with `--profile tunnel` (Variant A) | unset |
 | `BACKUP_HOST_PATH` / `BACKUP_INTERVAL_SECONDS` / `BACKUP_RETENTION_DAYS` | Only used with `--profile backup` | see `.env.example` |

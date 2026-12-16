@@ -60,7 +60,6 @@ export async function renderLeaderboard(container) {
   const carField = el("div", { class: "field", style: "display:none;" }, [el("label", { for: "carSelect" }, t("Car")), carSelect]);
 
   [searchField, venueField, layoutField, classField, carField].forEach((node) => form.appendChild(node));
-  container.appendChild(form);
 
   // V1.0.5 WP-E: period and "only my team" (the team box only for a signed-in driver who is in a team);
   // both live in the address (?days=30&team=3) so a link opens the same table
@@ -72,7 +71,16 @@ export async function renderLeaderboard(container) {
   const periodField = el("div", { class: "field" }, [el("label", { for: "periodSelect" }, t("Period")), periodSelect]);
   const teamSelect = el("select", { id: "teamSelect" }, [el("option", { value: "" }, t("All drivers"))]);
   const teamField = el("div", { class: "field", style: "display:none;" }, [el("label", { for: "teamSelect" }, t("Drivers")), teamSelect]);
-  container.appendChild(el("div", { class: "board-filters" }, [periodField, teamField]));
+  // V1.0.6 WP-4: the filters in one box that folds away (open on a wide screen, closed on a phone, where they
+  // filled the first screen); the closed box says which choices are active
+  const filterSummary = el("span", { class: "board-filterbox__active" });
+  const filterBox = el("details", { class: "board-filterbox", id: "boardFilters" }, [
+    el("summary", {}, [el("span", { class: "board-filterbox__title" }, t("Filters")), " ", filterSummary]),
+    form,
+    el("div", { class: "board-filters" }, [periodField, teamField]),
+  ]);
+  if (!isNarrowScreen()) filterBox.open = true;
+  container.appendChild(filterBox);
 
   const hintBox = el("div");
   container.appendChild(hintBox);
@@ -133,14 +141,19 @@ export async function renderLeaderboard(container) {
     if (rest.length) select.appendChild(el("optgroup", { label: t("No laps yet") }, rest.map(option)));
   }
 
-  function fillClassOptions(options) {
+  function fillClassOptions(allOptions) {
+    // V1.0.6 WP-4: a class nobody has driven here is not offered at all (before: in a "No laps yet" group)
+    const options = withLaps(allOptions);
+    if (!options.length) {
+      fillSelect(classSelect, [], t("No classes with laps yet"));
+      return;
+    }
     classSelect.innerHTML = "";
     classSelect.disabled = false;
     classSelect.appendChild(el("option", { value: "" }, t("Choose…")));
-    // Classes with laps first; the ones nobody has driven yet in their own group at the end
-    appendGrouped(classSelect, options, (o) => o.lap_count > 0, (o) => el("option", { value: o.name }, `${o.name} · ${lapsLabel(o.lap_count)}`));
+    options.forEach((o) => classSelect.appendChild(el("option", { value: o.name }, `${o.name} · ${lapsLabel(o.lap_count)}`)));
     // The class asked for in the address, else the one with the most laps
-    const busiest = [...options].filter((o) => o.lap_count > 0).sort((a, b) => b.lap_count - a.lap_count)[0];
+    const busiest = [...options].sort((a, b) => b.lap_count - a.lap_count)[0];
     const fromUrl = firstLoad && wanted.cls && options.some((o) => o.name === wanted.cls) ? wanted.cls : null;
     if (fromUrl || busiest) classSelect.value = fromUrl || busiest.name;
   }
@@ -320,7 +333,8 @@ export async function renderLeaderboard(container) {
         el("h2", { class: "board-title" }, `${boardTrackLabel()} · ${key}`),
         copyLinkButton(() => boardLink),
       ]));
-      resultsBox.appendChild(renderTable(entries, { filtered: Boolean(days || teamId) }));
+      resultsBox.appendChild(renderTable(entries, { filtered: Boolean(days || teamId), showCar: mode === "class" }));
+      updateFilterSummary();
       // Keep the choice in the address (a link opens this table); no re-render
       // The readable address of this table (a link opens the same table)
       setAddress(boardLink);
@@ -334,6 +348,17 @@ export async function renderLeaderboard(container) {
     }
   }
   let searchSeq = 0;
+
+  // "Monza · Hypercar · last 7 days": what the (maybe closed) filter box has chosen
+  function updateFilterSummary() {
+    const parts = [];
+    if (currentTrack) parts.push(boardTrackLabel());
+    const key = mode === "class" ? classSelect.value : carSelect.value;
+    if (key) parts.push(key);
+    if (days) parts.push(days === 7 ? t("Last 7 days") : t("Last 30 days"));
+    if (teamId && teamSelect.selectedOptions[0]) parts.push(teamSelect.selectedOptions[0].textContent);
+    filterSummary.textContent = parts.join(" · ");
+  }
 
   // the venue's readable name, with the layout as an addition where the venue has several ("Silverstone · WEC")
   function boardTrackLabel() {
@@ -357,6 +382,26 @@ export async function renderLeaderboard(container) {
 }
 
 const SECTORS = [0, 1, 2];
+
+// V1.0.6 WP-4: only the classes / choices somebody has driven
+export const withLaps = (options) => (Array.isArray(options) ? options : []).filter((o) => o && o.lap_count > 0);
+
+// a phone-sized screen (the filter box starts closed there); jsdom / old browsers without matchMedia: wide
+export function isNarrowScreen() {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 700px)").matches;
+}
+
+// V1.0.6 WP-4: the car of a ranked lap: the model, the livery of that lap small below it. null without a model
+// (an older server / a lap with no model): then nothing is shown rather than a guess.
+export function carCell(entry, { inline = false } = {}) {
+  const model = entry.car_model || entry.car_name;
+  if (!model) return null;
+  const livery = entry.car_name && entry.car_name !== model ? entry.car_name : null;
+  return el(inline ? "div" : "td", { class: inline ? "lb-car lb-car--inline" : "lb-car" }, [
+    el("div", { class: "lb-car__model" }, model),
+    livery ? el("div", { class: "lb-car__livery subtitle" }, livery) : null,
+  ]);
+}
 
 // V1.0.5 WP-E: the fastest time of each sector among the rows (null / 0 = not timed: never a best)
 export function bestSectorValues(entries) {
@@ -388,7 +433,7 @@ export function theoreticalCell(entry) {
   return el("td", { class: "lap-theory", title }, formatLapTime(entry.theoretical_best));
 }
 
-function renderTable(entries, { filtered = false } = {}) {
+export function renderTable(entries, { filtered = false, showCar = false } = {}) {
   if (!entries.length) {
     return el("div", { class: "empty-state" }, filtered ? t("No valid laps for this filter.") : t("No valid laps recorded here yet."));
   }
@@ -399,7 +444,9 @@ function renderTable(entries, { filtered = false } = {}) {
     const pos = i + 1;
     return el("tr", {}, [
       el("td", {}, el("span", { class: `pos-badge ${pos === 1 ? "p1" : ""}` }, String(pos))),
-      el("td", {}, el("a", { href: link.driver(entry.driver_id, entry.driver_name) }, entry.driver_name)),
+      // the car sits in its own column on a wide screen, below the name on a phone (css hides the other)
+      el("td", {}, [el("a", { href: link.driver(entry.driver_id, entry.driver_name) }, entry.driver_name), showCar ? carCell(entry, { inline: true }) : null]),
+      showCar ? (carCell(entry) || el("td", { class: "lb-car" }, "—")) : null,
       el("td", {}, el("span", { class: "lap-time" }, formatLapTime(entry.lap_time))),
       // The gap to P1, and the sectors in seconds (not "0:29.425")
       el("td", { class: "lap-gap" }, pos === 1 ? "—" : `+${(entry.lap_time - leader).toFixed(3)}`),
@@ -410,15 +457,15 @@ function renderTable(entries, { filtered = false } = {}) {
         {},
         el("span", { class: `tag ${entry.is_valid ? "tag--valid" : "tag--invalid"}` }, entry.is_valid ? t("valid") : t("invalid"))
       ),
-      el("td", {}, formatDate(entry.uploaded_at)),
+      el("td", { class: "col-date" }, formatDate(entry.uploaded_at)),
       // Open this exact lap in the analysis as Lap 1, then "Runde vergleichen" picks what to compare it with.
       el("td", {}, entry.lap_id != null ? el("a", { href: link.analysis({ a: entry.lap_id }) }, t("Analyse")) : ""),
     ]);
   });
 
-  const heads = ["#", t("Driver"), t("Lap"), t("Gap"), t("Sectors"), t("Theoretical best"), t("Status"), t("Set"), t("Analysis")];
+  const heads = ["#", t("Driver"), ...(showCar ? [t("Car")] : []), t("Lap"), t("Gap"), t("Sectors"), t("Theoretical best"), t("Status"), t("Set"), t("Analysis")];
   const table = el("table", { class: "timing-table" }, [
-    el("thead", {}, el("tr", {}, heads.map((h) => el("th", {}, h)))),
+    el("thead", {}, el("tr", {}, heads.map((h) => el("th", { class: h === t("Car") ? "lb-car" : "" }, h)))),
     el("tbody", {}, rows),
   ]);
 

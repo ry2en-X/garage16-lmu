@@ -16,10 +16,11 @@ function links() {
     el("a", { href: "/terms" }, t("Terms of use")),
     el("a", { href: "/download" }, t("Download")),
     el("a", { href: "/setup" }, t("Setup guide")),
+    el("a", { href: "/discord", "data-footer": "discord-guide" }, t("Discord bot guide")),   // V1.0.6: the how-to
   ];
   const external = info && info.links ? info.links : {};
   if (external.releases) out.push(el("a", { href: external.releases, rel: "noopener", target: "_blank", "data-external": "releases" }, t("GitHub releases")));
-  if (external.discord) out.push(el("a", { href: external.discord, rel: "noopener", target: "_blank", "data-external": "discord" }, "Discord"));
+  if (external.discord) out.push(el("a", { href: external.discord, rel: "noopener", target: "_blank", "data-external": "discord" }, t("Discord server")));   // the community server (operator's invite)
   return out;
 }
 

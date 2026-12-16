@@ -42,6 +42,7 @@ from .channels import EXTENDED_COLUMNS
 from .parser import Lap, TelemetrySample
 
 logger = logging.getLogger("garage16.recorder")
+_LAP_NAME = re.compile(r"^lap_(\d+)_(\d+)_")
 
 # zstd level for lap files (V0.9.1: pinned explicitly — before, the level was
 # whatever pyarrow's default happened to be, which is 1). Measured with
@@ -79,6 +80,7 @@ class LapRecorder:
     def __init__(self, data_dir: str = "./lmu_garage_data"):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self._damaged_told: set = set()      # damaged lap files already mentioned in the log
 
     def save(self, lap: Lap) -> Optional[Path]:
         """Writes the lap's telemetry + metadata to disk. Returns the metadata path,
@@ -193,19 +195,55 @@ class LapRecorder:
         return df
 
     def pending_uploads(self):
-        """Yields metadata paths for laps not yet marked uploaded or rejected."""
-        for meta_path in self.data_dir.rglob("*.json"):
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                continue
-            if meta.get("uploaded", False) or meta.get("rejected", False):
-                continue
+        """Yields metadata paths for laps not yet marked uploaded or rejected, in the order they were recorded
+        (the file name carries the time; a name without it falls back to the file's modification time).
+
+        A damaged file (not UTF-8, cut off, not a JSON object) is skipped and told once in the log — it never
+        holds up the others, and it stays on disk."""
+        found = []
+        try:
+            for meta_path in self.data_dir.rglob("*.json"):
+                try:
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                    if not isinstance(meta, dict):
+                        raise ValueError("not a JSON object")
+                except (ValueError, OSError) as exc:          # UnicodeDecodeError and JSONDecodeError are ValueErrors
+                    self._tell_damaged(meta_path, exc)
+                    continue
+                if meta.get("uploaded", False) or meta.get("rejected", False):
+                    continue
+                found.append((self._recorded_order(meta_path), meta_path))
+        except OSError:
+            logger.warning("The lap folder could not be read completely", exc_info=True)
+        found.sort(key=lambda item: item[0])
+        for _, meta_path in found:
             yield meta_path
 
-    def mark_uploaded(self, meta_path: Path) -> None:
+    @staticmethod
+    def _recorded_order(meta_path: Path) -> tuple:
+        match = _LAP_NAME.match(meta_path.name)
+        if match:
+            return (float(match.group(1)), int(match.group(2)), meta_path.name)
+        try:
+            return (meta_path.stat().st_mtime, 0, meta_path.name)
+        except OSError:
+            return (0.0, 0, meta_path.name)
+
+    def _tell_damaged(self, meta_path: Path, exc: Exception) -> None:
+        """One line per damaged file for as long as this program runs (the queue is read every 15 seconds)."""
+        if meta_path in self._damaged_told:
+            return
+        self._damaged_told.add(meta_path)
+        logger.warning("Skipping the damaged lap file %s (%s: %s) — the other laps are not affected.",
+                       meta_path.name, type(exc).__name__, exc)
+
+    def mark_uploaded(self, meta_path: Path, server_valid: Optional[bool] = None) -> None:
+        """`server_valid`: the server's own verdict when its answer gave one. A lap it does not count is kept
+        out of the comparison with "your best lap" (own_best.py)."""
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         meta["uploaded"] = True
+        if isinstance(server_valid, bool):
+            meta["server_is_valid"] = server_valid
         meta["uploaded_at"] = int(time.time())  # when the retention clock starts
         _atomic_write_text(meta_path, json.dumps(meta, indent=2))
 

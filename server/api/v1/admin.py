@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from server.accounts import client_versions
 from server.accounts.driver_lifecycle import delete_driver_rows
 from server.accounts.team_lifecycle import (
     TeamOwnershipConflict,
@@ -189,7 +190,9 @@ def review_lap(lap_id: int, body: AdminReviewDecision, db: Session = Depends(get
     Discord) are evaluated now, against the laps that count at this moment, under the same lock
     as an upload. A quarantined lap cannot be cleared here: its file must verify first
     (POST /admin/laps/{id}/integrity). Every decision is written to the audit log."""
-    lap = db.query(Lap).filter(Lap.id == lap_id).one_or_none()
+    # V1.0.6 (A6): the row is locked first and read again (populate_existing), like the automatic release does — an
+    # admin who read the lap before a release finished would otherwise decide on stale data (record events twice)
+    lap = db.query(Lap).filter(Lap.id == lap_id).with_for_update().populate_existing().one_or_none()
     if lap is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lap not found.")
     try:
@@ -205,9 +208,11 @@ def review_lap(lap_id: int, body: AdminReviewDecision, db: Session = Depends(get
 @router.get("/review/groups", dependencies=[Depends(require_admin)])
 def review_groups(db: Session = Depends(get_db)) -> dict:
     """The open laps (held + pending) grouped by session and by the place on the track, with the
-    automatic-release setting. Opening this list also runs the automatic release when it is switched on
-    (it is off by default) — `auto_released` lists the laps it released just now."""
-    auto = review.auto_release(db)
+    automatic-release setting. Opening this list also runs one block of the automatic release when it is
+    switched on (it is off by default) — `auto_released` lists the laps it released just now. V1.0.6: the
+    release itself is a background task of the server (server/ops/background.py) that goes through all
+    candidates; this is only the quick look when the admin comes by."""
+    auto = review.auto_release(db, max_blocks=1)
     return {**review.review_groups(db), "auto_release": {"enabled": auto["enabled"], "days": auto["days"],
                                                          "default_days": review.AUTO_DEFAULT_DAYS},
             "auto_released": auto["released"], "data_hints": review.whole_second_laps(db)}
@@ -237,7 +242,8 @@ def review_auto_release_set(body: AdminAutoRelease, db: Session = Depends(get_db
 
 @router.post("/review/auto-release/run", dependencies=[Depends(require_admin)])
 def review_auto_release_run(db: Session = Depends(get_db)) -> dict:
-    """Runs the automatic release now (nothing happens while it is switched off)."""
+    """Runs the automatic release now, over ALL candidates (nothing happens while it is switched off). Another
+    run going on right now (the background task, a second admin) is not doubled: `busy` is then true."""
     return review.auto_release(db)
 
 
@@ -425,6 +431,7 @@ def delete_rule_set(rule_set_id: int, db: Session = Depends(get_db)) -> dict:
 def list_drivers(
     search: Optional[str] = Query(default=None, max_length=100),
     limit: int = 50,
+    outdated: bool = Query(default=False, description="V1.0.6: only drivers whose last client version is below the latest"),
     db: Session = Depends(get_db),
 ) -> List[AdminDriverOut]:
     """§15 driver moderation needs a way to find a driver at all — there
@@ -438,7 +445,13 @@ def list_drivers(
     query = db.query(Driver)
     if search:
         query = query.filter(Driver.display_name.ilike(f"%{search.strip()}%"))
+    if outdated:
+        # V1.0.6 WP-2: decided before the limit, so the filter finds every outdated driver
+        # (V1.0.6 WP-11, A7: also a driver whose last upload is current but who has an old PC connected)
+        stale = [i for i, v in client_versions.overview(db).items() if client_versions.is_outdated(v)]
+        query = query.filter(Driver.id.in_(stale or [0]))
     drivers = query.order_by(Driver.id).limit(min(limit, 200)).all()
+    versions = client_versions.overview(db, [d.id for d in drivers])
 
     lap_counts = dict(
         db.execute(
@@ -453,9 +466,18 @@ def list_drivers(
             driver_id=d.id, display_name=d.display_name, email=d.email,
             is_locked=d.is_locked, locked_reason=d.locked_reason,
             total_laps=lap_counts.get(d.id, 0), llm_access=bool(d.llm_access),
+            **versions.get(d.id, {}),
         )
         for d in drivers
     ]
+
+
+@router.get("/client-versions", dependencies=[Depends(require_admin)])
+def client_version_summary(db: Session = Depends(get_db)) -> dict:
+    """V1.0.6 WP-2: who would be locked out if the minimum version were raised — by the current
+    minimum and by the latest client version. Only drivers with a known version are counted;
+    the others are listed apart (drivers_unknown)."""
+    return client_versions.lockout_summary(db)
 
 
 @router.post("/drivers/{driver_id}/lock", dependencies=[Depends(require_admin)])

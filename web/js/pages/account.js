@@ -9,6 +9,7 @@ import { renderLlmCard } from "./account_llm.js";
 
 import { locale, t } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { navigate } from "../core/router.js";
 export async function renderAccount(container) {
   if (!store.isSignedIn()) {
     renderAuth(container);
@@ -180,7 +181,7 @@ export async function renderAccount(container) {
   // --- sessions: this browser's own sign-in, separate from the
   // desktop client credentials above ---
   const sessionsCard = el("div", { class: "card" });
-  sessionsCard.appendChild(el("h2", {}, t("Sessions")));
+  sessionsCard.appendChild(el("h2", {}, t("Sign-in sessions")));
   sessionsCard.appendChild(
     el("p", { class: "subtitle" }, t("Browsers/devices currently signed in with your email and password."))
   );

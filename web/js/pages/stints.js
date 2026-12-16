@@ -15,7 +15,6 @@ import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el } from "../core/format.js";
 import { renderSignInPrompt } from "./auth.js";
-import { sessionCard } from "./sessions.js";
 import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import * as S from "../stints/stats.js";
@@ -23,6 +22,8 @@ import { link } from "../core/link.js";
 import { navigate, routeQuery } from "../core/router.js";
 import { FLAG_HELP, FLAG_LABELS, createGroup, dash, dateOf, loadCharts, makeCollapsible, note, slopeText } from "../stints/ui.js";
 import { navBar, summaryCard } from "../stints/section_summary.js";
+import { PAGE_SIZE, mountSessionList } from "../stints/session_list.js";
+import { kindBadge } from "../core/lap_filters.js";
 import { sessionNoteBox } from "../core/session_note.js";
 
 // ------------------------------------------------------------------ query
@@ -56,7 +57,8 @@ async function renderSessionList(container, driverId) {
   container.appendChild(status);
   let data;
   try {
-    data = await api.stintSessions({ driverId, limit: 20 });
+    // V1.0.6: page one comes with what the driver has driven (facets) for the track / car / kind filters
+    data = await api.stintSessions({ driverId, limit: PAGE_SIZE, facets: true });
   } catch (err) {
     status.className = "notice notice--error";
     status.textContent = err.message;
@@ -75,24 +77,8 @@ async function renderSessionList(container, driverId) {
     container.appendChild(el("div", { class: "empty-state" }, t("No laps uploaded yet — drive a few laps with the Garage16 client.")));
     return;
   }
-  // A session's address is its track and day (/stints/fuji-speedway/2026-11-14), with -2,
-  // -3 … for a second or third session on the same track that day (counted from the morning)
-  const sessionLink = (session) => {
-    const day = String(session.started || "").slice(0, 10);
-    if (!session.track_name || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return link.stints({ lap: session.key_lap_id });
-    const sameDay = data.sessions.filter((x) => x.track_name === session.track_name && String(x.started || "").slice(0, 10) === day).reverse();
-    return link.stints({ track: session.track_name, date: day, n: sameDay.indexOf(session) + 1, driver: data.own ? null : data.driver_id });
-  };
-  for (const session of data.sessions) {
-    const c = sessionCard(session);
-    sessionTrendStat(c, session);
-    const open = el("a", { class: "btn", href: sessionLink(session) }, t("Open in the Stint Analyzer"));
-    c.insertBefore(el("div", { class: "stint-open" }, open), c.children[1] || null);
-    container.appendChild(c);
-  }
-  if (data.total > data.sessions.length) {
-    container.appendChild(note(t("Showing your {0} most recent sessions of {1}.", [data.sessions.length, data.total])));
-  }
+  // V1.0.6: a compact list with the kind of session, filters and "Load older" (stints/session_list.js)
+  mountSessionList(container, { first: data, driverId: data.driver_id });
 }
 
 // V1.0.5: the "Trend" of a session card by the rule of the session page (server: /stints/sessions
@@ -135,12 +121,16 @@ async function renderSession(container, lapId, compareLap) {
     return;
   }
   status.remove();
+  const kindNode = kindBadge(data.session_type);
   const back = el("a", { class: "btn btn--ghost", href: data.driver.own ? "/stints" : link.stints({ driver: data.driver.id }) }, t("← All sessions"));
   container.appendChild(el("div", { class: "stint-head" }, [
-    back,
     el("div", {}, [
       el("h2", { class: "stint-head__title" }, `${trackLabel(data.track_name)} · ${data.car_model || dash}`),
+      // V1.0.6: the way back sits UNDER the title, not beside it
+      el("div", { class: "stint-head__back" }, back),
       el("div", { class: "subtitle" }, [
+        // V1.0.6 WP-3: practice / qualifying / race (nothing for a type that is none of them)
+        kindNode, kindNode ? " " : null,
         `${data.driver.name || ""} · ${dateOf(data.started)} – ${dateOf(data.ended)} · ${tp("{0} lap", "{0} laps", data.laps.length)}`,
         // V1.0.5 (C6): every session of this track and car over time
         data.car_model ? " · " : null,

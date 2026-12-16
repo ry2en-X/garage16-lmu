@@ -46,11 +46,11 @@ Slash commands:
 - `/link <code>` — connect your Discord account to your driver profile (single-use, case/space/dash-insensitive, throttled after repeated wrong guesses; reply is visible only to you)
 - `/unlink` — disconnect your Discord account from your driver profile
 - `/link_team <invite_code>` — this channel gets that team's best-lap posts
-- `/link_global` — this channel gets world-record posts
+- `/link_global` — this channel gets "Garage16 Best" posts (the fastest valid lap on Garage16; no official world record)
 - `/channels` — lists the channels of this server that get announcements (global or team, and a note for channels the bot cannot see); reply visible only to you (V1.0.3)
 - `/unlink_channel [channel_id]` — stops announcements in this channel, or in another channel of this server given by ID (also one that no longer exists); needs the same "manage channels" permission as linking (V1.0.3)
 - `/pb <track> <car>` — your personal best
-- `/wr <track> <car>` — current world record
+- `/wr <track> <car>` — current Garage16 Best
 - `/teambest <track> <car> [team]` — your team's(s') best
 - `/leaderboard <track> <car> [limit]` — top laps, one per driver
 
@@ -111,3 +111,16 @@ redeem.
   `sent`. `RecordEvent` is deliberately not used — its rows show up in profiles, the team console, the data
   export and the leaderboard activity.
 - A "new personal best" is only claimed with official laps (a lap held for the track-limits review is not one).
+
+## V1.0.6 — adding the bot, suggestions while typing
+
+- Invitation link: written down once, in `web/js/core/discord_bot.js` (`DISCORD_BOT_INVITE_URL`; replace it there, e.g. by a
+  top.gg link). Permissions 19456 = View Channel + Send Messages + Embed Links, scopes `bot applications.commands`.
+  Nothing else is needed: the bot only posts embeds (`channel.send(embed=...)`) and answers interactions; it reads no messages.
+- Step-by-step guide for users: the website page `/discord`.
+- `track` and `car` of `/pb /wr /teambest /leaderboard` have autocomplete (`discord_bot/lookup.py`): ≤ 25 suggestions, short
+  names shown, the raw track string / car model sent; cars follow the chosen track; names from a 60 s cache of the official laps.
+  Typed text (part of a name, any case) is resolved the same way; a text that fits several tracks or cars is answered with
+  the list instead of a guess.
+- Queries use the laps that count for the leaderboards (`official_filter()`) and the car model, like the announcements.
+- "World record" is called "Garage16 Best" in all bot texts.

@@ -94,15 +94,15 @@ def test_every_page_has_its_own_title(client):
     me = register(client, "Mika Häkkinen")
     upload_df(client, me, make_lap(seed=3), track="Fuji Speedway", car_class="Hyper", car_model="Porsche 963")
     assert _meta(client, "/")["title"] == "Garage16 — Le Mans Ultimate telemetry & leaderboards"
-    assert _meta(client, "/leaderboard/fuji-speedway/hypercar")["title"] == "Fuji Speedway · Hypercar – Garage16"
-    assert _meta(client, "/leaderboard/fuji-speedway/porsche-963")["title"] == "Fuji Speedway · Porsche 963 – Garage16"
-    assert _meta(client, "/leaderboard/fuji-speedway")["title"] == "Fuji Speedway · Leaderboard – Garage16"
+    assert _meta(client, "/leaderboard/fuji-speedway/hypercar")["title"] == "Fuji · Hypercar – Garage16"
+    assert _meta(client, "/leaderboard/fuji-speedway/porsche-963")["title"] == "Fuji · Porsche 963 – Garage16"
+    assert _meta(client, "/leaderboard/fuji-speedway")["title"] == "Fuji · Leaderboard – Garage16"
     driver = _meta(client, "/driver/mika-hakkinen")
     assert driver["title"] == "Mika Häkkinen – Garage16" and "Mika Häkkinen" in driver["description"]
     assert _meta(client, f"/driver/{me['driver_id']}")["canonical"] == "/driver/mika-hakkinen"
     assert _meta(client, "/analysis/12/vs/34")["title"] == "LapTime Analyzer – Garage16"
-    assert _meta(client, "/analysis/fuji-speedway/porsche-963/vs/class-best")["title"] == "Fuji Speedway · Porsche 963 – Garage16"
-    assert _meta(client, "/stints/fuji-speedway/2026-11-14")["title"] == "Fuji Speedway · 2026-11-14 · Stint Analyzer – Garage16"
+    assert _meta(client, "/analysis/fuji-speedway/porsche-963/vs/class-best")["title"] == "Fuji · Porsche 963 – Garage16"
+    assert _meta(client, "/stints/fuji-speedway/2026-11-14")["title"] == "Fuji · 2026-11-14 · Stint Analyzer – Garage16"
     assert _meta(client, "/datenschutz")["title"] == "Privacy policy – Garage16"
     for missing in ("/nowhere", "/driver/nobody", "/team/none", "/leaderboard/a/b/c"):
         assert _meta(client, missing)["status"] == 404, missing

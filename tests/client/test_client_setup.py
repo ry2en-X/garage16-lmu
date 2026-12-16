@@ -15,6 +15,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from tests.helpers.coverage_env import gui_env
 
 import client.config as client_config
 from client.config import ClientConfig, default_api_url, load_config, resolve_data_dir
@@ -237,7 +238,7 @@ def test_real_window_log_only_updates_and_notice_banner():
                 except queue.Empty: break
         app.push(StatusUpdate(connected=True, track_name="Le Mans", car_name="499P", lap_number=3)); drain()
         app.push(StatusUpdate(log_only=True, log_line="Uploaded 1 lap(s).")); drain()
-        assert app.status_var.get() == "Connected" and app.track_var.get() == "Track: Le Mans", "log-only update reset the display"
+        assert app.lmu_led.text["text"] == "Connected" and app.track_label.full_text == "Le Mans", "log-only update reset the display"
         app.push(StatusUpdate(log_only=True, notice="A new version of Garage16 is required.")); drain(); app.root.update()
         assert app.notice_label.winfo_ismapped()
         app.push(StatusUpdate(log_only=True, notice="")); drain(); app.root.update()
@@ -245,7 +246,7 @@ def test_real_window_log_only_updates_and_notice_banner():
         print("GUI-OK")
         """
     )
-    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60, env=gui_env())
     assert "GUI-OK" in result.stdout, result.stdout + result.stderr
 
 
@@ -269,7 +270,7 @@ def test_real_window_starts_minimized_when_asked():
         print("MINIMIZED-OK")
         """
     )
-    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60, env=gui_env())
     assert "MINIMIZED-OK" in result.stdout, result.stdout + result.stderr
 
 
@@ -292,12 +293,12 @@ def test_real_setup_dialog_collects_credentials_without_a_terminal(tmp_path):
 
             def fake_mainloop(self):
                 entries = [w for w in walk(self) if isinstance(w, ttk.Entry)]
-                # V1.0: server, email, password, then the folded-away token and secret
+                # V1.0.6: email, password, then under "Advanced" the server address, the token and the secret
                 assert len(entries) == 5, len(entries)
-                [w for w in walk(self) if isinstance(w, ttk.Checkbutton)][0].invoke()   # "Use an auth token instead"
-                entries[0].delete(0, "end"); entries[0].insert(0, "{server.url}")
+                [w for w in walk(self) if isinstance(w, ttk.Checkbutton) and "auth token" in str(w.cget("text"))][0].invoke()
+                entries[2].delete(0, "end"); entries[2].insert(0, "{server.url}")
                 entries[3].insert(0, "my-token"); entries[4].insert(0, "my-secret")
-                [w for w in walk(self) if isinstance(w, ttk.Button)][0].invoke()
+                [w for w in walk(self) if isinstance(w, ttk.Button) and str(w["style"]) == "Primary.TButton"][0].invoke()
 
             tk.Tk.mainloop = fake_mainloop
             from client.gui.setup_dialog import run_setup_dialog
@@ -305,7 +306,7 @@ def test_real_setup_dialog_collects_credentials_without_a_terminal(tmp_path):
             print("RESULT", cfg.api_url, cfg.auth_token, cfg.client_secret)
             """
         )
-        result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60)
+        result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60, env=gui_env())
     finally:
         server.stop()
     assert f"RESULT {server.url} my-token my-secret" in result.stdout, result.stdout + result.stderr
@@ -371,5 +372,5 @@ def test_real_window_download_button_only_appears_for_safe_links():
         print("BUTTON-OK")
         """
     )
-    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60, env=gui_env())
     assert "BUTTON-OK" in result.stdout, result.stdout + result.stderr

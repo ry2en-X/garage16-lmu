@@ -5,13 +5,13 @@ answers on-demand queries via slash commands.
 Two jobs, one process:
   1. Background poll loop: reads unannounced rows from RecordEvent (written
      by server/laps/records.py whenever an uploaded lap sets a record) and posts
-     an embed. WR events go to every channel registered with /link_global;
+     an embed. WR events (shown as "Garage16 Best") go to every channel registered with /link_global;
      TEAM_BEST events go to the channels registered for that team via
      /link_team. PR events aren't broadcast — nobody but the driver cares,
      and they're already answerable on demand via /pb.
   2. Slash commands: /link (connect a Discord account to a driver profile),
      /link_team, /link_global, /channels, /unlink_channel, /pb, /wr, /teambest,
-     /leaderboard — each filterable by track and car.
+     /leaderboard — each filterable by track and car (V1.0.6: with suggestions while typing).
 
 This talks directly to the same database as the FastAPI server (it's one
 deployment, two processes), so there's no extra internal API to keep in
@@ -36,14 +36,18 @@ from typing import Optional
 
 import discord
 from discord import app_commands
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
+from server.catalog.catalog import short_track_name
 from server.core.database import SessionLocal
 from server.accounts.discord_link import redeem_account_link_code, unlink_discord_user
 from server.core.models import AppSetting, Driver, DiscordChannel, Lap, RecordEvent, Team, TeamMembership
 from server.core.config import discord_digest_seconds
 from server.core.env import env
+from server.laps.official import official_filter
+
+from discord_bot import lookup
 
 logger = logging.getLogger("garage16.discord_bot")
 
@@ -256,7 +260,7 @@ async def _post_pending_events() -> None:
             continue
 
         # Truncate title to Discord's 256-char limit.
-        raw_title = ("🌍 World Record" if evt["is_wr"] else "🏁 Team Best") + f": {evt['track_name']} — {evt['car_name']}"
+        raw_title = ("🌍 Garage16 Best" if evt["is_wr"] else "🏁 Team Best") + f": {short_track_name(evt['track_name'])} — {evt['car_name']}"
         title = raw_title[:256]
 
         # "previous" is the record before the FIRST improvement of the digest group
@@ -427,13 +431,28 @@ def _driver_for(discord_user_id: int, db: Session) -> Optional[Driver]:
     return db.query(Driver).filter(Driver.discord_user_id == str(discord_user_id)).one_or_none()
 
 
+def _like(column, text: str):
+    """Case-insensitive equality (ILIKE without the wildcards a typed % or _ would add)."""
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return column.ilike(escaped, escape="\\")
+
+
+def _track_clause(track: str):
+    return _like(Lap.track_name, track)
+
+
+def _car_clause(car: str):
+    """The car model (what the leaderboard shows); laps of old clients without a model: the car name."""
+    return or_(_like(Lap.car_model, car), and_(Lap.car_model.is_(None), _like(Lap.car_name, car)))
+
+
 def _best_lap(
     db: Session, track: str, car: str,
     driver_id: Optional[int] = None, team_id: Optional[int] = None,
 ):
-    q = db.query(Lap).filter(
-        Lap.is_valid.is_(True), Lap.track_name.ilike(track), Lap.car_name.ilike(car)
-    )
+    # V1.0.6: the laps that count for the leaderboards and records (not held / quarantined ones), by car
+    # model — the same laps and the same notion of "the car" as the announcements and the website.
+    q = db.query(Lap).filter(official_filter(), _track_clause(track), _car_clause(car))
     if driver_id is not None:
         q = q.filter(Lap.driver_id == driver_id)
     if team_id is not None:
@@ -441,6 +460,98 @@ def _best_lap(
             TeamMembership.team_id == team_id
         )
     return q.order_by(Lap.lap_time.asc()).first()
+
+
+# ------------------------------------------------- V1.0.6: track / car names (autocomplete, typed names) --
+# The catalog of names lives in discord_bot/lookup.py; here it is loaded off the event loop (one query,
+# kept for lookup.CACHE_SECONDS) and used by the autocomplete and by the four query commands.
+AUTOCOMPLETE_TIMEOUT_S = 2.0       # Discord drops an autocomplete answer after 3 s
+_name_cache = lookup.CatalogCache()
+_name_lock: Optional[asyncio.Lock] = None
+
+
+def _load_names() -> lookup.Catalog:
+    db = _db()
+    try:
+        return lookup.build_catalog(db)
+    finally:
+        db.close()
+
+
+async def _names() -> lookup.Catalog:
+    global _name_lock
+    if _name_cache.fresh():
+        return _name_cache.catalog
+    if _name_lock is None:
+        _name_lock = asyncio.Lock()
+    async with _name_lock:
+        if _name_cache.fresh():
+            return _name_cache.catalog
+        try:
+            return _name_cache.store(await asyncio.to_thread(_load_names))
+        except Exception:
+            if _name_cache.catalog is not None:
+                logger.exception("Could not refresh the track/car names; using the last ones")
+                return _name_cache.catalog
+            raise
+
+
+def _choices(pairs) -> list:
+    return [app_commands.Choice(name=name, value=value) for name, value in pairs]
+
+
+async def _suggest_tracks(interaction: discord.Interaction, current: str) -> list:
+    try:
+        catalog = await asyncio.wait_for(_names(), AUTOCOMPLETE_TIMEOUT_S)
+        return _choices(lookup.suggest(catalog.tracks, current))
+    except Exception:
+        logger.warning("Track autocomplete failed", exc_info=True)
+        return []
+
+
+async def _suggest_cars(interaction: discord.Interaction, current: str) -> list:
+    try:
+        catalog = await asyncio.wait_for(_names(), AUTOCOMPLETE_TIMEOUT_S)
+        chosen = getattr(interaction.namespace, "track", None)
+        track = None
+        if chosen:
+            pick = lookup.resolve(catalog.tracks, str(chosen))
+            track = pick.entry.value if pick.entry is not None else None
+        return _choices(lookup.suggest(lookup.car_entries(catalog, track), current))
+    except Exception:
+        logger.warning("Car autocomplete failed", exc_info=True)
+        return []
+
+
+class _Names:
+    """What a typed track and car became for one command: the values to query with, the names to show,
+    or `problem` (the answer to send instead — the text fits several tracks or cars)."""
+
+    def __init__(self, track: str, car: str, track_label: str, car_label: str, problem: Optional[str] = None):
+        self.track, self.car, self.track_label, self.car_label, self.problem = track, car, track_label, car_label, problem
+
+
+async def _resolve_names(track: str, car: str) -> _Names:
+    """Typed (or chosen) track and car -> one track and one car. A text that fits several asks which one;
+    a text the catalog does not know (or a catalog that cannot be read) is used as typed, as before V1.0.6."""
+    track, car = track.strip(), car.strip()
+    try:
+        catalog = await _names()
+    except Exception:
+        logger.warning("Track/car names unavailable; using the typed text", exc_info=True)
+        return _Names(track, car, track, car)
+    picked_track = lookup.resolve(catalog.tracks, track)
+    if picked_track.many:
+        return _Names(track, car, track, car, lookup.asked("track", track, picked_track.many))
+    track_value = picked_track.entry.value if picked_track.entry is not None else track
+    track_label = picked_track.entry.label if picked_track.entry is not None else track
+    if picked_track.entry is None:
+        return _Names(track, car, track, car)       # an unknown track has no cars to choose from
+    picked_car = lookup.resolve(lookup.car_entries(catalog, track_value), car)
+    if picked_car.many:
+        return _Names(track_value, car, track_label, car, lookup.asked("car", car, picked_car.many))
+    car_value = picked_car.entry.value if picked_car.entry is not None else car
+    return _Names(track_value, car_value, track_label, car_value)
 
 
 # -------------------------------------------------------------- slash cmds --
@@ -501,7 +612,7 @@ async def link_team(interaction: discord.Interaction, invite_code: str) -> None:
         db.close()
 
 
-@tree.command(description="Register this channel for global world-record announcements.")
+@tree.command(description="Register this channel for global Garage16 Best announcements.")
 @app_commands.default_permissions(manage_channels=True)
 async def link_global(interaction: discord.Interaction) -> None:
     db = _db()
@@ -517,7 +628,7 @@ async def link_global(interaction: discord.Interaction) -> None:
                 channel_id=str(interaction.channel_id), registered_by=str(interaction.user.id),
             ))
         db.commit()
-        await interaction.response.send_message("This channel now announces world records.")
+        await interaction.response.send_message("This channel now announces Garage16 Best records.")
     finally:
         db.close()
 
@@ -583,7 +694,13 @@ async def unlink_channel(interaction: discord.Interaction, channel_id: Optional[
 
 
 @tree.command(name="pb", description="Your personal best on a track/car.")
+@app_commands.describe(track="Track — start typing, then pick a suggestion", car="Car — start typing, then pick a suggestion")
+@app_commands.autocomplete(track=_suggest_tracks, car=_suggest_cars)
 async def pb(interaction: discord.Interaction, track: str, car: str) -> None:
+    names = await _resolve_names(track, car)
+    if names.problem:
+        await interaction.response.send_message(names.problem, ephemeral=True)
+        return
     db = _db()
     try:
         driver = _driver_for(interaction.user.id, db)
@@ -592,33 +709,47 @@ async def pb(interaction: discord.Interaction, track: str, car: str) -> None:
                 "Your Discord isn't linked yet — run `/link <code>` first.", ephemeral=True
             )
             return
-        lap = _best_lap(db, track, car, driver_id=driver.id)
+        lap = _best_lap(db, names.track, names.car, driver_id=driver.id)
         if lap is None:
-            await interaction.response.send_message(f"No valid laps for {track} / {car} yet.")
+            await interaction.response.send_message(f"No valid laps for {names.track_label} / {names.car_label} yet.", ephemeral=True)
             return
-        await interaction.response.send_message(f"Your best on **{track} / {car}**: **{_fmt(lap.lap_time)}**")
+        await interaction.response.send_message(
+            f"Your best on **{names.track_label} / {names.car_label}**: **{_fmt(lap.lap_time)}**")
     finally:
         db.close()
 
 
-@tree.command(name="wr", description="World record on a track/car.")
+@tree.command(name="wr", description="Garage16 Best (fastest lap on Garage16) on a track/car.")
+@app_commands.describe(track="Track — start typing, then pick a suggestion", car="Car — start typing, then pick a suggestion")
+@app_commands.autocomplete(track=_suggest_tracks, car=_suggest_cars)
 async def wr(interaction: discord.Interaction, track: str, car: str) -> None:
+    names = await _resolve_names(track, car)
+    if names.problem:
+        await interaction.response.send_message(names.problem, ephemeral=True)
+        return
     db = _db()
     try:
-        lap = _best_lap(db, track, car)
+        lap = _best_lap(db, names.track, names.car)
         if lap is None:
-            await interaction.response.send_message(f"No valid laps for {track} / {car} yet.")
+            await interaction.response.send_message(f"No valid laps for {names.track_label} / {names.car_label} yet.", ephemeral=True)
             return
-        driver = db.query(Driver).get(lap.driver_id)
+        driver = db.get(Driver, lap.driver_id)
         await interaction.response.send_message(
-            f"World record on **{track} / {car}**: **{_fmt(lap.lap_time)}** by {driver.display_name}"
+            f"Garage16 Best on **{names.track_label} / {names.car_label}**: **{_fmt(lap.lap_time)}** by {driver.display_name}"
         )
     finally:
         db.close()
 
 
 @tree.command(name="teambest", description="Your team's best on a track/car.")
+@app_commands.describe(track="Track — start typing, then pick a suggestion", car="Car — start typing, then pick a suggestion",
+                       team="Optional: the name of one of your teams")
+@app_commands.autocomplete(track=_suggest_tracks, car=_suggest_cars)
 async def teambest(interaction: discord.Interaction, track: str, car: str, team: Optional[str] = None) -> None:
+    names = await _resolve_names(track, car)
+    if names.problem:
+        await interaction.response.send_message(names.problem, ephemeral=True)
+        return
     db = _db()
     try:
         driver = _driver_for(interaction.user.id, db)
@@ -640,20 +771,27 @@ async def teambest(interaction: discord.Interaction, track: str, car: str, team:
             return
         lines = []
         for t in teams:
-            lap = _best_lap(db, track, car, team_id=t.id)
+            lap = _best_lap(db, names.track, names.car, team_id=t.id)
             if lap is None:
                 lines.append(f"**{t.name}**: no valid laps yet")
             else:
-                d = db.query(Driver).get(lap.driver_id)
+                d = db.get(Driver, lap.driver_id)
                 lines.append(f"**{t.name}**: {_fmt(lap.lap_time)} by {d.display_name}")
-        await interaction.response.send_message(f"Team best — {track} / {car}\n" + "\n".join(lines))
+        await interaction.response.send_message(f"Team best — {names.track_label} / {names.car_label}\n" + "\n".join(lines))
     finally:
         db.close()
 
 
 @tree.command(description="Top laps for a track/car.")
+@app_commands.describe(track="Track — start typing, then pick a suggestion", car="Car — start typing, then pick a suggestion",
+                       limit="How many drivers to show (1-20, default 5)")
+@app_commands.autocomplete(track=_suggest_tracks, car=_suggest_cars)
 async def leaderboard(interaction: discord.Interaction, track: str, car: str, limit: int = 5) -> None:
     from sqlalchemy import select
+    names = await _resolve_names(track, car)
+    if names.problem:
+        await interaction.response.send_message(names.problem, ephemeral=True)
+        return
     db = _db()
     try:
         # ROW_NUMBER approach — same fix as server/api/v1/leaderboard.py:
@@ -668,7 +806,7 @@ async def leaderboard(interaction: discord.Interaction, track: str, car: str, li
                 .over(partition_by=Lap.driver_id, order_by=(Lap.lap_time.asc(), Lap.id.asc()))
                 .label("rank"),
             )
-            .where(Lap.track_name.ilike(track), Lap.car_model.ilike(car), Lap.is_valid.is_(True))
+            .where(_track_clause(names.track), _car_clause(names.car), official_filter())
             .subquery()
         )
         stmt = (
@@ -676,14 +814,14 @@ async def leaderboard(interaction: discord.Interaction, track: str, car: str, li
             .join(Driver, Driver.id == ranked.c.driver_id)
             .where(ranked.c.rank == 1)
             .order_by(ranked.c.lap_time.asc())
-            .limit(min(limit, 20))
+            .limit(max(1, min(limit, 20)))
         )
         rows = db.execute(stmt).all()
         if not rows:
-            await interaction.response.send_message(f"No valid laps for {track} / {car} yet.")
+            await interaction.response.send_message(f"No valid laps for {names.track_label} / {names.car_label} yet.", ephemeral=True)
             return
         lines = [f"{i + 1}. {name} — {_fmt(time)}" for i, (time, name) in enumerate(rows)]
-        await interaction.response.send_message(f"Leaderboard — {track} / {car}\n" + "\n".join(lines))
+        await interaction.response.send_message(f"Leaderboard — {names.track_label} / {names.car_label}\n" + "\n".join(lines))
     finally:
         db.close()
 

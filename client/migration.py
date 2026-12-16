@@ -48,6 +48,7 @@ from urllib.parse import urlparse
 import requests
 
 from client.config import ClientConfig, save_config
+from client.i18n import N_
 
 logger = logging.getLogger("garage16.migration")
 
@@ -64,6 +65,14 @@ class MigrationResult:
     # case — no migration in progress).
     message: Optional[str] = None
     migrated: bool = False
+    # The same text as an N_ key with its arguments: the banner in the window is worded from these (German when
+    # the window is German); `message` above is the English text for the log file.
+    key: str = ""
+    key_args: tuple = ()
+
+
+def _outcome(config: ClientConfig, key: str, *args, migrated: bool = False) -> MigrationResult:
+    return MigrationResult(config=config, message=key.format(*args), key=key, key_args=args, migrated=migrated)
 
 
 def _is_https(url: str) -> bool:
@@ -148,9 +157,8 @@ def apply_migration_if_safe(
 
     if not _is_well_formed_server_url(new_url):
         logger.warning("Ignoring malformed migration target: %r", new_url)
-        return MigrationResult(
-            config=config,
-            message=f"Server reported an invalid migration target ({new_url!r}) — ignoring it. Your current connection is unaffected.",
+        return _outcome(
+            config, N_("Server reported an invalid migration target ({0}) — ignoring it. Your current connection is unaffected."), repr(new_url),
         )
 
     if not allow_insecure and (not _is_https(config.api_url) or not _is_https(new_url)):
@@ -162,20 +170,15 @@ def apply_migration_if_safe(
             "Migration signal seen (%s -> %s) but not over HTTPS on both ends — not auto-following.",
             config.api_url, new_url,
         )
-        return MigrationResult(
-            config=config,
-            message=(
-                f"This server may have moved to {new_url}, but the connection isn't secure enough "
-                "to switch automatically. Please ask whoever runs your Garage16 server for updated "
-                "connection details."
-            ),
+        return _outcome(
+            config, N_("This server may have moved to {0}, but the connection isn't secure enough to switch automatically. "
+                       "Please ask whoever runs your Garage16 server for updated connection details."), new_url,
         )
 
     if not _verify_new_server_reachable(new_url):
         logger.warning("Migration target %s did not respond to a health check — not switching.", new_url)
-        return MigrationResult(
-            config=config,
-            message=f"This server reported moving to {new_url}, but that address isn't responding — staying on the current connection.",
+        return _outcome(
+            config, N_("This server reported moving to {0}, but that address isn't responding — staying on the current connection."), new_url,
         )
 
     new_config = ClientConfig(api_url=new_url, auth_token=config.auth_token, client_secret=config.client_secret)
@@ -188,16 +191,11 @@ def apply_migration_if_safe(
         # trying again on the next check. The (atomic) save_config
         # guarantees the old file is still intact.
         logger.error("Could not save migrated config (%s) — staying on %s.", exc, config.api_url)
-        return MigrationResult(
-            config=config,
-            message="Your server has moved, but Garage16 couldn't save the new address — staying on the current connection for now.",
+        return _outcome(
+            config, N_("Your server has moved, but Garage16 couldn't save the new address — staying on the current connection for now."),
         )
     logger.info("Followed server migration: %s -> %s", config.api_url, new_url)
-    return MigrationResult(
-        config=new_config,
-        message=f"Your Garage16 server has moved — switched to {new_url} automatically.",
-        migrated=True,
-    )
+    return _outcome(new_config, N_("Your Garage16 server has moved — switched to {0} automatically."), new_url, migrated=True)
 
 
 def check_and_apply_migration(config: ClientConfig) -> MigrationResult:

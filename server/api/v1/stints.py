@@ -34,10 +34,12 @@ from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
 from server.analysis.lap_insights import consistency, group_sessions
+from server.analysis.session_cut import car_of, lap_dicts, read_cut, read_session
 from server.analysis.stints import analyse_session, session_trend
 from server.core.database import get_db
 from server.core.models import Driver, Lap, RaceRuleSet, TeamMembership
 from server.core.rate_limit import rate_limit
+from server.laps.facets import lap_facets
 from server.laps.official import visible_filter
 
 router = APIRouter(prefix="/stints", tags=["stints"])
@@ -78,29 +80,43 @@ def _lap_dict(lap, with_stats: bool = True) -> dict:
 
 
 def _slim_dict(row) -> dict:
-    return {"id": row.id, "lap_number": row.lap_number, "lap_time": row.lap_time, "is_valid": row.is_valid,
-            "recorded_at": row.recorded_at, "session_type": row.session_type, "track_name": row.track_name,
-            "car_model": row.car_model or row.car_name, "stats": None}
-
-
-def _car_filter(car_model: str):
-    return or_(Lap.car_model == car_model, Lap.car_name == car_model)
+    return lap_dicts([row])[0]
 
 
 def _same_car(row, car_model: str) -> bool:
-    return row.car_model == car_model or row.car_name == car_model
+    return (row.car_model or row.car_name) == car_model
 
 
 def _slim_rows(db: Session, driver_id: int, viewer: Driver, track_name=None, car_model=None) -> list:
-    """Stage 1: the driver's laps (another driver's: visible ones only), newest first, slim columns."""
-    stmt = select(*_SLIM).where(Lap.driver_id == driver_id)
-    if driver_id != viewer.id:
-        stmt = stmt.where(visible_filter())
-    if track_name:
-        stmt = stmt.where(Lap.track_name == track_name)
-    if car_model:
-        stmt = stmt.where(_car_filter(car_model))
-    return db.execute(stmt.order_by(Lap.id.desc()).limit(MAX_LAPS_READ)).all()
+    """Stage 1: the driver's laps (another driver's: visible ones only), newest first (recorded_at, id), slim
+    columns, each with `starts` — where a session begins, decided over ALL the driver's laps before the track /
+    car filter acts (V1.0.6 A2, server/analysis/session_cut.py)."""
+    return read_cut(db, (), driver_id, visible_only=driver_id != viewer.id, track_name=track_name,
+                    car_model=car_model, limit=MAX_LAPS_READ)
+
+
+def _slim_page(db: Session, driver_id: int, viewer: Driver, track_name=None, car_model=None, kind=None,
+               before_id=None) -> Optional[list]:
+    """V1.0.6 WP-3: one block of the driver's laps for the session list, newest first IN THE ORDER THE
+    SESSIONS ARE CUT (recorded_at, id — server/analysis/lap_insights.group_sessions). A session is a run of
+    laps in that order, so reading "everything before the first lap of the oldest session shown" never
+    splits a session and never repeats one, even when the ids of a session's laps are interleaved with
+    others (laps uploaded late). Filters (track, car, kind) act in SQL, so they reach laps of any age.
+    V1.0.6 WP-11 (A2): they act AFTER the cut (server/analysis/session_cut.py), so the sessions are the ones
+    the session page opens, whatever the filter.
+    before_id: the id of that first lap; a lap that is not the driver's (or not visible to the viewer)
+    gives None — the caller answers with an empty page."""
+    before = None
+    if before_id is not None:
+        anchor = select(Lap.recorded_at).where(Lap.id == before_id, Lap.driver_id == driver_id)
+        if driver_id != viewer.id:
+            anchor = anchor.where(visible_filter())
+        at = db.execute(anchor).scalar()
+        if at is None:
+            return None
+        before = (at, before_id)
+    return read_cut(db, (), driver_id, visible_only=driver_id != viewer.id, track_name=track_name,
+                    car_model=car_model, kind=kind, before=before, limit=MAX_LAPS_READ)
 
 
 def _full_rows(db: Session, ids: List[int]) -> dict:
@@ -123,7 +139,7 @@ def _combination_best(db: Session, rows, driver_id: int, viewer: Driver, track_n
     if len(rows) >= MAX_LAPS_READ:
         stmt = select(func.min(Lap.lap_time)).where(
             Lap.driver_id == driver_id, Lap.track_name == track_name, Lap.is_valid.is_(True), Lap.lap_time > 0,
-            _car_filter(car_model))
+            car_of(Lap.car_model, Lap.car_name) == car_model)
         if driver_id != viewer.id:
             stmt = stmt.where(visible_filter())
         best = db.execute(stmt).scalar()
@@ -158,10 +174,13 @@ def _add_figures(db: Session, sessions: List[dict]) -> None:
 
 
 def _sessions_payload(db: Session, viewer: Driver, target: int, rows, mates: List[int], limit: int,
-                      figures: bool = True) -> dict:
+                      figures: bool = True, paged: bool = False) -> dict:
     sessions = group_sessions([_slim_dict(r) for r in rows])
     for session in sessions:
         session["key_lap_id"] = session["laps"][-1]["id"]
+    window_full = len(rows) >= MAX_LAPS_READ
+    if paged and window_full and len(sessions) > 1:
+        sessions = sessions[:-1]   # the oldest session of a full block may continue beyond it: it comes whole with the next block
     shown = sessions[:limit]
     if figures:
         _add_figures(db, shown)
@@ -170,13 +189,20 @@ def _sessions_payload(db: Session, viewer: Driver, target: int, rows, mates: Lis
             for key in ("fuel_per_lap_l", "energy_per_lap_pct", "wear_per_lap_pct"):
                 session.pop(key, None)
     names = dict(db.execute(select(Driver.id, Driver.display_name).where(Driver.id.in_([viewer.id, *mates]))).all())
-    return {
+    out = {
         "driver_id": target,
         "own": target == viewer.id,
         "sessions": shown,
         "total": len(sessions),
         "drivers": [{"id": i, "name": names.get(i), "own": i == viewer.id} for i in [viewer.id, *mates] if i in names],
     }
+    if paged:
+        # V1.0.6 WP-3: more = older sessions beyond the ones shown (this block's rest, or a further block).
+        # next_before_id = the id of the first lap of the oldest session shown: send it back as before_id.
+        more = bool(shown) and (len(sessions) > len(shown) or window_full)
+        out["has_more"] = more
+        out["next_before_id"] = shown[-1]["laps"][0]["id"] if more else None
+    return out
 
 
 def _team_payload(db: Session, viewer: Driver, track_name: str, car_model: Optional[str], in_team: bool,
@@ -186,7 +212,7 @@ def _team_payload(db: Session, viewer: Driver, track_name: str, car_model: Optio
     stmt = select(Lap.id, Lap.driver_id, Lap.lap_time, Lap.recorded_at, Lap.car_model, Lap.car_name, Lap.lap_stats).where(
         Lap.driver_id.in_(ids), Lap.track_name == track_name, visible_filter())
     if car_model:
-        stmt = stmt.where(_car_filter(car_model))
+        stmt = stmt.where(car_of(Lap.car_model, Lap.car_name) == car_model)
     laps = db.execute(stmt.order_by(Lap.id.desc()).limit(MAX_LAPS_READ * 2)).all()
     out = []
     for driver_id in ids:
@@ -238,21 +264,45 @@ def _includes(include) -> set:
     return {part.strip() for part in include.split(",")} & set(INCLUDES)
 
 
+def _page_args(kind, before_id, facets):
+    """The V1.0.6 query parameters as plain values (the endpoint may also be called as a function, where
+    an omitted parameter is a Query object — the same guard as _includes)."""
+    return (kind if isinstance(kind, str) else None,
+            before_id if isinstance(before_id, int) else None,
+            facets is True)
+
+
 @router.get("/sessions")
 def stint_sessions(
     driver_id: Optional[int] = Query(default=None, ge=1),
     track_name: Optional[str] = Query(default=None, max_length=200),
     car_model: Optional[str] = Query(default=None, max_length=100),
     limit: int = Query(default=20, ge=1, le=50),
+    session_kind: Optional[str] = Query(default=None, pattern="^(practice|qualifying|race|other)$",
+                                        description="V1.0.6: only sessions of this kind"),
+    before_id: Optional[int] = Query(default=None, ge=1,
+                                     description="V1.0.6: the next older block — next_before_id of the last answer"),
+    facets: bool = Query(default=False, description="V1.0.6: also list what the driver has driven (track, car, type)"),
     viewer: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
     """The sessions of a driver (you, or a team mate: valid laps only), newest first, each with
-    the id of its last lap (the key to open it), and the drivers you may look at."""
+    the id of its last lap (the key to open it), and the drivers you may look at.
+
+    V1.0.6: without session_kind / before_id / facets the answer is as before plus has_more and
+    next_before_id (older sessions exist; pass next_before_id as before_id for them). The filters
+    (track_name, car_model, session_kind) act in the database, so they find sessions of any age;
+    facets=true adds "facets": [{track_name, car_model, session_type, laps}] of ALL the driver's laps."""
     target = _check_driver(db, viewer, driver_id)
-    rows = _slim_rows(db, target, viewer, track_name, car_model)
-    return _sessions_payload(db, viewer, target, rows, _teammate_ids(db, viewer), limit)
+    kind, before, want_facets = _page_args(session_kind, before_id, facets)
+    rows = _slim_page(db, target, viewer, track_name, car_model, kind, before)
+    if rows is None:   # the cursor is not a lap of this driver: nothing older to show
+        rows = []
+    out = _sessions_payload(db, viewer, target, rows, _teammate_ids(db, viewer), limit, paged=True)
+    if want_facets:
+        out["facets"] = lap_facets(db, target, target == viewer.id)
+    return out
 
 
 @router.get("/session")
@@ -271,11 +321,12 @@ def stint_session(
     lap = db.execute(select(Lap.id, Lap.driver_id, Lap.is_valid, Lap.track_name).where(Lap.id == lap_id)).first()
     if lap is None or (lap.driver_id != viewer.id and not lap.is_valid):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Lap {lap_id} not found.")
-    rows = _slim_rows(db, lap.driver_id, viewer, lap.track_name)
-    sessions = group_sessions([_slim_dict(row) for row in rows])
-    session = next((s for s in sessions if any(item["id"] == lap.id for item in s["laps"])), None)
-    if session is None:   # the lap is older than what was read
+    # V1.0.6 (A2): the session is cut over ALL the driver's laps (not only the ones on this track), as in the list
+    cut = read_session(db, (), lap.driver_id, lap.id, visible_only=lap.driver_id != viewer.id)
+    if not cut:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Lap {lap_id} not found.")
+    session = group_sessions(lap_dicts(cut))[0]
+    rows = _slim_rows(db, lap.driver_id, viewer, lap.track_name)
     ids = [item["id"] for item in session["laps"]]
     full = _full_rows(db, ids)
     result = analyse_session([_lap_dict(full[i]) for i in ids if i in full], session_type=session["session_type"])

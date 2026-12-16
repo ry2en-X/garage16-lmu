@@ -5,6 +5,9 @@ branch = True
 source = server, client, discord_bot
 data_file = release/.coverage
 concurrency = thread
+# V1.0.6 WP-11d: the window tests run in child processes (xvfb) that measure themselves (tests/helpers/coverage_env.py);
+# every process writes a data file of its own and `coverage combine` (scripts/release/release_check.py) joins them
+parallel = True
 
 [report]
 skip_empty = True

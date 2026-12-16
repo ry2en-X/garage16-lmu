@@ -82,22 +82,59 @@ def class_sort_key(name: str):
 # substring of the compacted track string; shorter ones ("spa", "cota") must
 # equal a whole word, so "spa" doesn't match "Espanya".
 VENUES: List[Tuple[str, Tuple[str, ...]]] = [
-    ("Bahrain International Circuit", ("bahrain", "sakhir")),
-    ("Circuit de la Sarthe (Le Mans)", ("sarthe", "lemans")),
-    ("Circuit of the Americas", ("cota", "americas")),
-    ("Circuit Paul Ricard", ("paulricard", "ricard")),
-    ("Fuji Speedway", ("fuji",)),
-    ("Imola (Enzo e Dino Ferrari)", ("imola", "enzoedino", "enzo")),
-    ("Interlagos (José Carlos Pace)", ("interlagos", "carlospace")),
-    ("Lusail International Circuit", ("lusail", "qatar")),
+    ("Bahrain", ("bahrain", "sakhir")),
+    ("Barcelona", ("barcelona", "catalunya")),
+    ("Le Mans", ("sarthe", "lemans")),
+    ("COTA", ("cota", "americas")),
+    ("Paul Ricard", ("paulricard", "ricard")),
+    ("Daytona", ("daytona",)),
+    ("Fuji", ("fuji",)),
+    ("Long Beach", ("longbeach",)),
+    ("Imola", ("imola", "enzoedino", "enzo")),
+    ("Indianapolis", ("indianapolis",)),
+    ("Interlagos", ("interlagos", "carlospace")),
+    ("Lusail", ("lusail", "qatar")),
+    ("Road Atlanta", ("roadatlanta", "michelin")),
     ("Monza", ("monza",)),
-    ("Portimão (Algarve)", ("portimao", "algarve")),
-    ("Sebring International Raceway", ("sebring",)),
+    ("Portimão", ("portimao", "algarve")),
+    ("Sebring", ("sebring",)),
     # LMU reports each Silverstone layout as its own track ("Silverstone Grand Prix Circuit -
     # ELMS", "Silverstone National Circuit") — one venue with its layouts in the leaderboard
     ("Silverstone", ("silverstone",)),
-    ("Spa-Francorchamps", ("spa", "francorchamps")),
+    ("Spa", ("spa", "francorchamps")),
+    ("Watkins Glen", ("watkinsglen", "watkins")),
+    ("Laguna Seca", ("lagunaseca", "weathertech")),
 ]
+
+# V1.0.6 WP-11: the short name above is what every page shows; the full name stands small on the track page
+# and is found by the search. client/tracks.py has the same short names (tests/client/test_v106_tracks.py).
+VENUE_FULL_NAMES = {
+    "Bahrain": "Bahrain International Circuit",
+    "Barcelona": "Circuit de Barcelona-Catalunya",
+    "Le Mans": "Circuit de la Sarthe (Le Mans)",
+    "COTA": "Circuit of the Americas",
+    "Paul Ricard": "Circuit Paul Ricard",
+    "Daytona": "Daytona International Speedway Road Course",
+    "Fuji": "Fuji Speedway",
+    "Long Beach": "Grand Prix of Long Beach",
+    "Imola": "Imola (Enzo e Dino Ferrari)",
+    "Indianapolis": "Indianapolis Road Course",
+    "Interlagos": "Interlagos (José Carlos Pace)",
+    "Lusail": "Lusail International Circuit",
+    "Road Atlanta": "Michelin Raceway Road Atlanta",
+    "Monza": "Autodromo Nazionale Monza",
+    "Portimão": "Portimão (Algarve)",
+    "Sebring": "Sebring International Raceway",
+    "Silverstone": "Silverstone",
+    "Spa": "Spa-Francorchamps",
+    "Watkins Glen": "Watkins Glen International",
+    "Laguna Seca": "WeatherTech Raceway Laguna Seca",
+}
+
+
+def venue_full_name(venue: str) -> str:
+    """The long name of a venue ("Le Mans" -> "Circuit de la Sarthe (Le Mans)"); an unknown venue is its own full name."""
+    return VENUE_FULL_NAMES.get(venue, venue)
 
 
 def _compact(text: str) -> str:
@@ -152,7 +189,7 @@ def layout_label(raw_track: str) -> str:
         return ""
     if " - " in cleaned:
         return cleaned.rsplit(" - ", 1)[1].strip()
-    known = _tokens(venue)
+    known = _tokens(venue) | _tokens(venue_full_name(venue))
     for display, keywords in VENUES:
         if display == venue:
             known |= set(keywords)
@@ -166,6 +203,14 @@ def track_display_name(raw_track: str, venue_layout_count: int = 1) -> str:
     venue has several layouts that were driven, with the layout as an addition ("Silverstone · WEC")."""
     venue = venue_for(raw_track)
     layout = layout_label(raw_track) if venue_layout_count > 1 else ""
+    return f"{venue} · {layout}" if layout else venue
+
+
+def short_track_name(raw_track: str) -> str:
+    """V1.0.6 WP-11: the short name where no database is at hand (Discord, session report, client window):
+    the short venue name, plus the layout whenever the raw string has one ("Silverstone · WEC")."""
+    venue = venue_for(raw_track)
+    layout = layout_label(raw_track)
     return f"{venue} · {layout}" if layout else venue
 
 
@@ -184,7 +229,7 @@ def venue_matches_query(venue: str, layouts: Iterable[str], query: str) -> bool:
     q = _compact(query)
     if not q:
         return True
-    texts = [venue, *layouts]
+    texts = [venue, venue_full_name(venue), *layouts]
     for display, keywords in VENUES:
         if display == venue:
             texts.extend(keywords)

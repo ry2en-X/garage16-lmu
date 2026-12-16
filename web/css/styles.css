@@ -359,6 +359,14 @@ h2 {
 
 .tag--valid { color: var(--valid); border-color: var(--valid); }
 .tag--invalid { color: var(--signal); border-color: var(--signal-dim); }
+/* V1.0.6 WP-2: client version in the admin driver list (yellow: older than the latest, red: below the minimum) */
+.tag--version-behind { color: var(--gold); border-color: var(--gold); }
+.tag--version-min { color: var(--signal); border-color: var(--signal); font-weight: 600; }
+.version-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.version-line__label { font-size: 12px; color: var(--text-muted); min-width: 96px; }
+.version-line__meta { font-size: 12px; color: var(--text-muted); }
+.version-devices { margin-left: 12px; padding-left: 10px; border-left: 1px solid var(--hairline); }
+.inline-check { display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- panel / card ---------- */
 
@@ -811,6 +819,7 @@ button.delta-fact { cursor: pointer; }
 /* ---------- V0.9.4: Stint Analyzer ---------- */
 .stint-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 4px 0 12px; }
 .stint-head__title { margin: 0; overflow-wrap: anywhere; }
+.stint-head__back { margin: 6px 0 8px; }
 .stint-open { margin: 8px 0 4px; }
 .stint-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
 .stint-filters { display: flex; flex-direction: column; gap: 6px; }
@@ -1060,6 +1069,7 @@ details.fold > .card + .card { border-top: 1px solid var(--hairline); }
 .account-profile { margin-bottom: 16px; }
 .inline-form + .inline-form.section { margin-top: 16px; }
 .circuit--undriven { grid-column: 1 / -1; }
+.circuit__full { font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .circuit__names { display: flex; flex-wrap: wrap; gap: 6px; }
 .circuit__names .tag { font-size: 12px; padding: 4px 10px; }
 
@@ -1137,6 +1147,10 @@ select, input, textarea { max-width: 100%; }
 .setup-list { padding-left: 1.3em; line-height: 1.6; }
 .setup-list li + li { margin-top: 4px; }
 .setup-downloads { margin: 12px 0 4px; flex-wrap: wrap; }
+.discord-cmd { margin: 8px 0 12px; }
+.discord-cmd__line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.discord-cmd__line code { font-family: var(--font-mono); font-size: 1.05rem; padding: 6px 10px; border: 1px solid var(--hairline); background: rgba(255,255,255,.04); overflow-wrap: anywhere; user-select: all; }
+.discord-cmd__hint { margin-top: 4px; font-size: 0.9rem; opacity: 0.75; }
 .setup-faq__row { display: grid; grid-template-columns: minmax(12em, 1fr) 2fr; gap: 6px 18px; align-items: start; }
 @media (max-width: 640px) { .setup-faq__row { grid-template-columns: 1fr; } }
 .download-next { margin-top: 16px; }
@@ -1157,7 +1171,8 @@ select, input, textarea { max-width: 100%; }
 .hero__claim { font-size: 1.2em; margin-bottom: 12px; }
 .hero__lead { max-width: 62ch; color: var(--text); margin: 0 0 4px; line-height: 1.6; }
 .hero__actions { margin-top: 16px; }
-.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }   /* V1.0.6 WP-4: 2x2 (was 3+1) */
+@media (max-width: 640px) { .features { grid-template-columns: 1fr; } }
 .feature { background: var(--panel); border: 1px solid var(--hairline); padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .feature__art { width: 100%; height: auto; display: block; background: var(--asphalt); border: 1px solid var(--hairline); }
 .feature__title { font-family: var(--font-display); font-weight: 500; font-size: 16px; letter-spacing: 0.02em; }
@@ -1240,7 +1255,7 @@ select, input, textarea { max-width: 100%; }
 .report__gap { color: var(--text-muted); font-size: 13px; white-space: nowrap; }
 .report__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .report__share-note:empty { display: none; }
-.dash-sessions__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.dash-sessions__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-top: 24px; }
 .dash-sessions__switch { display: flex; gap: 6px; }
 .sessions { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .session { background: var(--panel); border: 1px solid var(--hairline); }
@@ -1268,6 +1283,7 @@ select, input, textarea { max-width: 100%; }
   .session__links { flex-direction: row; gap: 16px; text-align: left; }
   .best-table th, .best-table td { padding-left: 6px; padding-right: 6px; font-size: 13px; }
   .best-table__car { max-width: 110px; }
+}
 
 /* ---- V1.0.5 WP-C: the "?" explanations, ready-made views, the Laps menu, a compact phone start ---- */
 .help-note { margin: 6px 0 0; }
@@ -1315,6 +1331,7 @@ select, input, textarea { max-width: 100%; }
 .session-note__text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); margin-top: 2px; }
 .session-note input, .session-note textarea { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
 .goal { display: grid; gap: 6px; }
+.goal > .btn { justify-self: start; }
 .goal__head { display: flex; gap: 10px; align-items: baseline; }
 .goal__target { font-size: 20px; }
 .goal__bar { height: 8px; background: var(--hairline); border-radius: 4px; overflow: hidden; }
@@ -1340,3 +1357,54 @@ select, input, textarea { max-width: 100%; }
   /* phone: the delta chart comes first; the note is in the Stint Analyzer's head */
   .analysis-lap__extras { display: none; }
 }
+
+/* ---- V1.0.6 WP-3: session kind badge, the compact Stint Analyzer list, the lap list's "Load older" ---- */
+.kind-badge { display: inline-block; font-size: 11px; line-height: 1; padding: 3px 8px; border: 1px solid var(--hairline); color: var(--text-muted); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.kind-badge--qualifying { color: var(--gold); border-color: var(--gold); }
+.kind-badge--race { color: var(--asphalt); background: var(--signal); border-color: var(--signal); font-weight: 700; }
+.slist__row--race { border-left: 3px solid var(--signal); }
+.slist__row .session__summary { cursor: default; }
+.slist__title { color: var(--text); text-decoration: none; }
+.slist__title:hover, .slist__title:focus-visible { color: var(--gold); text-decoration: underline; }
+.slist__status:empty { display: none; }
+.lap-filters { margin: 4px 0 12px; }
+.lap-filters label { display: inline-flex; align-items: center; gap: 6px; }
+.lap-filters .input { background: var(--asphalt); color: var(--text); border: 1px solid var(--hairline); padding: 4px 6px; font-family: var(--font-mono); max-width: 100%; }
+.picker__more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 4px; }
+.picker__more .subtitle { margin: 0; }
+
+/* ---------- V1.0.6 WP-4: leaderboard, training history, driver page ---------- */
+select.input, .training-pick select, .driver-progress__pick select, .board-filterbox select {
+  background: var(--asphalt); color: var(--text); border: 1px solid var(--hairline);
+  padding: 6px 8px; font-family: var(--font-mono); max-width: 100%; border-radius: var(--radius);
+}
+.board-filterbox { margin: 8px 0 12px; border: 1px solid var(--hairline); background: var(--panel); }
+.board-filterbox > summary { cursor: pointer; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.board-filterbox > summary:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+/* V1.0.6 (A12): display:flex on a summary removes the browser's triangle — draw an arrow so it is clear the box opens */
+.board-filterbox > summary::before, .driver-records__group > summary::before { content: "\25B8"; color: var(--text-muted); flex: none; width: 1em; }
+.board-filterbox[open] > summary::before, .driver-records__group[open] > summary::before { content: "\25BE"; }
+.board-filterbox > summary::-webkit-details-marker, .driver-records__group > summary::-webkit-details-marker { display: none; }
+.driver-records__count { margin-left: auto; }
+.board-filterbox__title { font-weight: 600; }
+.board-filterbox__active { color: var(--text-muted); font-size: 13px; }
+.board-filterbox[open] .board-filterbox__active { display: none; }
+.board-filterbox > .inline-form, .board-filterbox > .board-filters { padding: 0 12px 10px; }
+.timing-table td.col-date { white-space: nowrap; }
+.lb-car__livery { font-size: 0.8em; margin: 0; }
+.lb-car--inline { display: none; }
+@media (max-width: 700px) {
+  .timing-table .lb-car:not(.lb-car--inline) { display: none; }
+  .lb-car--inline { display: block; }
+}
+.driver-records__group { margin: 10px 0; border: 1px solid var(--hairline); background: var(--panel); }
+.driver-records__group > summary { cursor: pointer; padding: 8px 12px; display: flex; gap: 12px; align-items: baseline; font-family: var(--font-display); }
+.driver-records__group > summary:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.driver-records__count { color: var(--text-muted); font-size: 13px; font-family: var(--font-mono); }
+.driver-records__group > .timing-table { margin: 0; }
+.training-pick { margin: 0 0 12px; }
+.training-pick label { display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 4px; }
+.lb-car__model { white-space: nowrap; }
+.lb-car--inline .lb-car__model { font-size: 0.85em; color: var(--text-muted); }
+.board-filterbox > .inline-form.section { margin-top: 0; margin-bottom: 4px; }
+.board-filterbox > .board-filters { margin-top: 0; }

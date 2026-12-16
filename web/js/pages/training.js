@@ -10,6 +10,8 @@ import { el, formatLapTime } from "../core/format.js";
 import { locale, t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import { navigate, routeQuery } from "../core/router.js";
+import { api } from "../core/api.js";
+import { store } from "../core/state.js";
 import { chart, legend } from "../stints/chart.js";
 import { SERIES_COLORS } from "../core/chart_core.js";
 import { goalBox, formatGap } from "../core/goal.js";
@@ -21,13 +23,30 @@ const SECTOR_COLORS = SERIES_COLORS.slice(0, 3);
 
 export function sessionTypeLabel(type) {
   if (type >= 10 && type <= 13) return t("Race");
-  if (type >= 5 && type <= 8) return t("Qualification");
+  if (type >= 5 && type <= 8) return t("Qualifying");
   return t("Practice");
 }
 
 export function dayLabel(epoch) {
   if (!Number.isFinite(epoch)) return "—";
   return new Date(epoch * 1000).toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric" });
+}
+
+// V1.0.6 WP-4: the x axis shows the DAY of each session ("14 Dec"), not #1 … #5. Sessions stay evenly spaced
+// (one point each, so two sessions of one day are two points); the 2nd, 3rd … session of a day gets " · 2", " · 3"
+// so they can be told apart. The year (2 digits) joins in only where the sessions span more than one year.
+// -> one label per session, in the order of `sessions`.
+export function sessionAxisLabels(sessions) {
+  const years = new Set(sessions.map((s) => (Number.isFinite(s.started) ? new Date(s.started * 1000).getFullYear() : null)));
+  const withYear = years.size > 1;
+  const seen = new Map();
+  return sessions.map((s) => {
+    if (!Number.isFinite(s.started)) return "";
+    const day = new Date(s.started * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short", ...(withYear ? { year: "2-digit" } : {}) });
+    const n = (seen.get(day) || 0) + 1;
+    seen.set(day, n);
+    return n > 1 ? `${day} · ${n}` : day;
+  });
 }
 
 const gapCell = (value) => {
@@ -60,12 +79,13 @@ function charts(history, group) {
   const sessions = history.sessions;
   const s = chartSeries(sessions);
   // only real sessions get a label (with one session the axis also spans 0 and 2)
-  const xFormat = (x) => (Math.round(x) >= 1 && Math.round(x) <= sessions.length ? `#${Math.round(x)}` : "");
+  const labels = sessionAxisLabels(sessions);
+  const xFormat = (x) => (Math.round(x) >= 1 && Math.round(x) <= sessions.length ? labels[Math.round(x) - 1] : "");
   const tooltipTitle = (x) => {
     const row = sessions[Math.round(x) - 1];
-    return row ? `#${Math.round(x)} · ${dayLabel(row.started)} · ${sessionTypeLabel(row.session_type)}` : xFormat(x);
+    return row ? `#${Math.round(x)} · ${dayLabel(row.started)} · ${sessionTypeLabel(row.session_type)}` : "";
   };
-  const common = { legend: true, group, integerX: true, xFormat, tooltipTitle, xLabel: t("Session (oldest first)") };
+  const common = { legend: true, group, integerX: true, xFormat, tooltipTitle, xLabel: t("Date of the session (oldest first)") };
   const openBest = (m) => { if (m && m.lap) navigate(link.analysis({ a: m.lap })); };
   const goal = history.goal && history.goal.target_time ? [{ y: history.goal.target_time, label: t("Goal"), color: "#4CA771", dashed: true }] : [];
   const out = [];
@@ -118,17 +138,34 @@ function table(history, own) {
   return el("div", { class: "table-scroll" }, el("table", { class: "training-table" }, [el("thead", {}, head), el("tbody", {}, body)]));
 }
 
-export function drawHistory(container, history) {
+// V1.0.6 WP-4: the track + car combinations of the driver (most recently driven first) as a choice — shown on
+// every own history page, so the page is no dead end without a track in the address
+export function comboPicker(combos, history) {
+  if (!Array.isArray(combos) || combos.length < 2) return null;
+  const key = (c) => `${c.track_name}\u0000${c.car_model}`;
+  const select = el("select", { class: "input", id: "trainingCombo", "aria-label": t("Track and car") }, combos.map((c) =>
+    el("option", { value: key(c), ...(history && c.track_name === history.track_name && c.car_model === history.car_model ? { selected: "" } : {}) },
+      `${trackLabel(c.track_name, c.track_display)} · ${c.car_model || c.car_name} (${c.laps})`)));
+  select.addEventListener("change", () => {
+    const c = combos.find((x) => key(x) === select.value);
+    if (c) navigate(link.training({ track: c.track_name, car: c.car_model }));
+  });
+  return el("div", { class: "training-pick" }, [el("label", { for: "trainingCombo" }, t("Track and car")), select]);
+}
+
+export function drawHistory(container, history, combos = null) {
   container.innerHTML = "";
   const own = history.driver.own;
   const title = `${trackLabel(history.track_name)}${history.car_model ? ` · ${history.car_model}` : ""}`;
   container.appendChild(el("h1", {}, t("Training history")));
   container.appendChild(el("p", { class: "subtitle" }, `${title}${own ? "" : ` · ${history.driver.name || ""}`}`));
-  if (history.car_models.length > 1) {
-    const select = el("select", { "aria-label": t("Car") }, history.car_models.map((c) =>
+  const picker = history.driver.own ? comboPicker(combos, history) : null;
+  if (picker) container.appendChild(picker);
+  else if (history.car_models.length > 1) {
+    const select = el("select", { class: "input", id: "trainingCar", "aria-label": t("Car") }, history.car_models.map((c) =>
       el("option", { value: c.car_model, ...(c.car_model === history.car_model ? { selected: "" } : {}) }, `${c.car_model} (${tp("{0} lap", "{0} laps", c.laps)})`)));
     select.addEventListener("change", () => navigate(link.training({ track: history.track_name, car: select.value, driver: own ? undefined : history.driver.id })));
-    container.appendChild(el("div", { class: "inline-form" }, select));
+    container.appendChild(el("div", { class: "training-pick" }, [el("label", { for: "trainingCar" }, t("Car")), select]));
   }
   if (!history.sessions.length) {
     container.appendChild(el("div", { class: "empty-state" }, t("No sessions on this track and car yet.")));
@@ -145,7 +182,7 @@ export function drawHistory(container, history) {
   if (own) {
     container.appendChild(el("div", { class: "card" }, goalBox({
       trackName: history.track_name, carModel: history.car_model, goal: history.goal, best: sum.best, editable: true,
-      onChange: () => load(container, history.track_name, history.car_model, null),
+      onChange: () => load(container, history.track_name, history.car_model, null, combos),
     })));
   }
   const grid = el("div", { class: "training-grid" });
@@ -156,27 +193,55 @@ export function drawHistory(container, history) {
   container.appendChild(legend([{ label: t("Faster than the session before"), color: "#4CA771" }, { label: t("Slower"), color: SERIES_COLORS[0] }]));
 }
 
-async function load(container, trackName, carModel, driverId) {
-  let history;
+// the driver's own combinations (the choice at the top); a failure only leaves the choice away
+async function ownCombos(driverId) {
+  const id = driverId ? null : (store.getSession() || {}).driverId;
+  if (!id) return null;
   try {
-    [history] = await Promise.all([trainingApi.history({ trackName, carModel, driverId }), loadTrackNames().catch(() => null)]);
+    const data = await api.driverProgress(id);
+    return data && Array.isArray(data.combos) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+// `combos`: the choice's data or a promise of it (started alongside, so the page needs no chain of requests)
+async function load(container, trackName, carModel, driverId, combosOrPromise) {
+  let history;
+  let combos;
+  try {
+    [history, , combos] = await Promise.all([trainingApi.history({ trackName, carModel, driverId }), loadTrackNames().catch(() => null), combosOrPromise]);
   } catch (err) {
     container.innerHTML = "";
     container.appendChild(el("div", { class: "notice notice--error" }, err.message));
     return;
   }
-  drawHistory(container, history);
+  drawHistory(container, history, combos);
 }
 
 export async function renderTraining(container) {
   container.classList.add("panel--wide");
   const q = routeQuery();
   const track = q.get("track");
-  if (!track) {
-    container.appendChild(el("h1", {}, t("Training history")));
-    container.appendChild(el("div", { class: "empty-state" }, [t("Pick a track on the circuits page. "), el("a", { href: "/circuits" }, t("Circuits"))]));
+  const car = q.get("car");
+  const driver = q.get("driver") || null;
+  container.appendChild(el("div", { class: "notice page-loading" }, t("Loading …")));
+  const data = ownCombos(driver).then((d) => (d ? d.combos : null));
+  if (track) {
+    await load(container, track, car, driver, data);
     return;
   }
-  container.appendChild(el("div", { class: "notice page-loading" }, t("Loading …")));
-  await load(container, track, q.get("car"), q.get("driver") || null);
+  // V1.0.6 WP-4: the menu link has no track: the combination driven last (the first of the list), else an explanation
+  const combos = await data;
+  const last = combos && combos[0];
+  if (!last) {
+    container.innerHTML = "";
+    container.appendChild(el("h1", {}, t("Training history")));
+    container.appendChild(el("div", { class: "empty-state" }, [
+      t("No training history yet: a track and car need at least 2 valid laps. Drive a few laps, or pick a track on the circuits page. "),
+      el("a", { href: "/circuits" }, t("Circuits")),
+    ]));
+    return;
+  }
+  await load(container, last.track_name, last.car_model, driver, combos);
 }

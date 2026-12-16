@@ -46,6 +46,9 @@ datas.append((str(baked_edition), "."))  # read by client/edition.py
 # V0.9.4: the Garage16 icon (an angular "16") — for the windows the app opens (Tk, client/icon.py)
 datas.append((str(project_root / "client" / "assets" / "garage16.ico"), "client/assets"))
 datas.append((str(project_root / "client" / "assets" / "garage16.png"), "client/assets"))
+# V1.0.6: the logo in the window's header (drawn at the screen's scaling) and the fonts with their licences
+datas.append((str(project_root / "client" / "assets" / "garage16.svg"), "client/assets"))
+datas += [(str(path), "client/assets/fonts") for path in sorted((project_root / "client" / "assets" / "fonts").iterdir())]
 
 hiddenimports = (
     collect_submodules("client")          # everything imported lazily (e.g. setup_dialog)

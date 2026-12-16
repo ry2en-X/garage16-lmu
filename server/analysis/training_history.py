@@ -33,8 +33,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from server.analysis.lap_insights import OUTLIER_FRACTION, SESSION_GAP_SECONDS, group_sessions
+from server.analysis.session_cut import lap_dicts, read_cut
 from server.core.models import Lap, SessionNote, TrackGoal
-from server.laps.official import visible_filter
 
 MIN_PACE_LAPS = 3            # consistency needs at least this many pace laps
 MIN_LAPS_TO_DETREND = 5
@@ -55,16 +55,11 @@ def car_key(lap) -> Optional[str]:
 def read_rows(db: Session, driver_id: int, track_name: str, *, valid_only: bool = False) -> List[dict]:
     """The driver's laps on one track as the slim dicts group_sessions reads (all car models — a
     lap of another car between two laps splits a session, as in the Stint Analyzer)."""
-    stmt = select(Lap.id, Lap.lap_number, Lap.lap_time, Lap.is_valid, Lap.recorded_at, Lap.session_type,
-                  Lap.track_name, Lap.car_model, Lap.car_name, Lap.sector_times, Lap.track_temp)
-    stmt = stmt.where(Lap.driver_id == driver_id, Lap.track_name == track_name)
-    if valid_only:
-        stmt = stmt.where(visible_filter())
-    rows = db.execute(stmt.order_by(Lap.id.desc()).limit(MAX_ROWS)).all()
-    return [{"id": r.id, "lap_number": r.lap_number, "lap_time": r.lap_time, "is_valid": bool(r.is_valid),
-             "recorded_at": r.recorded_at, "session_type": r.session_type, "track_name": r.track_name,
-             "car_model": r.car_model or r.car_name, "sector_times": r.sector_times, "track_temp": r.track_temp}
-            for r in rows]
+    # V1.0.6 (A2): where a session begins is decided over ALL the driver's laps (not only this track's), so a lap on
+    # another track between two sessions on this one splits them, as in the Stint Analyzer
+    rows = read_cut(db, (Lap.sector_times, Lap.track_temp), driver_id, visible_only=valid_only, track_name=track_name,
+                    limit=MAX_ROWS)
+    return lap_dicts(rows, extra=("sector_times", "track_temp"))
 
 
 def session_of_lap(rows: Sequence[dict], lap_id: int) -> Optional[dict]:

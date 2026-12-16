@@ -112,6 +112,11 @@ export async function renderSetup(container) {
     ]),
   ]));
 
+  container.appendChild(el("p", { class: "subtitle", "data-discord-hint": "1" }, [
+    t("Want your team's bests and Garage16 Bests in your Discord server? "),
+    el("a", { href: "/discord" }, t("Discord guide →")),
+  ]));
+
   container.appendChild(el("h2", {}, t("If something does not work")));
   const problems = [
     [t("The client says the email is not confirmed yet"), t("Open the link in the confirmation email (check the spam folder). On the Account page you can send a new one.")],

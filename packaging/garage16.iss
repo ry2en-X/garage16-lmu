@@ -58,9 +58,12 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 ; V1.0.2: autostart is a choice in two steps — whether Garage16 starts with Windows at all, and
 ; if so whether its window opens or it starts minimized to the taskbar (Garage16.exe --minimized).
 ; The two sub-options are radio buttons; "open the window" is the default once autostart is ticked.
-Name: "startupentry"; Description: "Start Garage16 automatically when I log in to Windows"; GroupDescription: "Autostart:"; Flags: unchecked
-Name: "startupentry\window"; Description: "Open the Garage16 window"; Flags: exclusive
-Name: "startupentry\minimized"; Description: "Start minimized (only in the taskbar)"; Flags: exclusive unchecked
+; V1.0.6: asked only on a FIRST install (Check: IsFreshInstall). Since 1.0.6 the Garage16 window's settings switch autostart
+; on and off by writing the very same shortcut, so on an update the installer must not ask again or touch it — it would
+; put back its own remembered choice from the first install and undo what the driver set in the window since.
+Name: "startupentry"; Description: "Start Garage16 automatically when I log in to Windows"; GroupDescription: "Autostart:"; Flags: unchecked; Check: IsFreshInstall
+Name: "startupentry\window"; Description: "Open the Garage16 window"; Flags: exclusive; Check: IsFreshInstall
+Name: "startupentry\minimized"; Description: "Start minimized (only in the taskbar)"; Flags: exclusive unchecked; Check: IsFreshInstall
 
 [InstallDelete]
 ; The app's own program files only (PyInstaller's _internal folder), so that switching
@@ -68,9 +71,8 @@ Name: "startupentry\minimized"; Description: "Start minimized (only in the taskb
 ; files behind. Never anything outside {app}: the login (%USERPROFILE%\.garage16)
 ; and recorded laps (%LOCALAPPDATA%\Garage16) are not in here.
 Type: filesandordirs; Name: "{app}\_internal"
-; V1.0.2: the autostart shortcut is made fresh from this install's choice — without this, an update
-; with autostart switched off (or switched from window to minimized) would leave the old one behind.
-Type: files; Name: "{userstartup}\Garage16.lnk"
+; (V1.0.2 to 1.0.5 deleted the autostart shortcut here and made it again from the installer's choice. Not any more:
+; the shortcut belongs to the driver's choice in the Garage16 window, an update leaves it as it is.)
 
 [Files]
 Source: "..\dist\Garage16\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion createallsubdirs
@@ -78,8 +80,8 @@ Source: "..\dist\Garage16\*"; DestDir: "{app}"; Flags: recursesubdirs ignorevers
 [Icons]
 Name: "{autoprograms}\Garage16"; Filename: "{app}\Garage16.exe"
 Name: "{autodesktop}\Garage16"; Filename: "{app}\Garage16.exe"; Tasks: desktopicon
-Name: "{userstartup}\Garage16"; Filename: "{app}\Garage16.exe"; Tasks: startupentry\window
-Name: "{userstartup}\Garage16"; Filename: "{app}\Garage16.exe"; Parameters: "--minimized"; Tasks: startupentry\minimized
+Name: "{userstartup}\Garage16"; Filename: "{app}\Garage16.exe"; Tasks: startupentry\window; Check: IsFreshInstall
+Name: "{userstartup}\Garage16"; Filename: "{app}\Garage16.exe"; Parameters: "--minimized"; Tasks: startupentry\minimized; Check: IsFreshInstall
 
 [Run]
 Filename: "{app}\Garage16.exe"; Description: "Start Garage16 now"; Flags: postinstall nowait skipifsilent
@@ -88,3 +90,22 @@ Filename: "{app}\Garage16.exe"; Description: "Start Garage16 now"; Flags: postin
 ; login (%USERPROFILE%\.garage16) and recorded laps (%LOCALAPPDATA%\Garage16)
 ; live OUTSIDE the install folder, so uninstalling or updating never
 ; touches them.
+
+[Code]
+const
+  // The registry key Inno Setup writes for this AppId (a per-user install: HKCU). The braces are the AppId's own.
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E2B0C3A-9F41-4D7B-8C55-2A7D1B9E4F10}_is1';
+
+// True on the first installation, False when Garage16 is already installed (an update, or a switch of the edition).
+function IsFreshInstall: Boolean;
+begin
+  Result := not RegKeyExists(HKCU, UninstallKey);
+end;
+
+// The autostart shortcut may have been made by the Garage16 window and not by this installer, so the uninstaller
+// would not know it: remove it with the program (it would point at nothing).
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    DeleteFile(ExpandConstant('{userstartup}\Garage16.lnk'));
+end;

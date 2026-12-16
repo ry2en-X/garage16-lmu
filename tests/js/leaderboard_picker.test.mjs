@@ -72,10 +72,10 @@ assert.notEqual($("layoutSelect").parentElement.style.display, "none");
 assert.deepEqual(labels($("layoutSelect")), ["Fuji Speedway - Classic · 5 laps", "Fuji Speedway · 1 lap"]);   // V1.0.4: most laps first
 assert.equal($("layoutSelect").value, "Fuji Speedway - Classic"); // the most-driven variant is preselected
 
-// 3. ALL six classes are offered, with what has laps
+// 3. V1.0.6 WP-4: only the classes with laps are offered (before: all six, the empty ones marked "no laps yet")
 const classLabels = labels($("classSelect")).filter((l) => l !== "Choose…");
-assert.deepEqual(classLabels.map((l) => l.split(" · ")[0]), CLASSES);
-assert.ok(classLabels[0].includes("5 laps") && classLabels[5].includes("no laps yet"));
+assert.deepEqual(classLabels.map((l) => l.split(" · ")[0]), ["Hypercar"]);
+assert.ok(classLabels[0].includes("5 laps"));
 
 // 4. picking a class and searching queries the chosen layout + readable class name
 calls.length = 0;
@@ -85,13 +85,15 @@ await settle();
 assert.ok(calls.some((c) => c.startsWith("/api/v1/public/leaderboards/class/Fuji%20Speedway%20-%20Classic/Hypercar")), calls.join("\n"));
 assert.ok(root.textContent.includes("Jordan Example"));
 
-// 5. a known track with no laps is selectable: friendly hint + every class still listed
+// 5. a known track with no laps is selectable: friendly hint
 $("trackSearch").value = "monza";
 $("trackSearch").dispatchEvent(new dom.window.Event("input"));
 await settle(500);
 assert.equal($("venueSelect").value, "Monza");
 assert.ok(root.textContent.includes("No laps recorded at Monza yet"));
-assert.deepEqual(labels($("classSelect")).filter((l) => l !== "Choose…").map((l) => l.split(" · ")[0]), CLASSES);
+// V1.0.6 WP-4: no class has laps here: none is offered, the select says so
+assert.deepEqual(labels($("classSelect")), ["No classes with laps yet"]);
+assert.equal($("classSelect").disabled, true);
 
 // 6. a search with no match says so plainly instead of leaving a broken form
 $("trackSearch").value = "zzzz";

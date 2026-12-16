@@ -151,19 +151,21 @@ def _event_runs(mask: np.ndarray, t: np.ndarray) -> List[Tuple[int, int]]:
     return [(a, b) for a, b in merged if t[b - 1] - t[a] >= EVENT_MIN_SECONDS]
 
 
-def wheel_events(series: "LapSeries") -> List[dict]:
-    """[{"type": "lockup"|"wheelspin", "wheel", "at", "until", "t", "seconds", "peak"}],
-    ordered along the lap. Needs the wheel-slip channels (clients 0.9.0+)."""
+def _wheel_events(series: "LapSeries") -> Tuple[List[dict], bool]:
+    """Every lock-up and wheelspin event of the lap (ordered along the lap, not cut), and whether ANY wheel had a
+    usable slip ratio at all (False: the file has no wheel-slip channels — nothing was measured)."""
     from server.analysis.telemetry_channels import _slip_ratio
 
     raw, t, dist = series.raw, series.raw["t"], series.dist
     brake = np.nan_to_num(raw.get("brake", np.zeros(len(t))))
     throttle = np.nan_to_num(raw.get("throttle", np.zeros(len(t))))
     events: List[dict] = []
+    measured = False
     for pos in WHEEL_POSITIONS:
         slip = _slip_ratio(raw, pos)
         if slip is None:
             continue
+        measured = True
         finite = np.isfinite(slip)
         for kind, mask, pick in (
             ("lockup", finite & (slip <= LOCK_SLIP_PCT) & (brake >= LOCK_MIN_BRAKE), np.nanmin),
@@ -176,4 +178,21 @@ def wheel_events(series: "LapSeries") -> List[dict]:
                     "peak": round(float(pick(slip[start:end])), 1),
                 })
     events.sort(key=lambda e: (e["at"], e["wheel"]))
-    return events[:MAX_WHEEL_EVENTS]
+    return events, measured
+
+
+def wheel_events(series: "LapSeries") -> List[dict]:
+    """[{"type": "lockup"|"wheelspin", "wheel", "at", "until", "t", "seconds", "peak"}],
+    ordered along the lap. Needs the wheel-slip channels (clients 0.9.0+)."""
+    return _wheel_events(series)[0][:MAX_WHEEL_EVENTS]
+
+
+def lock_spots(series: "LapSeries") -> Optional[List[dict]]:
+    """V1.0.6: the lock-ups of the lap that are stored per lap — [{"wheel", "at", "until", "peak"}] along the lap,
+    the same measurement as wheel_events. None when the file has no usable wheel-slip channels (nothing was
+    measured: NOT the same as "nothing locked", which is an empty list)."""
+    events, measured = _wheel_events(series)
+    if not measured:
+        return None
+    return [{k: e[k] for k in ("wheel", "at", "until", "peak")}
+            for e in events if e["type"] == "lockup"][:MAX_WHEEL_EVENTS]

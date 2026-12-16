@@ -36,6 +36,27 @@ def test_client_update_and_migration_settings_reach_the_server_container():
         assert var in env, var
 
 
+def test_every_setting_documented_in_env_example_reaches_a_container():
+    """V1.0.6: GARAGE16_DISCORD_INVITE_URL stood in .env.example since V1.0.4, but compose passed it to nobody — the footer
+    link was missing whatever .env said. A new setting must arrive, or be listed here with the reason."""
+    tuning = {"GARAGE16_WORKERS",                                            # 1 on purpose: the rate limiter is per process
+              "GARAGE16_DB_POOL_SIZE", "GARAGE16_DB_MAX_OVERFLOW",           # tuning for a bigger server: add to compose then
+              "GARAGE16_RATELIMIT_REGISTER_MAX", "GARAGE16_RATELIMIT_REGISTER_WINDOW",
+              "GARAGE16_RATELIMIT_UPLOAD_MAX", "GARAGE16_RATELIMIT_UPLOAD_WINDOW"}
+    passed = set()
+    for service in COMPOSE["services"].values():
+        passed |= set(service.get("environment") or {})
+    documented = set(re.findall(r"^#?\s*(GARAGE16_[A-Z0-9_]+)=", ENV_EXAMPLE, re.MULTILINE))
+    assert documented - passed - tuning == set()
+
+
+def test_the_discord_invite_and_the_background_switches_reach_the_server():
+    env = COMPOSE["services"]["server"]["environment"]
+    assert env["GARAGE16_DISCORD_INVITE_URL"] == "${GARAGE16_DISCORD_INVITE_URL:-${LMU_GARAGE_DISCORD_INVITE_URL:-}}"
+    for var in ("GARAGE16_BACKGROUND_TASKS", "GARAGE16_AUTO_RELEASE_INTERVAL_S", "GARAGE16_PREWARM_DELAY_S", "GARAGE16_REFRESH_FIGURES"):
+        assert ":-" in env[var], f"{var} needs a default: an empty value must never switch something off by accident"
+
+
 def test_data_services_restart_after_a_nas_reboot_and_use_named_volumes():
     for name in ("db", "server"):
         assert COMPOSE["services"][name]["restart"] == "unless-stopped"

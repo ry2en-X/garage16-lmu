@@ -1,4 +1,4 @@
-# Quality — what is checked, how, and what is not yet proven (V1.0.1)
+# Quality — what is checked, how, and what is not yet proven (V1.0.6)
 
 ## The release gate
 
@@ -151,6 +151,16 @@ V0.9.9 — the new security-critical modules, measured over the whole suite in t
 crash paths were new — the floor caught it; tests that make each step crash on purpose fixed it).
 Floors set from these, rounded down. Coverage only says a line ran; the mutation check below says
 whether a test would notice it being wrong.
+
+V1.0.6 — the window tests of the desktop client run in child processes (xvfb) that nobody measured, so
+`client/gui/*.py` counted as 0 % and the whole-tree figure fell below its floor. Now `.coveragerc` has
+`parallel = True` (every process writes its own data file); the release gate names the configuration in
+`GARAGE16_COVERAGE_RC`, `tests/helpers/coverage_env.py` `gui_env()` turns it into `COVERAGE_PROCESS_START` for
+exactly those children (not for the server, Alembic or backup children), and
+`scripts/release/release_check.py` runs `coverage combine` before the report. It deletes the old
+`.coverage*` data files of the report directory first, never `.coveragerc`. The floors are unchanged and no
+file is excluded (`tests/deploy/test_v106_coverage_children.py`). Outside the release gate nothing is measured
+and the test environment stays as it was.
 
 Below the goal since V0.9.8:
 

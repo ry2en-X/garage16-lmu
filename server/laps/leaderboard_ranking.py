@@ -42,6 +42,8 @@ def ranked_leaderboard(
             Lap.is_valid,
             Lap.uploaded_at,
             Lap.client_version,
+            Lap.car_model,
+            Lap.car_name,
             func.row_number()
             .over(partition_by=Lap.driver_id, order_by=(Lap.lap_time.asc(), Lap.id.asc()))
             .label("rank"),
@@ -53,7 +55,7 @@ def ranked_leaderboard(
     stmt = (
         select(
             ranked.c.id, ranked.c.driver_id, ranked.c.lap_time, ranked.c.sector_times, ranked.c.is_valid,
-            ranked.c.uploaded_at, ranked.c.client_version, Driver.display_name,
+            ranked.c.uploaded_at, ranked.c.client_version, Driver.display_name, ranked.c.car_model, ranked.c.car_name,
         )
         .join(Driver, Driver.id == ranked.c.driver_id)
         .where(ranked.c.rank == 1)
@@ -74,8 +76,10 @@ def ranked_leaderboard(
             data_level=data_level_for_client_version(client_version),
             best_sectors=best.get(driver_id, (None, None))[0],
             theoretical_best=_theoretical(best.get(driver_id, (None, None))[0], lap_time) if sectors else None,
+            car_model=car_model,
+            car_name=car_name,
         )
-        for lap_id, driver_id, lap_time, sector_times, is_valid, uploaded_at, client_version, display_name in rows
+        for lap_id, driver_id, lap_time, sector_times, is_valid, uploaded_at, client_version, display_name, car_model, car_name in rows
     ]
 
 

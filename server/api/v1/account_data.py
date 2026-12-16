@@ -179,11 +179,14 @@ def export_my_data(
         # What the server stored of each received original, and the audit events about them
         lap_files=[{"lap_id": lap.id, "sha256": lap.telemetry_hash, "bytes": lap.telemetry_bytes,
                     "uploaded_at": _iso(lap.uploaded_at), "request_id": lap.upload_request_id,
-                    "review_status": lap.review_status} for lap in laps],
+                    "review_status": lap.review_status,
+                    # V1.0.6: where wheels locked under braking (null: not computed)
+                    "lock_spots": lap.lock_spots} for lap in laps],
         audit_events=audit_for_driver(db, driver.id),
         terms_accepted_at=_iso(driver.terms_accepted_at),
         terms_version=driver.terms_version,
         devices=[{"name": d.name, "created_at": _iso(d.created_at), "last_used_at": _iso(d.last_used_at),
+                  "client_version": d.client_version, "last_upload_at": _iso(d.last_upload_at),
                   "revoked_at": _iso(d.revoked_at)}
                  for d in db.query(DeviceToken).filter(DeviceToken.driver_id == driver.id).order_by(DeviceToken.id)],
         api_keys=[{"name": k.name, "prefix": k.prefix, "created_at": _iso(k.created_at),

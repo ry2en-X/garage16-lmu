@@ -54,7 +54,7 @@ from server.core.database import Base, SessionLocal, engine
 from server.core.versioning import is_client_outdated
 from server.core.env import env
 
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 
 
 def _configure_logging() -> None:
@@ -143,7 +143,19 @@ async def _lifespan(_app):
     if workers > 1:
         logger.warning("GARAGE16_WORKERS=%d: rate limits and the analysis cache are per worker process "
                        "(each worker allows the full limit) — see server/core/rate_limit.py", workers)
-    yield
+    # V1.0.6: the automatic release of reviewed laps and the warm-up of the circuit outlines run in the
+    # background (server/ops/background.py) — the start does not wait for either
+    from server.ops import background
+
+    tasks = None
+    if background.enabled():
+        tasks = background.BackgroundTasks()
+        tasks.start()
+    try:
+        yield
+    finally:
+        if tasks is not None:
+            await tasks.shutdown()
 
 
 class _RedactLlmKey(logging.Filter):

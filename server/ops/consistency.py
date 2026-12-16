@@ -40,6 +40,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from server.analysis.lap_insights import INSIGHTS_VERSION
+from server.analysis.lock_history import spots_for_file
 from server.core.config import settings
 from server.core.models import Driver, Lap, LapReport, RecordEvent, Team, TeamMembership
 from server.laps import integrity
@@ -281,6 +282,11 @@ def recompute_figures(db: Session, lap_ids: Optional[List[int]] = None, limit: O
             if "session" in stats and "session" not in new:
                 new["session"] = stats["session"]
             lap.lap_stats = new
+            # V1.0.6: the lock-up spots per lap (migration 0025) are filled in on the same way; a file
+            # that cannot give them keeps what the lap had (NULL stays "not computed")
+            spots = spots_for_file(path)
+            if spots is not None:
+                lap.lock_spots = spots
             done += 1
             uncommitted += 1
             if batch and done % batch == 0:

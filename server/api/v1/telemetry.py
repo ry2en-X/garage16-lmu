@@ -48,16 +48,18 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     UploadFile,
     status,
 )
 from pydantic import ValidationError
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
+from server.analysis.lock_history import spots_for_file
 from server.catalog.catalog import canonical_class, track_matches_query
 from server.core.config import settings
 from server.core.crypto import decrypt_secret
@@ -66,8 +68,10 @@ from server.core.models import Driver, Lap, LapReport
 from server.core.rate_limit import rate_limit
 from server.core.security import verify_hmac
 from server.core.storage import StorageOutside, telemetry_storage_dir
+from server.accounts.client_versions import remember_device_version
 from server.core.versioning import data_level_for_client_version, is_client_outdated
 from server.laps import fair_play, integrity
+from server.laps.facets import lap_facets
 from server.laps.lap_check import (
     check_lap,
     identity_fields,
@@ -177,6 +181,9 @@ def upload_lap(
         except Exception:  # noqa: BLE001
             pass
         record_upload(request_id=request_id, driver_id=driver_id, started=started, **info, **kw)
+        # V1.0.6 WP-2: the connected PC remembers its client version (old driver tokens have no PC)
+        remember_device_version(getattr(request.state, "device_token_id", None), info.get("client_version"),
+                                uploaded=kw.get("outcome") in ("accepted", "duplicate"))
 
     try:
         # Rows and file are written under the shared write lock — a backup (which takes it
@@ -319,7 +326,8 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
     )
     if existing is not None:
         tmp_path.unlink(missing_ok=True)
-        return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file")
+        return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file",
+                              is_valid=existing.is_valid, personal_best=False)
 
     # --- 5b. V1.0.4: the same lap recorded twice (Garage16 running twice on one PC — autostart plus a
     #     manual start, or two installations). The files differ by a few samples, so the hash check
@@ -331,7 +339,8 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
         tmp_path.unlink(missing_ok=True)
         logger.warning("Driver %s uploaded lap %s of %s a second time (other file) — Garage16 running twice?",
                        driver.id, metadata.lap_number, metadata.track_name)
-        return UploadResponse(status="ok", lap_id=twin.id, duplicate=True, duplicate_of="same_lap")
+        return UploadResponse(status="ok", lap_id=twin.id, duplicate=True, duplicate_of="same_lap",
+                              is_valid=twin.is_valid, personal_best=False)
 
     # --- 6. Move to final content-addressed path ---
     # P0-2: Always use .parquet — never trust the client-supplied filename
@@ -382,6 +391,8 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
             lap_context=metadata.lap_context.model_dump(exclude_none=True) if metadata.lap_context else None,
             review_status=check.review_status,
             lap_stats=check.stats or None,
+            # V1.0.6: where wheels locked under braking (None: no wheel-slip channels in the file)
+            lock_spots=spots_for_file(dest_path),
             started_at=metadata.started_at,
             recorded_at=metadata.recorded_at,
             ambient_temp=metadata.ambient_temp,
@@ -407,7 +418,8 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
                 .filter(Lap.driver_id == driver.id, Lap.telemetry_hash == actual_hash)
                 .one()
             )
-            return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file")
+            return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file",
+                              is_valid=existing.is_valid, personal_best=False)
 
         # The server's MAC over the lap's identity, file hash, size and lap time
         lap.integrity_mac = integrity.lap_mac(lap)
@@ -451,7 +463,18 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
         pass
 
     db.refresh(lap)
-    return UploadResponse(status="ok", lap_id=lap.id, duplicate=False)
+    # "WR" is the Garage16 Best event, "PR" the personal best (records.py) — the same results the Discord
+    # announcement uses; a lap held for review or not official sets neither (evaluate_and_record returns [])
+    return UploadResponse(status="ok", lap_id=lap.id, duplicate=False,
+                          garage16_best=any(e.record_type == "WR" for e in records),
+                          is_valid=bool(lap.is_valid), personal_best=any(e.record_type == "PR" for e in records))
+
+
+@router.get("/facets")
+def my_lap_facets(driver: Driver = Depends(get_current_driver), db: Session = Depends(get_db)) -> dict:
+    """V1.0.6 WP-3: what you have driven — [{track_name, car_model, session_type, laps}], one row per
+    combination, over ALL your laps (the lap picker's track and car filters offer older laps too)."""
+    return {"facets": lap_facets(db, driver.id, own=True)}
 
 
 @router.get("", response_model=List[LapSummary])
@@ -460,11 +483,15 @@ def list_my_laps(
     car_name: Optional[str] = None,
     limit: int = 100,
     offset: int = 0,
+    car_model: Optional[str] = Query(default=None, max_length=100, description="V1.0.6: the car model (or livery name), exact"),
+    exact: bool = Query(default=False, description="V1.0.6: track_name is an exact track name, not a search"),
     driver: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
 ) -> List[LapSummary]:
     query = db.query(Lap).filter(Lap.driver_id == driver.id)
-    if track_name:
+    if track_name and exact is True:
+        query = query.filter(Lap.track_name == track_name)
+    elif track_name:
         # A search, not an exact match — case-insensitive, and
         # venue-aware ("fuji" finds every Fuji layout). An exact raw name
         # still matches itself, so callers passing a full name are unaffected.
@@ -473,7 +500,10 @@ def list_my_laps(
         query = query.filter(Lap.track_name.in_(wanted)) if wanted else query.filter(Lap.id < 0)
     if car_name:
         query = query.filter(Lap.car_name == car_name)
-    laps = query.order_by(Lap.uploaded_at.desc()).offset(max(offset, 0)).limit(min(limit, 500)).all()
+    if isinstance(car_model, str) and car_model:
+        query = query.filter(or_(Lap.car_model == car_model, Lap.car_name == car_model))
+    # V1.0.6: the id as a tie-break, so that paging by offset never repeats or skips a lap of one upload batch
+    laps = query.order_by(Lap.uploaded_at.desc(), Lap.id.desc()).offset(max(offset, 0)).limit(min(limit, 500)).all()
     return [
         LapSummary(
             id=lap.id,

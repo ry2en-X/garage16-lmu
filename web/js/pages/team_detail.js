@@ -11,7 +11,7 @@ import { renderSignInPrompt } from "./auth.js";
 import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { link } from "../core/link.js";
-import { setTitle } from "../core/router.js";
+import { navigate, setTitle } from "../core/router.js";
 export async function renderTeamDetail(container, teamId) {
   if (!store.isSignedIn()) {
     renderSignInPrompt(container, t("Sign in to view this team."));
@@ -213,7 +213,7 @@ async function renderTeamLeaderboard(teamId) {
     trackSelect.appendChild(el("option", { value: "" }, withLaps.length ? t("Choose a track…") : q ? t("No driven track matches \"{0}\"", [q]) : t("No laps uploaded yet")));
     withLaps.forEach((v) => {
       const group = el("optgroup", { label: v.venue });
-      v.layouts.forEach((l) => group.appendChild(el("option", { value: l.track_name }, l.track_name)));
+      v.layouts.forEach((l) => group.appendChild(el("option", { value: l.track_name }, trackLabel(l.track_name))));
       trackSelect.appendChild(group);
     });
     return withLaps;

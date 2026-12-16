@@ -125,7 +125,7 @@ export const ROUTES = [
   {
     // V1.0.5 WP-G: training history of one track + car model (a link "Verlauf" from the dashboard, stints, circuits)
     name: "training", load: mod("../pages/training.js", "renderTraining"), title: () => t("Training history"), auth: true,
-    paths: ["/training/:track", "/training/:track/:car"],
+    paths: ["/training", "/training/:track", "/training/:track/:car"],   // V1.0.6 WP-4: "/training" = the combination driven last
     query: async (p, search) => {
       const q = new URLSearchParams(search);
       const track = await trackForSlug(p.track);
@@ -156,6 +156,8 @@ export const ROUTES = [
   { name: "account", paths: ["/account"], load: mod("../pages/account.js", "renderAccount"), title: () => t("Account") },
   { name: "download", paths: ["/download"], load: mod("../pages/download.js", "renderDownload"), title: () => t("Download") },
   { name: "setup", paths: ["/setup"], load: mod("../pages/setup.js", "renderSetup"), title: () => t("Setup guide") },
+  // V1.0.6 WP-5: the Discord guide (bring the bot to a server); nav "setup": no menu entry of its own
+  { name: "discord", paths: ["/discord"], load: mod("../pages/discord.js", "renderDiscord"), title: () => t("Discord guide"), nav: "setup" },
   { name: "admin", paths: ["/admin"], load: mod("../pages/admin.js", "renderAdmin"), title: () => t("Admin") },
   { name: "imprint", paths: ["/impressum"], load: mod("../pages/legal.js", "renderLegal"), title: () => t("Legal notice"), nav: "legal", tab: "imprint" },
   { name: "privacy", paths: ["/datenschutz"], load: mod("../pages/legal.js", "renderLegal"), title: () => t("Privacy policy"), nav: "legal", tab: "privacy" },

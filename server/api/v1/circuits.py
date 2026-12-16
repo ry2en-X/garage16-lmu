@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import threading
+import time
 from collections import OrderedDict
 from typing import Dict, List, Optional, Sequence
 
@@ -11,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
-from server.analysis.lap_access import _lap_for_viewer, _telemetry_file
+from server.analysis.lap_access import StorageNotReadable, _lap_for_viewer, _telemetry_file, read_only_access
 from server.analysis.lap_insights import (
     condition_class,
     conditions_summary,
@@ -19,6 +21,7 @@ from server.analysis.lap_insights import (
     theoretical_best,
 )
 from server.analysis.racing_line import resolve_mirror, track_xy
+from server.analysis.session_cut import lap_dicts, read_cut, read_session
 from server.analysis.telemetry_analysis import (
     AnalysisError,
     json_series,
@@ -30,6 +33,7 @@ from server.catalog.catalog import (
     canonical_class,
     known_venue_names,
     venue_for,
+    venue_full_name,
     venue_matches_query,
 )
 from server.core.database import get_db
@@ -39,6 +43,7 @@ from server.core.versioning import data_level_for_client_version
 from server.laps.official import official_filter, visible_filter
 
 router = APIRouter(tags=["analysis"])
+logger = logging.getLogger("garage16.circuits")
 
 
 
@@ -64,6 +69,7 @@ def driver_laps(
     track_name: Optional[str] = Query(default=None, max_length=200),
     car_model: Optional[str] = Query(default=None, max_length=100),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=100_000, description="V1.0.6: skip the fastest laps already shown"),
     viewer: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
@@ -80,11 +86,13 @@ def driver_laps(
         stmt = stmt.where(Lap.track_name == track_name)
     if car_model:
         stmt = stmt.where(Lap.car_model == car_model)
-    laps = db.execute(stmt.order_by(Lap.lap_time.asc(), Lap.id.asc()).limit(limit)).scalars().all()
+    off = offset if isinstance(offset, int) else 0
+    laps = db.execute(stmt.order_by(Lap.lap_time.asc(), Lap.id.asc()).offset(off).limit(limit + 1)).scalars().all()
     return {
         "driver_id": driver_id,
         "driver_name": target.display_name,
-        "laps": [_lap_row(lap) for lap in laps],
+        "laps": [_lap_row(lap) for lap in laps[:limit]],
+        "has_more": len(laps) > limit,   # V1.0.6: the next page starts at offset + limit
     }
 
 
@@ -149,6 +157,7 @@ def circuits(q: Optional[str] = Query(default=None, max_length=100), db: Session
             continue
         cards.append({
             "venue": venue,
+            "venue_full": venue_full_name(venue),
             "lap_count": sum(item["lap_count"] for item in layouts),
             "layouts": layouts,
         })
@@ -189,6 +198,58 @@ def _outline_from_lap(lap: Lap, points: int = OUTLINE_POINTS) -> dict:
     }
 
 
+class _Flight:
+    """One outline being computed right now (V1.0.6): everybody else who needs it waits for this one."""
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.outline: Optional[dict] = None
+        self.error: Optional[BaseException] = None
+
+
+_OUTLINE_FLIGHTS: Dict[tuple, _Flight] = {}
+OUTLINE_WAIT_S = 120.0
+
+
+def _outline_once(key: tuple, lap: Lap, points: int) -> dict:
+    """The outline of `lap` for the cache key `key` — computed by ONE caller however many ask at the same
+    time (the first call after a restart used to read the same lap file once per request); the others wait
+    for that result. An error goes to everybody who waited for it. A waiter that hears nothing for
+    OUTLINE_WAIT_S computes it itself (never a deadlock)."""
+    with _OUTLINE_CACHE_LOCK:
+        cached = _OUTLINE_CACHE.get(key)
+        if cached is not None:
+            _OUTLINE_CACHE.move_to_end(key)
+            return cached
+        flight = _OUTLINE_FLIGHTS.get(key)
+        leader = flight is None
+        if leader:
+            flight = _OUTLINE_FLIGHTS[key] = _Flight()
+    if not leader:
+        if flight.done.wait(OUTLINE_WAIT_S):
+            if isinstance(flight.error, StorageNotReadable):   # the warm-up (read only) failed, an ordinary call may not
+                return _outline_from_lap(lap, points)
+            if flight.error is not None:
+                raise flight.error
+            return flight.outline
+        return _outline_from_lap(lap, points)
+    try:
+        outline = _outline_from_lap(lap, points)
+        with _OUTLINE_CACHE_LOCK:
+            _OUTLINE_CACHE[key] = outline
+            while len(_OUTLINE_CACHE) > _OUTLINE_CACHE_SIZE:
+                _OUTLINE_CACHE.popitem(last=False)
+        flight.outline = outline
+        return outline
+    except BaseException as exc:
+        flight.error = exc
+        raise
+    finally:
+        with _OUTLINE_CACHE_LOCK:
+            _OUTLINE_FLIGHTS.pop(key, None)
+        flight.done.set()
+
+
 def _outline_for_track(db: Session, track_name: str, points: int = OUTLINE_POINTS) -> dict:
     """The outline of a layout from its fastest valid lap that has position data; HTTPException 404
     when there is none."""
@@ -201,25 +262,54 @@ def _outline_for_track(db: Session, track_name: str, points: int = OUTLINE_POINT
     last_error = "No lap with usable position data."
     for lap in candidates:
         key = (lap.track_name, lap.id) if points == OUTLINE_POINTS else (lap.track_name, lap.id, points)
-        with _OUTLINE_CACHE_LOCK:
-            cached = _OUTLINE_CACHE.get(key)
-            if cached is not None:
-                _OUTLINE_CACHE.move_to_end(key)
-                return cached
         try:
-            outline = _outline_from_lap(lap, points)
+            return _outline_once(key, lap, points)
         except HTTPException as exc:  # file gone / outside storage: try the next lap
             last_error = str(exc.detail)
             continue
         except AnalysisError as exc:
             last_error = str(exc)
             continue
-        with _OUTLINE_CACHE_LOCK:
-            _OUTLINE_CACHE[key] = outline
-            while len(_OUTLINE_CACHE) > _OUTLINE_CACHE_SIZE:
-                _OUTLINE_CACHE.popitem(last=False)
-        return outline
     raise HTTPException(status.HTTP_404_NOT_FOUND, last_error)
+
+
+def prewarm_outlines(stop: Optional[threading.Event] = None, limit: int = _OUTLINE_CACHE_SIZE,
+                     pause_s: float = 0.0) -> dict:
+    """V1.0.6: the outlines the circuit cards ask for (CARD_POINTS), computed after the start in the
+    background — the first /circuits/cards after a restart read one lap file per layout and was slow.
+    Busiest layouts first, at most `limit` (what the cache holds), one after the other in their own short
+    session; `stop` ends it between two layouts. A layout that fails is skipped and logged, never an error.
+    V1.0.6 WP-11 (A3): read only — it never puts a lap into quarantine — and it stops at the first file that is missing or
+    unreadable (the storage is not there). Returns {"warmed", "failed", "layouts", "aborted"}."""
+    from server.core.database import SessionLocal
+
+    with SessionLocal() as db:
+        names = [name for (name,) in db.execute(
+            select(Lap.track_name).where(visible_filter()).group_by(Lap.track_name)
+            .order_by(func.count(Lap.id).desc(), Lap.track_name).limit(limit)).all()]
+    warmed = failed = 0
+    aborted = False
+    for name in names:
+        if stop is not None and stop.is_set():
+            break
+        try:
+            with SessionLocal() as db, read_only_access():   # V1.0.6 (A3): only reads, never a quarantine
+                _outline_for_track(db, name, CARD_POINTS)
+            warmed += 1
+        except StorageNotReadable as exc:
+            logger.error("Warming the circuit outlines stopped at %s: a telemetry file is %s (is the storage "
+                         "folder mounted?). No lap was changed.", name, exc)
+            aborted = True
+            break
+        except HTTPException:   # no lap with position data: the cards say so themselves
+            failed += 1
+        except Exception:  # noqa: BLE001 — warming is an optimisation, never a reason to stop
+            logger.exception("Warming the outline of %s failed", name)
+            failed += 1
+        if pause_s:
+            time.sleep(pause_s)
+    logger.info("Circuit outlines warmed: %d of %d layouts (%d without an outline)", warmed, len(names), failed)
+    return {"warmed": warmed, "failed": failed, "layouts": len(names), "aborted": aborted}
 
 
 @router.get("/circuits/outline")
@@ -368,18 +458,9 @@ def driving_sessions(
     without a pause longer than 15 minutes — with robust consistency figures (median,
     spread of the clean laps, how many within 0.5 s of the best), the lap-time trend over
     the stint, and fuel / virtual energy / tyre wear per lap. Your own laps only."""
-    stmt = select(Lap).where(Lap.driver_id == viewer.id)
-    if track_name:
-        stmt = stmt.where(Lap.track_name == track_name)
-    if car_model:
-        stmt = stmt.where(Lap.car_model == car_model)
-    laps = db.execute(stmt.order_by(Lap.id.desc()).limit(1500)).scalars().all()
-    sessions = group_sessions([
-        {"id": lap.id, "lap_number": lap.lap_number, "lap_time": lap.lap_time, "is_valid": lap.is_valid,
-         "recorded_at": lap.recorded_at, "session_type": lap.session_type, "track_name": lap.track_name,
-         "car_model": lap.car_model or lap.car_name, "stats": lap.lap_stats}
-        for lap in laps
-    ])
+    # V1.0.6 (A2): the sessions are cut over all of your laps, then the track / car filter acts
+    rows = read_cut(db, (Lap.lap_stats,), viewer.id, track_name=track_name, car_model=car_model, limit=1500)
+    sessions = group_sessions([{**lap, "stats": row.lap_stats} for lap, row in zip(lap_dicts(rows), rows)])
     return {"sessions": sessions[:limit], "total": len(sessions)}
 
 
@@ -468,15 +549,9 @@ def lap_sectors(
     if lap.driver_id != viewer.id:
         stmt = stmt.where(visible_filter())
     laps = db.execute(stmt.order_by(Lap.id.desc()).limit(1500)).scalars().all()
-    by_id = {row.id: row for row in laps}
-    sessions = group_sessions([
-        {"id": row.id, "lap_number": row.lap_number, "lap_time": row.lap_time, "is_valid": row.is_valid,
-         "recorded_at": row.recorded_at, "session_type": row.session_type, "track_name": row.track_name,
-         "car_model": row.car_model or row.car_name, "stats": None}
-        for row in laps
-    ])
-    session = next((s for s in sessions if any(item["id"] == lap.id for item in s["laps"])), None)
-    session_rows = [by_id[item["id"]] for item in session["laps"]] if session else [lap]
+    # V1.0.6 (A2): the session is cut over ALL the driver's laps, not only the ones of this track and car
+    cut = read_session(db, (Lap.sector_times,), lap.driver_id, lap.id, visible_only=lap.driver_id != viewer.id)
+    session_rows = cut or [lap]
     session_best = _best_sectors(session_rows)
     personal_best = _best_sectors(laps)
 

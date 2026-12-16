@@ -13,6 +13,7 @@ Dockerfile*      text eol=lf
 # Never touch binaries.
 *.png  binary
 *.ico  binary
+*.ttf  binary
 *.exe  binary
 *.zip  binary
 *.parquet binary

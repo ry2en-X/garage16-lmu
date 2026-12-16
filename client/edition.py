@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 
 from client.config import bundled_file_candidates, read_setting, write_setting
 from client.env import env
+from client.i18n import N_
 
 logger = logging.getLogger("garage16.edition")
 
@@ -96,17 +97,17 @@ def webview2_runtime_version() -> Optional[str]:
 
 
 def analysis_window_problem() -> Optional[str]:
-    """Why the app window cannot be used on this machine, in words for the driver —
-    or None when it can."""
+    """Why the app window cannot be used on this machine, in words for the driver (an N_ text: the
+    window or the activity list words it) — or None when it can."""
     if edition() != ANALYSIS:
-        return "This is the Garage16 client without the analysis app."
+        return N_("This is the Garage16 client without the analysis app.")
     if not webview_bundled():
-        return "The analysis app is missing from this installation — reinstall the \"Client + analysis app\" download."
+        return N_("The analysis app is missing from this installation — reinstall the \"Client + analysis app\" download.")
     if os.name == "nt" and webview2_runtime_version() is None:
         # No link here on purpose (the client contains no web addresses except the
         # driver's own server — tests/client/test_client_setup.py); the name is enough to find it.
-        return ("The analysis window needs the free \"Microsoft Edge WebView2 Runtime\" from Microsoft, "
-                "which is not installed on this PC (Windows 11 and updated Windows 10 have it).")
+        return N_("The analysis window needs the free \"Microsoft Edge WebView2 Runtime\" from Microsoft, "
+                  "which is not installed on this PC (Windows 11 and updated Windows 10 have it).")
     return None
 
 

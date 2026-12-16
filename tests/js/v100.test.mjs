@@ -165,7 +165,7 @@ assert.equal(card2.querySelector("#regSecret").closest(".field").hidden, false);
 body = await go("#/");
 const footer = document.getElementById("siteFooter");
 assert.deepEqual([...footer.querySelectorAll("a")].map((a) => a.getAttribute("href")),
-  ["/impressum", "/datenschutz", "/terms", "/download", "/setup", "https://github.com/o/r/releases/latest", "https://discord.gg/x"]);
+  ["/impressum", "/datenschutz", "/terms", "/download", "/setup", "/discord", "https://github.com/o/r/releases/latest", "https://discord.gg/x"]);
 assert.ok(footer.textContent.includes("1.0.4"), "the server version is in the footer");
 
 console.log(`V100-${lang.toUpperCase()}-OK`);

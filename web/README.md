@@ -70,7 +70,7 @@ python -m scripts.dev.serve_web           # the pages on :5173, every page addre
 | `/teams`, `/team/<name>` | required | `/teams/…`, `/invitations/…`, `/public/teams/by-slug/…` |
 | `/driver/<name>` | public | `/public/drivers/by-slug/…` |
 | `/account` | — | `/accounts/…` |
-| `/download`, `/setup`, `/impressum`, `/datenschutz`, `/terms`, `/licenses` | public | `/health`, `/public/legal` |
+| `/download`, `/setup`, `/discord`, `/impressum`, `/datenschutz`, `/terms`, `/licenses` | public | `/health`, `/public/legal` |
 | `/verify-email`, `/reset-password` | link from the email | `/accounts/verify-email/confirm`, `/accounts/password-reset/confirm` |
 | `/admin` | admin token | `/admin/…` |
 

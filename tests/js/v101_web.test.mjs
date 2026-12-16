@@ -74,7 +74,8 @@ const app = document.getElementById("app");
 // ---------------------------------------------------------------- tracks.js
 await (await import("../../web/js/core/i18n.js")).initLanguage();   // V1.0.5: German texts load on demand
 const { loadTrackNames, trackLabel, _resetTrackNames } = await import("../../web/js/core/tracks.js");
-assert.equal(trackLabel("Algarve International Circuit"), "Algarve International Circuit", "before loading: LMU's name, never blank");
+assert.equal(trackLabel("Algarve International Circuit"), "Portimão", "before loading: the short name (V1.0.6 WP-11), never blank");
+assert.equal(trackLabel("Unknown Ring"), "Unknown Ring");
 await loadTrackNames();
 assert.equal(trackLabel("Algarve International Circuit"), "Portimão (Algarve)", "one layout: the venue name, like the leaderboard");
 assert.equal(trackLabel("Silverstone National Circuit"), "Silverstone · National", "several layouts: the venue plus the layout (V1.0.5 WP-E; before: the LMU string)");
@@ -137,10 +138,11 @@ assert.equal(groups[0].label, de ? "Noch keine Runden" : "No laps yet");
 assert.deepEqual([...groups[0].querySelectorAll("option")].map((o) => o.value), ["Lusail International Circuit"], "tracks nobody drove at the end");
 const classSelect = app.querySelector("#classSelect");
 assert.equal(classSelect.value, "Hypercar");
-assert.deepEqual([...classSelect.querySelectorAll("optgroup option")].map((o) => o.value), ["GT3"]);
+assert.equal(classSelect.querySelectorAll("optgroup").length, 0, "V1.0.6 WP-4: a class nobody drove is not offered");
+assert.ok(![...classSelect.options].some((o) => o.value === "GT3"));
 const heads = [...app.querySelectorAll(".timing-table thead th")].map((th) => th.textContent);
 // V1.0.5 WP-E: a column "Theoretical best" sits between the sectors and the status
-assert.deepEqual(heads.slice(5), de ? ["Theoretische Bestzeit", "Status", "Gefahren", "Analyse"] : ["Theoretical best", "Status", "Set", "Analysis"], "every column has a heading");
+assert.deepEqual(heads.slice(6), de ? ["Theoretische Bestzeit", "Status", "Gefahren", "Analyse"] : ["Theoretical best", "Status", "Set", "Analysis"], "every column has a heading (V1.0.6 WP-4: + the car column)");
 assert.equal(app.querySelector(".timing-table tbody tr .lap-gap").textContent, "—", "P1's gap");
 assert.equal(text(app.querySelector(".board-title")), "Portimão (Algarve) · Hypercar");
 

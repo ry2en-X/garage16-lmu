@@ -221,6 +221,17 @@ class LMUSharedMemoryReader:
                 return Frame(telemetry=player_telemetry, scoring=player_scoring, session=scoring_info)
         return None
 
+    def game_version(self) -> Optional[int]:
+        """LMU's own version number (SharedMemoryGeneric.game_version), None when it cannot be read. Only for
+        the debug recording's file header (client/telemetry/debug_recording.py)."""
+        view = self._view
+        if view is None or not getattr(view, "_address", None):
+            return None
+        try:
+            return int(SharedMemoryObjectOut.from_address(view._address).generic.game_version)
+        except Exception:  # noqa: BLE001
+            return None
+
     def read_vehicle_catalog(self) -> list:
         """Every car in the session as [{"veh_file", "model", "class", "name"}].
 

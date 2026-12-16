@@ -35,6 +35,7 @@ from urllib.parse import urlparse
 import requests
 
 from client.config import ClientConfig
+from client.i18n import N_, t
 
 LOGIN_TIMEOUT_S = 15
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+(:\d{1,5})?$")
@@ -44,14 +45,14 @@ def validate_login_input(api_url: str, email: str, password: str) -> Tuple[Optio
     """(normalized server url, None) or (None, error for a non-technical reader)."""
     url = normalize_server_url(api_url)
     if not url:
-        return None, "Please enter the server address you were given."
+        return None, t("Please enter the server address you were given.")
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return None, "That server address doesn't look right. It should look like https://garage16.example.com"
+        return None, t("That server address doesn't look right. It should look like https://garage16.example.com")
     if not email.strip() or "@" not in email:
-        return None, "Please enter the email address of your Garage16 account."
+        return None, t("Please enter the email address of your Garage16 account.")
     if not password:
-        return None, "Please enter your password."
+        return None, t("Please enter your password.")
     return url, None
 
 
@@ -102,20 +103,20 @@ def desktop_login(api_url: str, email: str, password: str, timeout: float = LOGI
         if fall_back(api_url, path, resp):      # A server before 1.0.2 (client/api_paths.py)
             resp = requests.post(url_for(api_url, path), json=body, timeout=timeout)
     except requests.RequestException:
-        return None, "Couldn't reach that server. Check the address and your internet connection, then try again."
+        return None, t("Couldn't reach that server. Check the address and your internet connection, then try again.")
     if resp.status_code == 200:
         try:
             body = resp.json()
             token, secret = body["auth_token"], body["client_secret"]
         except (ValueError, KeyError, TypeError):
-            return None, "The server sent an unexpected answer. Please try again later."
+            return None, t("The server sent an unexpected answer. Please try again later.")
         if not (isinstance(token, str) and token and isinstance(secret, str) and secret):
-            return None, "The server sent an unexpected answer. Please try again later."
+            return None, t("The server sent an unexpected answer. Please try again later.")
         return ClientConfig(api_url=api_url.rstrip("/"), auth_token=token, client_secret=secret), None
     if resp.status_code == 401:
-        return None, LoginError("Email or password is wrong. Use the ones you signed up with on the Garage16 website.")
+        return None, LoginError(t("Email or password is wrong. Use the ones you signed up with on the Garage16 website."))
     if resp.status_code == 403:
-        return None, LoginError("This account has been locked. Please contact whoever runs the Garage16 server.")
+        return None, LoginError(t("This account has been locked. Please contact whoever runs the Garage16 server."))
     if resp.status_code == 409:
         # {"detail": {"code": ..., "message": ...}}
         try:
@@ -126,21 +127,21 @@ def desktop_login(api_url: str, email: str, password: str, timeout: float = LOGI
             code = detail.get("code")
             if code == "email_not_verified":
                 return None, LoginError(
-                    "Please confirm your email address first: open the link in the email we sent you (check the "
-                    "spam folder). On the website under Account you can send a new link. Then click Connect again.",
+                    t("Please confirm your email address first: open the link in the email we sent you (check the "
+                      "spam folder). On the website under Account you can send a new link. Then click Connect again."),
                     code)
             if code == "terms_required":
                 return None, LoginError(
-                    "The terms of use and the privacy policy have changed. Read them (link below), tick "
-                    "\"I accept…\" and click Connect again.", code)
+                    t("The terms of use and the privacy policy have changed. Read them (link below), tick "
+                      "\"I accept…\" and click Connect again."), code)
             if isinstance(detail.get("message"), str):
                 return None, LoginError(detail["message"][:300], code)
     if resp.status_code == 429:
-        return None, LoginError("Too many attempts. Please wait a few minutes and try again.")
+        return None, LoginError(t("Too many attempts. Please wait a few minutes and try again."))
     if resp.status_code in (404, 405):
-        return None, LoginError("This server does not support signing in with email (it is older than Garage16 1.0). "
-                                "Tick \"Use an auth token instead\" and paste your token and secret.")
-    return None, LoginError(f"The server answered with an error ({resp.status_code}). Please try again later.")
+        return None, LoginError(t("This server does not support signing in with email (it is older than Garage16 1.0). "
+                                  "Tick \"Use an auth token instead\" and paste your token and secret."))
+    return None, LoginError(t("The server answered with an error ({0}). Please try again later.", resp.status_code))
 
 
 def website_link(api_url: str, page: str) -> Optional[str]:
@@ -176,14 +177,14 @@ def validate_setup_input(api_url: str, auth_token: str, client_secret: str) -> T
     client_secret = client_secret.strip()
 
     if not url:
-        return None, "Please enter the server address you were given."
+        return None, t("Please enter the server address you were given.")
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return None, "That server address doesn't look right. It should look like https://garage16.example.com"
+        return None, t("That server address doesn't look right. It should look like https://garage16.example.com")
     if not auth_token:
-        return None, "Please paste your Auth token (shown once when you created your account)."
+        return None, t("Please paste your Auth token (shown once when you created your account).")
     if not client_secret:
-        return None, "Please paste your Client secret (shown together with the Auth token)."
+        return None, t("Please paste your Client secret (shown together with the Auth token).")
     return ClientConfig(api_url=url, auth_token=auth_token, client_secret=client_secret), None
 
 
@@ -195,145 +196,177 @@ def check_server_reachable(api_url: str, timeout: float = 5) -> bool:
         return False
 
 
+
+
+UNREACHABLE_KEY = N_("Couldn't reach that server. Check the address and your internet connection. Click again to save these settings anyway.")
+
+
 def run_setup_dialog(default_api_url: str, parent=None) -> Optional[ClientConfig]:
-    """Blocks until the user connects or closes the window. Returns the
-    ClientConfig, or None if they closed it without finishing. `parent`
-    (an existing Tk window) makes this a modal Toplevel of it — used by
-    the running app's 'Reconnect account' button; without one (first run,
-    before any main window exists) it creates its own root."""
+    """Blocks until the user connects or closes the window. Returns the ClientConfig, or None if they closed it
+    without finishing. `parent` (an existing Tk window) makes this a modal Toplevel of it — used by the running
+    app's 'Reconnect account' button; without one (first run, before any main window exists) it creates its own root.
+
+    V1.0.6: logo and a short explanation, the password can be shown (eye), "Create account" and "Forgot password" are
+    buttons, the server address is folded under "Advanced" together with the old way (auth token + client secret).
+    The window opens "Advanced" by itself when the problem is the server address."""
     import tkinter as tk
     import webbrowser
     from tkinter import ttk
 
-    root = tk.Tk() if parent is None else tk.Toplevel(parent)
-    if parent is None:
-        from client.icon import apply_to_tk
+    from client.gui.widgets import Dialog, button, icon_button, wrap_to_width
 
-        apply_to_tk(root)   # V0.9.4
-    root.title("Garage16 — Connect your account")
-    root.resizable(False, False)
-
+    dialog = Dialog(parent, t("Garage16 — Connect your account"))
+    root, px = dialog.window, dialog.theme.px
     result: dict = {"config": None}
     unreachable_warned = {"value": False}
-
-    frame = ttk.Frame(root, padding=16)
-    frame.pack(fill="both", expand=True)
-
-    ttk.Label(frame, text="Connect Garage16 to your account", font=("Segoe UI", 13, "bold")).pack(anchor="w")
-    ttk.Label(
-        frame,
-        text="Sign in with the email and password of your Garage16 account.\nNo account yet? Create one on the website first — it takes a minute.",
-        justify="left",
-    ).pack(anchor="w", pady=(4, 12))
-
-    def add_field(parent_frame, label: str, initial: str = "", secret: bool = False) -> tk.StringVar:
-        ttk.Label(parent_frame, text=label).pack(anchor="w")
-        var = tk.StringVar(value=initial)
-        ttk.Entry(parent_frame, textvariable=var, show="•" if secret else "", width=52).pack(anchor="w", pady=(0, 8))
-        return var
-
-    url_var = add_field(frame, "Server address", default_api_url)
-    login_frame = ttk.Frame(frame)
-    login_frame.pack(anchor="w", fill="x")
-    email_var = add_field(login_frame, "Email")
-    password_var = add_field(login_frame, "Password", secret=True)
-
-    # The old way, folded away — paste the auth token and client secret
-    token_frame = ttk.Frame(frame)
-    token_var = add_field(token_frame, "Auth token", secret=True)
-    secret_var = add_field(token_frame, "Client secret", secret=True)
-    use_token = tk.BooleanVar(value=False)
-
-    terms_var = tk.BooleanVar(value=False)
     insecure_warned = {"value": False}
+    frame = dialog.body
 
-    error_var = tk.StringVar(value="")
-    button_var = tk.StringVar(value="Connect")
+    head = ttk.Frame(frame)
+    head.pack(fill="x")
+    logo = dialog.theme.logo(56)
+    if logo is not None:
+        ttk.Label(head, image=logo).pack(side="left", padx=(0, px(16)))
+    titles = ttk.Frame(head)
+    titles.pack(side="left", fill="x", expand=True)
+    ttk.Label(titles, text=t("Connect Garage16 to your account"), style="Title.TLabel").pack(anchor="w")
+    wrap_to_width(ttk.Label(titles, text=t("Sign in with the email and password of your Garage16 account. After that Garage16 "
+                                           "uploads your laps by itself."), justify="left", style="Muted.TLabel")).pack(fill="x", pady=(px(4), 0))
+
+    def add_field(parent_frame, label: str, initial: str = "", secret: bool = False):
+        ttk.Label(parent_frame, text=label).pack(anchor="w", pady=(px(12), px(4)))
+        var = tk.StringVar(root, value=initial)
+        line = ttk.Frame(parent_frame)
+        line.pack(fill="x")
+        entry = ttk.Entry(line, textvariable=var, show="•" if secret else "", width=44, font="G16Body")
+        entry.pack(side="left", fill="x", expand=True)
+        return var, entry, line
+
+    login_frame = ttk.Frame(frame)
+    login_frame.pack(fill="x")
+    email_var, email_entry, _ = add_field(login_frame, t("Email"))
+    password_var, password_entry, password_line = add_field(login_frame, t("Password"), secret=True)
+
+    shown = tk.BooleanVar(root, value=False)
+
+    def toggle_password() -> None:
+        shown.set(not shown.get())
+        password_entry.configure(show="" if shown.get() else "•")
+        eye.set_icon("eye_off" if shown.get() else "eye")
+
+    eye = icon_button(password_line, "", toggle_password, "eye", kind="link", size=20)
+    eye.pack(side="left", padx=(px(8), 0))
+    from client.gui.widgets import Tooltip
+
+    Tooltip(eye, lambda: t("Hide the password") if shown.get() else t("Show the password"))
+
+    terms_var = tk.BooleanVar(root, value=False)
+    terms_box = ttk.Checkbutton(frame, text=t("I accept the terms of use and have read the privacy policy"), variable=terms_var)
+
+    error_var = tk.StringVar(root, value="")
+    error_label = wrap_to_width(ttk.Label(frame, textvariable=error_var, style="Error.TLabel", justify="left"))
+    error_label.pack(fill="x", pady=(px(8), 0))
+
+    # --- the buttons for what to do before signing in
+    helpers = ttk.Frame(frame)
+    helpers.pack(fill="x", pady=(px(8), 0))
+
+    def website(page: str) -> None:
+        url = website_link(url_var.get(), page)
+        if url:
+            webbrowser.open(url)
+
+    button(helpers, t("Create an account"), lambda: website("account"), kind="small").pack(side="left", padx=(0, px(8)))
+    button(helpers, t("Forgot password?"), lambda: website("account"), kind="small").pack(side="left")
+
+    # --- advanced: the server address and the old way with token and secret
+    use_token = tk.BooleanVar(root, value=False)
+    advanced_open = tk.BooleanVar(root, value=False)
+    advanced = ttk.Frame(frame)
+    advanced_button = button(frame, "", lambda: toggle_advanced(), kind="link")
+    advanced_button.pack(anchor="w", pady=(px(12), 0))
+    advanced.columnconfigure(0, weight=1)
+    url_var, _, _ = add_field(advanced, t("Server address"), default_api_url)
+    token_frame = ttk.Frame(advanced)
+    token_var, _, _ = add_field(token_frame, t("Auth token"), secret=True)
+    secret_var, _, _ = add_field(token_frame, t("Client secret"), secret=True)
+    button_var = tk.StringVar(root, value=t("Connect"))
 
     def toggle_token() -> None:
         error_var.set("")
         unreachable_warned["value"] = False
-        button_var.set("Connect")
+        button_var.set(t("Connect"))
         if use_token.get():
             login_frame.pack_forget()
-            token_frame.pack(anchor="w", fill="x", before=advanced)
+            helpers.pack_forget()
+            token_frame.pack(fill="x")
         else:
             token_frame.pack_forget()
-            login_frame.pack(anchor="w", fill="x", before=advanced)
+            login_frame.pack(fill="x", after=head)
+            helpers.pack(fill="x", pady=(px(8), 0), after=error_label)
 
-    advanced = ttk.Checkbutton(frame, text="Use an auth token instead (advanced)", variable=use_token, command=toggle_token)
-    advanced.pack(anchor="w", pady=(0, 6))
-    # Shown (below the password) only when the server says the terms changed
-    # (LoginError code "terms_required")
-    terms_box = ttk.Checkbutton(frame, text="I accept the terms of use and have read the privacy policy",
-                                variable=terms_var)
+    ttk.Checkbutton(advanced, text=t("Use an auth token instead"), variable=use_token, command=toggle_token).pack(anchor="w", pady=(px(12), 0))
 
-    tk.Label(frame, textvariable=error_var, fg="#c0392b", wraplength=400, justify="left").pack(anchor="w", pady=(0, 6))
+    def toggle_advanced(show: Optional[bool] = None) -> None:
+        advanced_open.set(not advanced_open.get() if show is None else show)
+        if advanced_open.get():
+            advanced.pack(fill="x", after=advanced_button)
+        else:
+            advanced.pack_forget()
+        advanced_button.configure(text=("▾ " if advanced_open.get() else "▸ ") + t("Advanced"))
+
+    toggle_advanced(False)
 
     links = ttk.Frame(frame)
-    links.pack(anchor="w", fill="x", pady=(0, 10))
+    links.pack(anchor="w", fill="x", pady=(px(8), 0))
+    for text, page in ((t("Setup guide"), "setup"), (t("Terms of use"), "legal?tab=terms"), (t("Privacy"), "legal?tab=privacy")):
+        button(links, text, lambda page=page: website(page), kind="link").pack(side="left", padx=(0, px(16)))
 
-    def add_link(text: str, page: str) -> None:
-        label = tk.Label(links, text=text, fg="#2a6fdb", cursor="hand2", font=("Segoe UI", 9, "underline"))
-        label.pack(side="left", padx=(0, 14))
-
-        def open_page(_event=None) -> None:
-            url = website_link(url_var.get(), page)
-            if url:
-                webbrowser.open(url)
-
-        label.bind("<Button-1>", open_page)
-
-    add_link("Create an account", "account")
-    add_link("Setup guide", "setup")
-    add_link("Terms of use", "legal?tab=terms")
-    add_link("Privacy", "legal?tab=privacy")
+    def fail(message: str, server_problem: bool = False) -> None:
+        error_var.set(message)
+        if server_problem and not advanced_open.get():
+            toggle_advanced(True)
 
     def on_connect() -> None:
         if use_token.get():
             config, error = validate_setup_input(url_var.get(), token_var.get(), secret_var.get())
             if error:
-                error_var.set(error)
+                fail(error, server_problem=True)
                 unreachable_warned["value"] = False
-                button_var.set("Connect")
+                button_var.set(t("Connect"))
                 return
             if not unreachable_warned["value"] and not check_server_reachable(config.api_url):
-                error_var.set(
-                    "Couldn't reach that server. Check the address and your internet connection. "
-                    "Click again to save these settings anyway."
-                )
+                fail(t(UNREACHABLE_KEY), server_problem=True)
                 unreachable_warned["value"] = True
-                button_var.set("Save anyway")
+                button_var.set(t("Save anyway"))
                 return
             result["config"] = config
             root.destroy()
             return
         url, error = validate_login_input(url_var.get(), email_var.get(), password_var.get())
         if error:
-            error_var.set(error)
+            fail(error, server_problem=error in (t("Please enter the server address you were given."), t("That server address doesn't look right. It should look like https://garage16.example.com")))
             return
         if insecure_http(url) and not insecure_warned["value"]:
-            error_var.set("This address starts with http:// — your password would be sent unencrypted. "
-                          "Use https:// if you can, or click Connect again to continue anyway.")
+            fail(t("This address starts with http:// — your password would be sent unencrypted. "
+                   "Use https:// if you can, or click Connect again to continue anyway."), server_problem=True)
             insecure_warned["value"] = True
             return
-        error_var.set("Connecting…")
+        error_var.set(t("Connecting…"))
         root.update_idletasks()
         config, error = desktop_login(url, email_var.get(), password_var.get(), accept_terms=terms_var.get())
         if error:
             error_var.set(error)
             if getattr(error, "code", None) == "terms_required" and not terms_box.winfo_ismapped():
-                terms_box.pack(anchor="w", pady=(0, 8), after=login_frame)
+                terms_box.pack(anchor="w", pady=(px(8), 0), after=login_frame)
+            elif type(error) is str:               # "could not reach it", "unexpected answer": a matter of the address
+                toggle_advanced(True)
             return
         result["config"] = config
         root.destroy()
 
-    ttk.Button(frame, textvariable=button_var, command=on_connect).pack(anchor="e")
-    root.protocol("WM_DELETE_WINDOW", root.destroy)
-    if parent is None:
-        root.mainloop()
-    else:
-        root.transient(parent)
-        root.grab_set()
-        parent.wait_window(root)
+    connect = dialog.add_button("", on_connect, primary=True, textvariable=button_var)
+    root.bind("<Return>", lambda event: connect.invoke() if isinstance(event.widget, ttk.Entry) else None)
+    email_entry.focus_set()
+    dialog.run()
     return result["config"]

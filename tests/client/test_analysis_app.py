@@ -17,6 +17,7 @@ import types
 from pathlib import Path
 
 import pytest
+from tests.helpers.coverage_env import gui_env
 
 import client.config as client_config
 from client import edition as ed
@@ -198,7 +199,7 @@ def test_without_webview2_the_browser_opens_and_the_driver_is_told_once(monkeypa
     launcher, started, opened, logs = _launcher(monkeypatch, problem="The analysis window needs the Microsoft Edge WebView2 Runtime …")
     assert launcher.open() == "browser" and launcher.open(3) == "browser"
     assert started == [] and len(opened) == 2
-    assert len(logs) == 1 and "WebView2" in logs[0]
+    assert len(logs) == 2 and "WebView2" in logs[0] and "in your browser" in logs[1], "the reason, then the browser line"
 
 
 def test_a_window_that_cannot_start_falls_back_to_the_browser(monkeypatch):
@@ -412,19 +413,16 @@ def test_real_window_offers_the_analysis_buttons(with_choice):
         assert str(app.last_lap_button["state"]) == "normal"
         app.last_lap_button.invoke()
         assert opened == [77], opened
-        assert app.track_var.get() == "Track: —", "a lap id update does not touch the telemetry fields"
+        assert app.track_label.full_text == "" and app._state.live.track_name == "—", "a lap id update does not touch the telemetry fields"
         if {with_choice}:
             assert app.browser_var.get() is False
-            app.browser_var.set(True)
-            for child in app.root.winfo_children():
-                if child.winfo_class() == "TCheckbutton":
-                    child.invoke(); child.invoke()
-            assert chosen and chosen[-1] in (True, False)
+            app.set_prefers_browser(True)
+            assert app.browser_var.get() is True and chosen == [True]
         else:
-            assert not hasattr(app, "browser_var"), "the plain client has no app window to choose"
+            assert app.browser_var is None, "the plain client has no app window to choose"
         print("ANALYSIS-BUTTONS-OK")
         """
     )
     result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT,
-                            capture_output=True, text=True, timeout=60)
+                            capture_output=True, text=True, timeout=60, env=gui_env())
     assert "ANALYSIS-BUTTONS-OK" in result.stdout, result.stdout + result.stderr

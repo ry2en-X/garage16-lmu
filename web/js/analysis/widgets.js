@@ -22,7 +22,7 @@ import { createPhysicsView } from "./physics.js";
 import { createTrackMap } from "./trackmap.js";
 import { deltaFacts, deltaNotes, sectorTable } from "./insights.js";
 import {
-  basicTagText, buildCursorRows, distanceAt, EXTRA_SIDES, formatChannelValue, formatDelta, formatMetres, LAP_COLORS, LAP_DASH, lapColor,
+  basicTagText, buildCursorRows, distanceAt, EXTRA_SIDES, formatChannelValue, formatDelta, formatMetres, LAP_COLORS, LAP_DASH, lapColor, lapDifference, reconcileTotal,
   lapName, PHYSICS_CHANNELS,
 } from "./model.js";
 import { T } from "./strings.js";
@@ -297,7 +297,7 @@ export function renderCorners(widget, ctx) {
     });
     return row;
   };
-  const total = corners.reduce((sum, c) => sum + c.delta, 0);
+  const total = reconcileTotal(corners.reduce((sum, c) => sum + c.delta, 0), lapDifference(base), corners.length);
   const tbody = el("tbody");
   const fill = () => {
     tbody.innerHTML = "";

@@ -51,6 +51,7 @@ from server.analysis.distribution import (
     histogram_edges,
     wheel_events,
 )
+from server.analysis.lock_history import history_for
 from server.analysis.lap_access import (
     PAIR_CHANNELS,
     PRIVATE_REVALIDATE,
@@ -472,7 +473,8 @@ def _included_json(parts: List[str], db: Session, viewer: Driver, rows: dict) ->
                 sides.append(b'"b":' + (_health_body(rows["b"][1], rows["b"][2]) if rows["b"] else b"null"))
                 body = b"{" + b",".join(sides) + b"}"
             elif part == "events":
-                body = _events_body(rows)
+                history = _lock_history_json(db, viewer, rows)
+                body = _events_body(rows, history=history)
             else:
                 from server.api.v1.circuits import corner_history_body
                 body = corner_history_body(db, rows["a"][1])
@@ -724,29 +726,49 @@ def lap_events(
     """What happened where on the lap: the track-limits findings the server stored at
     upload (server/laps/track_limits.py — LMU's own flags, wheels off, beyond the edge, ...)
     and the wheel events measured from the telemetry (lock-ups and wheelspin per wheel).
-    Every event has its lap distance, so the views can mark it and jump to it."""
+    Every event has its lap distance, so the views can mark it and jump to it.
+
+    V1.0.6 `lock_history` (only for the owner of lap A, else null): {laps, of, min, events: [{wheel, at, count}]} —
+    for each lock-up of lap A, in how many of the driver's last `of` laps (same track and car, spots computed,
+    lap A included) the same wheel locked at the same spot. null while lap A's own spots are not computed."""
     lap_a_row, path_a, _ = _open_lap(db, lap_a, viewer)
     lap_b_row = path_b = None
     if lap_b is not None:
         lap_b_row, path_b, _ = _open_lap(db, lap_b, viewer)
     rows = {"a": (lap_a, lap_a_row, path_a), "b": (lap_b, lap_b_row, path_b) if lap_b is not None else None}
-    cache_key, validation_json, etag = _events_key(rows)
+    history = _lock_history_json(db, viewer, rows)
+    cache_key, validation_json, etag = _events_key(rows, history)
     headers = {"ETag": etag, "Cache-Control": PRIVATE_REVALIDATE, "Vary": VARY_AUTH}
     if _etag_matches(request, etag):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
-    return Response(content=_events_body(rows, cache_key, validation_json), media_type="application/json", headers=headers)
+    return Response(content=_events_body(rows, cache_key, validation_json, history), media_type="application/json", headers=headers)
 
 
-def _events_key(rows: dict) -> tuple:
+def _lock_history_json(db: Session, viewer: Optional[Driver], rows: dict) -> bytes:
+    """V1.0.6: how often the lock-ups of lap A happened at the same spot in the driver's last laps (the
+    basis of the brake-balance hint), `null` when it is not known. Only for the owner of lap A: it tells
+    about the driver's other laps. Never an error — the hint then stays the cautious driving hint."""
+    lap = rows["a"][1]
+    if viewer is None or lap.driver_id != viewer.id:
+        return b"null"
+    try:
+        return _compact_json(history_for(db, lap))
+    except Exception:  # noqa: BLE001
+        logger.exception("Lock-up history of lap %s failed", lap.id)
+        return b"null"
+
+
+def _events_key(rows: dict, history: bytes = b"null") -> tuple:
     lap_a_row, lap_b_row = rows["a"][1], (rows["b"][1] if rows["b"] else None)
     cache_key = AnalysisCache.make_key(
         "events", lap_a_row.telemetry_hash, lap_b_row.telemetry_hash if lap_b_row is not None else None,
     )
     validation_json = _compact_json({side: _validation_findings(r[1]) if r else None for side, r in rows.items()})
-    return cache_key, validation_json, AnalysisCache.etag_for(cache_key, validation_json.decode("utf-8"))
+    # The history comes from the database (other laps, filled in later): part of the validator, not of the cache key
+    return cache_key, validation_json, AnalysisCache.etag_for(cache_key, validation_json.decode("utf-8"), history.decode("utf-8"))
 
 
-def _events_body(rows: dict, cache_key=None, validation_json=None) -> bytes:
+def _events_body(rows: dict, cache_key=None, validation_json=None, history: bytes = b"null") -> bytes:
     """The /analysis/events answer as JSON bytes (also embedded by /analysis/compare?include=events)."""
     if cache_key is None:
         cache_key, validation_json, _etag = _events_key(rows)
@@ -763,7 +785,7 @@ def _events_body(rows: dict, cache_key=None, validation_json=None) -> bytes:
                 measured[side] = []
         wheels = _compact_json(measured)
         analysis_cache.put(cache_key, wheels)
-    return b'{"track_limits":' + validation_json + b',"wheels":' + wheels + b"}"
+    return b'{"track_limits":' + validation_json + b',"wheels":' + wheels + b',"lock_history":' + history + b"}"
 
 
 # ---------------------------------------------------------------------------

@@ -12,6 +12,14 @@ load them from Google. Oswald: Copyright 2016 The Oswald Project Authors. IBM Pl
 2017 IBM Corp. Both under the SIL Open Font License 1.1 — full texts in `web/fonts/OFL-Oswald.txt`
 and `web/fonts/OFL-IBM-Plex-Mono.txt`. The fonts are unmodified.
 
+The desktop client carries the same two typefaces as `.ttf` files in `client/assets/fonts/` (V1.0.6; Windows
+cannot read WOFF2) and loads them for its own process only. These are **modified versions** — Latin subset,
+fixed weights cut out of the variable Oswald, converted — made by `scripts/dev/build_client_fonts.py` and
+therefore renamed: "Garage16 Display" (from Oswald) and "Garage16 Mono" (from IBM Plex Mono, whose licence
+reserves the name "Plex"). They stay under the SIL Open Font License 1.1; the texts with the original
+copyright lines are next to them (`OFL-Garage16-Display.txt`, `OFL-Garage16-Mono.txt`) and are part of the
+installed client.
+
 ## ApexDash — idea and feature list (MIT)
 
 <https://github.com/AlexiMarin/ApexDash> — Copyright (c) 2026 ApexDash Contributors.

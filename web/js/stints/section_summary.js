@@ -45,7 +45,7 @@ export function sessionSummary(data, clean, { window = 5 } = {}) {
       : t("Best lap {0} – {1} s off your best on this track with this car ({2}).", [lapTime(s.best), gap.toFixed(3), lapTime(s.combination_best)]));
   }
   // 2. consistency (needs the trend line: 4 clean laps)
-  if (fin(sigma)) statements.push(t("Consistency ± {0} s over {1} clean laps (lap to lap, trend removed).", [sigma.toFixed(2), p.consistency.n]));
+  if (fin(sigma)) statements.push(t("Consistency ± {0} s over {1} clean laps (lap to lap, trend removed).", [sigma.toFixed(3), p.consistency.n]));
   // 3. the last 5 clean laps against the first 5 — only when the difference is larger than the
   //    scatter (1.6 × σ ≈ the 95 % range of the difference of two medians of 5) and at least 0.1 s
   const times = cleanLaps.map((l) => l.lap_time);

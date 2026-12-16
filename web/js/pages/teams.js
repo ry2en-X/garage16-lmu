@@ -18,6 +18,13 @@ export async function renderTeams(container) {
   container.appendChild(
     el("p", { class: "subtitle" }, t("Teams share a best-lap board and can get their own Discord announcements."))
   );
+  // V1.0.6: how a team gets its Discord channel (the invite code shown on each team below is what /link_team asks for)
+  container.appendChild(
+    el("p", { class: "subtitle", "data-discord-hint": "1" }, [
+      t("To connect Discord, add the Garage16 bot to your server and run /link_team in a channel with your team's invite code (shown next to each team below). "),
+      el("a", { href: "/discord" }, t("Discord guide →")),
+    ])
+  );
 
   // --- pending invitations addressed to me ---
   const invitesBox = el("div", { class: "section" });

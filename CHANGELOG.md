@@ -1,5 +1,84 @@
 # Changelog
 
+## V1.0.6 — a new client window, German, admin view of client versions, background work on the server
+
+Server `1.0.6`, desktop client `1.0.6` (`LATEST_CLIENT_VERSION` 1.0.6; `MIN_CLIENT_VERSION` unchanged at 0.5.3,
+so older clients keep working). **Migrations 0024 and 0025 (both additive).** 0024 adds `device_tokens.client_version`
+and `device_tokens.last_upload_at`; 0025 adds `laps.lock_spots` (JSON, NULL = not measured yet). Rollback:
+`alembic downgrade 0023` removes exactly these columns again (0025 first, then 0024), then start the V1.0.5 folder.
+After the update `figures_refresh` recomputes the stored figures of every lap once in the background, so that the
+lock-up spots get filled in (`INSIGHTS_VERSION` 6 → 7). The site works meanwhile; `GARAGE16_REFRESH_FIGURES=0` switches
+the recomputation off. The API additions are in the reviewed snapshot (`tests/reference/openapi.json`).
+
+### Desktop client 1.0.6
+- **New window**: a redesigned main window with light and dark themes (`auto` follows Windows and switches while the
+  client runs), a settings dialog (gear in the header: theme, language, local retention, window and autostart), and a
+  **compact view** (the lap time and the status LEDs in a small window; back with the button, a double click on the time,
+  or Esc). The window size and position are remembered.
+- **German** for the window, the setup dialog and the notices; English stays the fallback (`GARAGE16_LANGUAGE` overrides).
+- **Activity list**: the latest laps, a click or Enter opens the analysis of an uploaded lap; the best-lap notice shows
+  the server's verdict (Garage16 best or personal best) when the server sends it.
+- **Debug recording** (settings, off by default): writes the lap-timing values of one lap to a JSON Lines file in the
+  lap folder's `_debug` subfolder, for support. No tokens, e-mail addresses or driver names are written.
+- **Autostart stays as it is on update**: the shortcut is the driver's choice in the settings and an update does not
+  change it.
+- A damaged lap file no longer stops the uploads of all other laps; waiting laps upload in the order they were driven.
+- Local laps: uploaded laps older than the retention (default 14 days, 0 = never) lose their large telemetry file; waiting or
+  rejected laps are kept.
+
+### Website
+- **Discord page** (`/discord`): invite the bot, connect a channel to a team or to Garage16 Best, connect your account.
+- **Leaderboards**: a car column (under the driver name on phones), empty classes hidden, filters in a folding panel.
+- **Training page** (`/training`): opens at the combination you drove last.
+- **Driver page**: records per track in folding panels; the home page features in two columns.
+- **Track names**: short venue names everywhere, the full name on the circuit page; new venues (Barcelona, Daytona,
+  Long Beach, Indianapolis, Road Atlanta, Watkins Glen, Laguna Seca).
+- **Stint Analyzer session list**: older sessions load on request ("Load more"), with a session-type filter
+  (practice, qualifying, race).
+- Fixed: the `Vary` header of cached responses no longer loses `Authorization, Cookie` when CORS already set `Vary: Origin`;
+  the admin, account and team pages used `navigate`
+  without importing it (the admin's "Continue" after the token did nothing; a test now checks every module's imports).
+- Fixed: a CSS bracket left open in V1.0.5 kept many rules from applying on desktop; the corner table's total now equals the
+  difference in the header; the brake-balance hint gives the right direction for a locking REAR wheel.
+- Session borders are always cut from ALL laps of the driver, then filtered: a filtered list and the opened session show the
+  same laps and figures (`server/analysis/session_cut.py`).
+
+### Discord bot
+- Guide on the site (`/discord`), autocomplete for track names, and the **Garage16 Best** announcements per channel (`/link_global`).
+- Queries use only official laps (the same filter as the website and the record messages), and the car model
+  (falls back to the car name).
+
+### Admin
+- **Client versions** per driver (Admin → Drivers): the newest version seen, the last upload, a status in words and
+  colour (yellow below the latest, red below the minimum), a filter "only outdated", and per PC its version, last seen
+  and last upload. `GET /admin/client-versions`.
+
+### Server
+- **Automatic release runs in the background** (Admin → Review, **still off by default**): the release criteria are
+  unchanged; each lap is checked and released in its own short transaction, and the admin's review actions keep working
+  in parallel. Switches: `GARAGE16_BACKGROUND_TASKS` (default on), `GARAGE16_AUTO_RELEASE_INTERVAL_S` (default 900),
+  `GARAGE16_AUTO_RELEASE_FIRST_S` (default 60), `GARAGE16_PREWARM_DELAY_S` (default 5; the circuit outlines are
+  prepared once after the start).
+- **Lock-up spots per lap** are measured at upload and by the recomputation, and stored (`laps.lock_spots`). The
+  LapTime Analyzer uses them for the brake-balance hint: only when the same wheel locked in the same corner in at least
+  3 of the last 5 laps of the same track and car; otherwise a careful hint.
+- Client versions are recorded per device token and per driver (the newest attempt, also a refused one).
+
+### Deployment
+- `docker-compose.yml` now passes `GARAGE16_DISCORD_INVITE_URL`, `GARAGE16_EDGE_KEY`, `GARAGE16_REFRESH_FIGURES`, the new
+  background switches (server) and `GARAGE16_DISCORD_DIGEST_S` (bot) to the containers. They were documented in `.env.example`
+  but never arrived: the footer's Discord link was missing whatever `.env` said. A test compares the two files.
+- Dependabot: no version-update PRs for Python packages (pins live in `constraints.txt`), no new Python minor for the images.
+- Release gate: the window tests run in child processes, whose coverage is now measured too; the floors are unchanged.
+
+### API changes (new optional fields and parameters only)
+- Upload response: `garage16_best`, `is_valid`, `personal_best` (a server before V1.0.6 does not send them; the client copes).
+- Leaderboard entries: `car_model`, `car_name`. `/public/circuits`: `venue_full`.
+- `/analysis/events` and `compare?include=events`: `lock_history` (null unless you own lap A).
+- `/stints/sessions`: `session_kind`, `before_id`, `facets`, `has_more`, `next_before_id`. `/laps`: `offset`, `car_model`,
+  `exact`; new `GET /laps/facets`; `/drivers/{id}/laps`: `offset`, `has_more`.
+- `GET /admin/client-versions`.
+
 ## V1.0.5 — numbers you can trust, sessions instead of single laps, a set-up diary
 
 Server `1.0.5`, desktop client unchanged (`1.0.4`, `LATEST_CLIENT_VERSION` stays). **Migrations 0022 and

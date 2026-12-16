@@ -165,6 +165,16 @@ services:
       # Integrity key (empty = derived from GARAGE16_SECRET_KEY) and audit-log retention
       GARAGE16_INTEGRITY_KEY: ${GARAGE16_INTEGRITY_KEY:-${LMU_GARAGE_INTEGRITY_KEY:-}}
       GARAGE16_AUDIT_RETENTION_DAYS: ${GARAGE16_AUDIT_RETENTION_DAYS:-${LMU_GARAGE_AUDIT_RETENTION_DAYS:-365}}
+      # V1.0.6: these were documented in .env.example but never reached the container: the Discord
+      # SERVER invite in the website's footer, the Cloudflare Pages key, the switch of the figures refresh
+      GARAGE16_DISCORD_INVITE_URL: ${GARAGE16_DISCORD_INVITE_URL:-${LMU_GARAGE_DISCORD_INVITE_URL:-}}
+      GARAGE16_EDGE_KEY: ${GARAGE16_EDGE_KEY:-${LMU_GARAGE_EDGE_KEY:-}}
+      GARAGE16_REFRESH_FIGURES: ${GARAGE16_REFRESH_FIGURES:-${LMU_GARAGE_REFRESH_FIGURES:-1}}
+      # V1.0.6: background work of the server (server/ops/background.py); see .env.example
+      GARAGE16_BACKGROUND_TASKS: ${GARAGE16_BACKGROUND_TASKS:-${LMU_GARAGE_BACKGROUND_TASKS:-1}}
+      GARAGE16_AUTO_RELEASE_INTERVAL_S: ${GARAGE16_AUTO_RELEASE_INTERVAL_S:-${LMU_GARAGE_AUTO_RELEASE_INTERVAL_S:-900}}
+      GARAGE16_AUTO_RELEASE_FIRST_S: ${GARAGE16_AUTO_RELEASE_FIRST_S:-${LMU_GARAGE_AUTO_RELEASE_FIRST_S:-60}}
+      GARAGE16_PREWARM_DELAY_S: ${GARAGE16_PREWARM_DELAY_S:-${LMU_GARAGE_PREWARM_DELAY_S:-5}}
       # Uncomment these three (and set the matching four plain values just
       # above to non-empty PLACEHOLDERS, not blank — Compose's ${VAR:?...}
       # requires non-empty at parse time and can't see a secret file that
@@ -208,6 +218,8 @@ services:
         condition: service_healthy
     environment:
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?set your Discord bot token in .env}
+      # V1.0.6: seconds a record announcement waits for a better lap (was documented, never arrived)
+      GARAGE16_DISCORD_DIGEST_S: ${GARAGE16_DISCORD_DIGEST_S:-${LMU_GARAGE_DISCORD_DIGEST_S:-300}}
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       POSTGRES_DB: ${POSTGRES_DB:-garage16}

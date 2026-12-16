@@ -10,6 +10,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from tests.helpers.coverage_env import gui_env
 import requests
 
 from client.gui.setup_dialog import desktop_login, validate_login_input, website_link
@@ -97,11 +98,13 @@ def test_real_setup_dialog_signs_in_with_email_and_password(real_server):
 
         def fake_mainloop(self):
             entries = [w for w in walk(self) if isinstance(w, ttk.Entry)]
-            entries[0].delete(0, "end"); entries[0].insert(0, "{real_server.url}")
-            entries[1].insert(0, "gui@example.com"); entries[2].insert(0, "{PASSWORD}")
-            links = [w.cget("text") for w in walk(self) if isinstance(w, tk.Label) and w.cget("cursor") == "hand2"]
+            # V1.0.6: email, password, then (under "Advanced") the server address
+            entries[2].delete(0, "end"); entries[2].insert(0, "{real_server.url}")
+            entries[0].insert(0, "gui@example.com"); entries[1].insert(0, "{PASSWORD}")
+            links = [w.cget("text") for w in walk(self) if isinstance(w, ttk.Button) and str(w["style"]).startswith("Link.")]
             print("LINKS", "|".join(links))
-            [w for w in walk(self) if isinstance(w, ttk.Button)][0].invoke()
+            print("SMALL", "|".join(w.cget("text") for w in walk(self) if isinstance(w, ttk.Button) and str(w["style"]) == "Small.TButton"))
+            [w for w in walk(self) if isinstance(w, ttk.Button) and str(w["style"]) == "Primary.TButton"][0].invoke()
 
         tk.Tk.mainloop = fake_mainloop
         from client.gui.setup_dialog import run_setup_dialog
@@ -109,6 +112,6 @@ def test_real_setup_dialog_signs_in_with_email_and_password(real_server):
         print("RESULT", cfg.api_url, len(cfg.auth_token) > 20, len(cfg.client_secret) > 20)
         """
     )
-    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60, env=gui_env())
     assert f"RESULT {real_server.url} True True" in result.stdout, result.stdout + result.stderr
-    assert "LINKS Create an account|Setup guide|Terms of use|Privacy" in result.stdout
+    assert "LINKS |▸ Advanced|Setup guide|Terms of use|Privacy" in result.stdout and "SMALL Create an account|Forgot password?" in result.stdout

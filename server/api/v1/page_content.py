@@ -151,7 +151,7 @@ def page_body(db: Session, path: str, meta: dict) -> str:
 
 # ------------------------------------------------------------------ sitemap
 
-STATIC_IN_SITEMAP = ("leaderboard", "circuits", "download", "setup", "impressum", "datenschutz", "terms")
+STATIC_IN_SITEMAP = ("leaderboard", "circuits", "download", "setup", "discord", "impressum", "datenschutz", "terms")
 
 
 def sitemap_urls(db: Session) -> List[str]:

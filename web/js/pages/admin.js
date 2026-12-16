@@ -5,6 +5,7 @@
 // System), each a thin view over existing/newly-added admin endpoints.
 
 import { api, ApiError } from "../core/api.js";
+import { navigate } from "../core/router.js";
 import { adminStore } from "../core/admin_store.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
 
@@ -14,6 +15,8 @@ import { renderRulesTab } from "./admin_rules.js";
 import { link } from "../core/link.js";
 import { llmToggle, renderLlmTab } from "./admin_llm.js";
 import { renderReviewGroups } from "./admin_review.js";
+import { driverVersionLines, lockoutSummary } from "./admin_versions.js";
+
 export async function renderAdmin(container) {
   let token = adminStore.getToken();
 
@@ -183,7 +186,12 @@ async function renderDriversTab(token) {
     el("input", { id: "adminDriverSearch", type: "text", placeholder: t("leave blank to list everyone") }),
   ]);
   const searchBtn = el("button", { class: "btn" }, t("Search"));
-  wrap.appendChild(el("div", { class: "inline-form" }, [searchField, searchBtn]));
+  // V1.0.6 WP-2: only drivers whose client is older than the latest version
+  const outdatedBox = el("input", { id: "adminDriverOutdated", type: "checkbox" });
+  const outdatedField = el("label", { class: "inline-check", for: "adminDriverOutdated" }, [outdatedBox, ` ${t("Only outdated")}`]);
+  wrap.appendChild(el("div", { class: "inline-form" }, [searchField, outdatedField, searchBtn]));
+  const summaryBox = el("div", { style: "margin-top:16px;" });
+  wrap.appendChild(summaryBox);
 
   const list = el("div", { style: "margin-top:16px;" });
   wrap.appendChild(list);
@@ -192,7 +200,15 @@ async function renderDriversTab(token) {
     list.innerHTML = "";
     let drivers;
     try {
-      drivers = await api.adminListDrivers(token, searchField.querySelector("input").value.trim() || undefined);
+      const wanted = searchField.querySelector("input").value.trim() || undefined;
+      const [rows, summary] = await Promise.all([
+        api.adminListDrivers(token, wanted, { outdated: outdatedBox.checked }),
+        api.adminClientVersions(token).catch(() => null),   // a missing summary never hides the list
+      ]);
+      drivers = rows;
+      summaryBox.innerHTML = "";
+      const box = lockoutSummary(summary);
+      if (box) summaryBox.appendChild(box);
     } catch (err) {
       list.appendChild(el("div", { class: "notice notice--error" }, err.message));
       return;
@@ -228,6 +244,7 @@ async function renderDriversTab(token) {
           el("div", {}, [
             el("a", { href: link.driver(d.driver_id, d.display_name) }, [el("strong", {}, d.display_name)]),
             el("div", { class: "subtitle", style: "margin:2px 0 0;" }, `${tp("{0} lap", "{0} laps", d.total_laps)}${d.email ? ` — ${d.email}` : ""}${d.locked_reason ? ` — ${t("locked: {0}", [d.locked_reason])}` : ""}`),
+            ...driverVersionLines(d),
           ]),
           el("span", { class: `tag ${d.is_locked ? "tag--invalid" : "tag--valid"}` }, d.is_locked ? t("locked") : t("active")),
           llmToggle(token, d, refresh, list),
@@ -239,6 +256,7 @@ async function renderDriversTab(token) {
   }
 
   searchBtn.addEventListener("click", refresh);
+  outdatedBox.addEventListener("change", refresh);
   await refresh();
   return wrap;
 }

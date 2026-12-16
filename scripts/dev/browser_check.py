@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = [
     ("start", "/"), ("leaderboard", "/leaderboard/circuit-de-la-sarthe/hypercar"), ("circuits", "/circuits"),
-    ("download", "/download"), ("setup", "/setup"), ("legal", "/impressum"), ("driver", "/driver/alex-weber"),
+    ("download", "/download"), ("setup", "/setup"), ("discord", "/discord"), ("legal", "/impressum"), ("driver", "/driver/alex-weber"),
     ("dashboard", "/dashboard"), ("teams", "/teams"), ("laptime", "/analysis/1/vs/2"), ("stints", "/stints/lap/14"),
     ("account", "/account"), ("not-found", "/gibt-es-nicht"),
     ("training", "/training/circuit-de-la-sarthe/ferrari-499p"),   # V1.0.5: the training history

@@ -183,6 +183,11 @@ class Lap(Base):
     # damage, tank size, position, time left; schemas.LapContext). For the Stint Analyzer
     # (server/analysis/stints.py). NULL for laps recorded by older clients.
     lap_context = Column(JSON, nullable=True)
+    # V1.0.6: where on the lap a wheel locked under braking — [{"wheel": "fl", "at": m, "until": m, "peak": %}],
+    # from the same measurement as the events view (server/analysis/lock_history.py). The brake-balance hint
+    # needs the same spot in several laps. NULL = not computed yet (older laps until the figures refresh
+    # has been through them, a file without wheel-slip channels); [] = computed, nothing locked.
+    lock_spots = Column(JSON(none_as_null=True), nullable=True)
 
     telemetry_hash = Column(String, nullable=False, index=True)
     telemetry_path = Column(String, nullable=False)
@@ -317,6 +322,9 @@ class DeviceToken(Base):
     name = Column(String(80), nullable=False, default="PC")
     created_at = Column(DateTime, default=_utcnow)
     last_used_at = Column(DateTime, nullable=True)
+    # V1.0.6: what this PC's client reported with its newest lap (NULL: no upload since V1.0.6)
+    client_version = Column(String(32), nullable=True)
+    last_upload_at = Column(DateTime, nullable=True)
     revoked_at = Column(DateTime, nullable=True)
 
     driver = relationship("Driver")

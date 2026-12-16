@@ -21,7 +21,10 @@ review.py — the admin's review of held/pending laps (V1.0.5).
 """
 from __future__ import annotations
 
+import contextlib
 import logging
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Sequence
 
@@ -46,7 +49,7 @@ OPEN_STATES = ("pending", HELD)
 
 SPOT_BIN_M = 150.0               # findings closer than this (by lap distance) are "the same place"
 SESSION_GAP_SECONDS = 15 * 60    # a pause longer than this starts a new session (lap_insights.SESSION_GAP_SECONDS)
-MAX_BATCH = 300
+MAX_BATCH = 300                  # the admin's batch decision (one request); the automatic release has no such limit
 
 # codes that mean "LMU itself saw something": never released automatically, whatever their severity
 POINT_CODES = frozenset({"track_limits_points", "late_track_limits", "track_limits_points_previous_lap",
@@ -95,7 +98,10 @@ def decide_many(db: Session, lap_ids: Sequence[int], decision: str, note: str = 
     """The batch decision: every lap gets its own audit event ("batch": true). Laps that do not wait
     for a decision, do not exist or are quarantined are skipped (and listed), not an error."""
     ids = list(dict.fromkeys(int(i) for i in lap_ids))[:MAX_BATCH]
-    laps = {lap.id: lap for lap in db.query(Lap).filter(Lap.id.in_(ids)).all()} if ids else {}
+    # V1.0.6 (A6): lock the rows first (in id order) and read them again: a lap that the automatic release decided
+    # a moment ago is then "not open" here instead of being decided twice
+    laps = ({lap.id: lap for lap in db.query(Lap).filter(Lap.id.in_(ids)).order_by(Lap.id).with_for_update()
+             .populate_existing().all()} if ids else {})
     done, skipped, records = [], [], []
     # one fixed order, so concurrent batches take the record locks of PostgreSQL in the same order
     for lap_id in sorted(ids, key=lambda i: (laps[i].track_name, laps[i].car_model or laps[i].car_name, i) if i in laps else ("", "", i)):
@@ -226,32 +232,121 @@ def auto_release_reason(lap: Lap) -> Optional[str]:
     return None
 
 
-def auto_release(db: Session, now: Optional[datetime] = None) -> dict:
-    """Releases the qualifying laps older than the configured days (does nothing while the setting
-    is off). Commits. Returns {"enabled", "days", "released": [lap ids]}."""
-    settings = auto_settings(db)
-    if not settings["enabled"]:
-        return {**settings, "released": []}
-    now = now or datetime.now(timezone.utc)
-    cutoff = (now - timedelta(days=settings["days"])).replace(tzinfo=None)
-    candidates = (db.query(Lap).filter(Lap.review_status.in_(OPEN_STATES), Lap.is_valid.is_(True), Lap.uploaded_at <= cutoff)
-                  .order_by(Lap.track_name, Lap.car_model, Lap.id).limit(MAX_BATCH).all())
-    released = []
-    for lap in candidates:
-        if auto_release_reason(lap) is not None:
-            continue
+AUTO_BLOCK = 200                 # candidates read per block (V1.0.6: block after block, until all are checked)
+AUTO_LOCK_ID = 0x47313606        # PostgreSQL advisory lock "an automatic release is running" (any worker, manual run)
+
+_local_run = threading.Lock()    # the same for SQLite / one process (a single file database has one writer anyway)
+
+
+@contextlib.contextmanager
+def _single_run():
+    """One automatic release at a time, across workers: a PostgreSQL session advisory lock on its own
+    connection (released when the run ends or the process dies), else a process lock. Yields False
+    when another run holds it — that run does the work. The lock only saves duplicate work: the per-lap
+    check (SELECT ... FOR UPDATE, then the rules again) is what makes a double release impossible."""
+    from server.core.database import engine
+
+    if engine.dialect.name != "postgresql":
+        got = _local_run.acquire(blocking=False)
+        try:
+            yield got
+        finally:
+            if got:
+                _local_run.release()
+        return
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        got = bool(conn.execute(sa.text("SELECT pg_try_advisory_lock(:k)"), {"k": AUTO_LOCK_ID}).scalar())
+        try:
+            yield got
+        finally:
+            if got:
+                conn.execute(sa.text("SELECT pg_advisory_unlock(:k)"), {"k": AUTO_LOCK_ID})
+
+
+def _release_one(db: Session, lap_id: int, settings: dict) -> Optional[bool]:
+    """One lap in its own short transaction. True = released, False = no longer qualifies (an admin
+    decided meanwhile, the lap changed), None = failed (rolled back). The row is locked FIRST and the
+    rules are checked on what the lock returns, so a decision committed by an admin in the meantime is
+    never overwritten, and two runs can never release (and audit) the same lap twice."""
+    try:
+        lap = (db.query(Lap).filter(Lap.id == lap_id).with_for_update().populate_existing().one_or_none())
+        if lap is None or auto_release_reason(lap) is not None:
+            db.rollback()
+            return False
         reason = (f"auto release after {settings['days']} days: LMU counted the lap, no track-limits points, "
                   f"only four_wheels_off")
-        try:
-            apply_review(db, lap, "clear", reason, actor="system",
-                         extra={"auto": True, "days": settings["days"]}, review_extra={"auto": True})
-            released.append(lap.id)
-        except ReviewError:
-            continue
-    if released:
+        apply_review(db, lap, "clear", reason, actor="system",
+                     extra={"auto": True, "days": settings["days"]}, review_extra={"auto": True})
         db.commit()
-        logger.info("Review: %d laps released automatically (after %d days)", len(released), settings["days"])
-    return {**settings, "released": released}
+        return True
+    except Exception as exc:  # noqa: BLE001 — one lap must not end the run
+        db.rollback()
+        logger.warning("Review: automatic release of lap %s failed: %s", lap_id, exc)
+        return None
+
+
+def auto_release(db: Session, now: Optional[datetime] = None, *, max_blocks: Optional[int] = None,
+                 stop: Optional[threading.Event] = None, pause_s: float = 0.0,
+                 block_size: int = AUTO_BLOCK) -> dict:
+    """Releases the qualifying laps older than the configured days (does nothing while the setting is off —
+    then not even the laps are read). V1.0.6: ALL candidates are checked, in blocks of `block_size` by lap id
+    (a lap that does not qualify is passed over, it never holds up the ones behind it), every lap in its own
+    short transaction. `max_blocks` limits one call (the admin list uses one block), `stop` ends the run
+    between two laps (shutdown), `pause_s` leaves room for the server between blocks.
+    Returns {"enabled", "days", "released": [lap ids], "checked", "failed", "complete", "busy"}:
+    `complete` False = stopped early or cut by max_blocks (more candidates may be waiting), `busy` True =
+    another run is going on right now (nothing was done here)."""
+    settings = auto_settings(db)
+    out = {**settings, "released": [], "checked": 0, "failed": 0, "complete": True, "busy": False}
+    if not settings["enabled"]:
+        return out
+    now = now or datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=settings["days"])).replace(tzinfo=None)
+    db.rollback()   # the settings read is over; the laps below each get their own transaction
+    def stopping() -> bool:
+        return stop is not None and stop.is_set()
+
+    with _single_run() as mine:
+        if not mine:
+            return {**out, "busy": True}
+        last_id = blocks = 0
+        while True:
+            if stopping() or (max_blocks is not None and blocks >= max_blocks):
+                out["complete"] = False
+                break
+            if blocks and not auto_settings(db)["enabled"]:    # switched off while the run is going
+                db.rollback()
+                out["complete"] = False
+                break
+            rows = (db.query(Lap.id, Lap.review_status, Lap.is_valid, Lap.client_claimed_valid, Lap.validation)
+                    .filter(Lap.id > last_id, Lap.review_status.in_(OPEN_STATES), Lap.is_valid.is_(True),
+                            Lap.uploaded_at <= cutoff)
+                    .order_by(Lap.id).limit(block_size).all())
+            db.rollback()
+            if not rows:
+                break
+            blocks += 1
+            last_id = rows[-1].id
+            for row in rows:
+                if stopping():
+                    out["complete"] = False
+                    break
+                out["checked"] += 1
+                if auto_release_reason(row) is not None:   # cheap pre-check on what was read; the real one is locked
+                    continue
+                result = _release_one(db, row.id, settings)
+                if result:
+                    out["released"].append(row.id)
+                elif result is None:
+                    out["failed"] += 1
+            if not out["complete"] or len(rows) < block_size:
+                break
+            if pause_s:
+                time.sleep(pause_s)
+    if out["released"]:
+        logger.info("Review: %d laps released automatically (after %d days)%s", len(out["released"]),
+                    settings["days"], "" if out["complete"] else " — more candidates are waiting")
+    return out
 
 
 # ---------------------------------------------------------------- data hints (V1.0.5)

@@ -53,6 +53,23 @@ def _matches(if_none_match: str, etag: str) -> bool:
     return False
 
 
+def _with_vary(headers, needed):
+    """V1.0.6: `Vary` carries every value of `needed` exactly once, merged into what the inner layers
+    (CORS adds `Origin`) already set. Before, a `Vary: Origin` from CORS made the old check skip
+    `Authorization, Cookie` altogether, on the 200 and on the 304."""
+    values, rest = [], []
+    for key, value in headers:
+        if key.lower() == b"vary":
+            values += [v.strip() for v in value.decode("latin-1").split(",") if v.strip()]
+        else:
+            rest.append((key, value))
+    seen = {v.lower() for v in values}
+    merged = [v for i, v in enumerate(values) if v.lower() not in {x.lower() for x in values[:i]}]
+    merged += [v for v in needed if v.lower() not in seen]
+    rest.append((b"vary", ", ".join(merged).encode("latin-1")))
+    return rest
+
+
 class CacheMiddleware:
     """Pure ASGI: buffers only the 200 answers of GET /api/v1/public/* and the analysis reads."""
 
@@ -97,8 +114,8 @@ class CacheMiddleware:
         if b"cache-control" not in names:
             value = f"public, max-age={max_age_for(scope['path'])}" if public else PRIVATE_CACHE
             headers.append((b"cache-control", value.encode("latin-1")))
-        if not public and b"vary" not in names:
-            headers.append((b"vary", b"Authorization, Cookie"))
+        if not public:
+            headers = _with_vary(headers, ("Authorization", "Cookie"))
         request_headers = {k.lower(): v for k, v in scope.get("headers", [])}
         if_none_match = request_headers.get(b"if-none-match", b"").decode("latin-1")
         if if_none_match and _matches(if_none_match, etag):

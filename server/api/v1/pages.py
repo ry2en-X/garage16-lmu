@@ -53,6 +53,7 @@ STATIC_PAGES = {
     "account": ("Account", "Your Garage16 account."),
     "download": ("Download", "The Garage16 desktop client for Windows."),
     "setup": ("Setup guide", "How to set up Garage16 with Le Mans Ultimate."),
+    "discord": ("Discord guide", "Add the Garage16 bot to your Discord server: team announcements, Garage16 Best posts and /pb, /wr, /teambest, /leaderboard."),
     "impressum": ("Legal notice", "Legal notice of this Garage16 server."),
     "datenschutz": ("Privacy policy", "Which data Garage16 keeps, where, and for how long."),
     "terms": ("Terms of use", "The terms of use of this Garage16 server."),

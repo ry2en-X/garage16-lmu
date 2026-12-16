@@ -137,8 +137,31 @@ def test_autostart_is_optional_and_then_a_choice_between_window_and_minimized():
     assert len(icons) == 2
     assert any("Tasks: startupentry\\window" in line and "Parameters" not in line for line in icons)
     assert any("Tasks: startupentry\\minimized" in line and 'Parameters: "--minimized"' in line for line in icons)
-    # an update with another choice must not leave the old shortcut behind
-    assert 'Type: files; Name: "{userstartup}\\Garage16.lnk"' in lines
+    # V1.0.6 (WP-11d, B7): asked on a first installation only; an update neither asks nor touches the shortcut
+    assert all("Check: IsFreshInstall" in line for line in tasks + icons)
+    assert 'Type: files; Name: "{userstartup}\\Garage16.lnk"' not in lines
+
+
+def test_an_update_keeps_the_autostart_choice_made_in_the_clients_settings():
+    """V1.0.6 (WP-11d, B7). Until 1.0.5 the installer deleted Garage16.lnk and made it again from ITS OWN remembered
+    choice, so what the driver set in the settings window was lost with the next update. Now: fresh install = asked
+    and written; installed already = no question, no shortcut written, none deleted. Inno Setup is not available
+    here: the script is checked as text, the behaviour on Windows is on the list for the real-PC test."""
+    text = "\n".join(_iss_lines())
+    active = [l.strip() for l in _iss_lines() if l.strip() and not l.strip().startswith(";")]
+    # nothing deletes the shortcut during an install
+    assert not any("Garage16.lnk" in l for l in active if l.startswith("Type:"))
+    # IsFreshInstall looks for the uninstall entry of THIS AppId (per user: HKCU)
+    app_id = re.search(r"AppId=\{\{([0-9A-F-]{36})\}", text).group(1)
+    code = text[text.index("[Code]"):]
+    assert "function IsFreshInstall: Boolean;" in code
+    assert f"Uninstall\\{{{app_id}}}_is1" in code and "RegKeyExists(HKCU," in code
+    assert "Result := not RegKeyExists" in code
+    # the shortcut belongs to the settings window too, so the uninstaller removes it with the program
+    assert "usPostUninstall" in code and "{userstartup}\\Garage16.lnk" in code
+    # and the name the settings window writes is the one the installer used
+    from client.autostart import SHORTCUT_NAME
+    assert SHORTCUT_NAME == "Garage16.lnk" and 'Name: "{userstartup}\\Garage16"' in text
 
 
 def test_the_client_understands_the_minimized_start():
@@ -162,6 +185,16 @@ def test_spec_keeps_server_and_tooling_out_of_the_client_package():
     source = (PACKAGING / "garage16.spec").read_text(encoding="utf-8")
     for excluded in ('"server"', '"discord_bot"', '"alembic"', '"tests"'):
         assert excluded in source
+
+
+def test_spec_carries_the_windows_fonts_with_their_licences_and_the_logo():
+    """V1.0.6: without these the window falls back to Segoe UI / Consolas and has no logo."""
+    source = (PACKAGING / "garage16.spec").read_text(encoding="utf-8")
+    assert '"client" / "assets" / "fonts").iterdir()' in source and '"client/assets/fonts"' in source
+    assert '"client" / "assets" / "garage16.svg"' in source
+    files = {p.name for p in (ROOT / "client" / "assets" / "fonts").iterdir()}
+    assert len([f for f in files if f.endswith(".ttf")]) == 4 and len([f for f in files if f.startswith("OFL-")]) == 2
+    assert len(files) == 6, "nothing else ends up in the package"
 
 
 def test_spec_entry_point_exists_and_calls_main():
@@ -285,10 +318,8 @@ def test_switching_edition_removes_only_the_apps_own_program_files():
         if line.startswith("["):
             break
         entries.append(line)
-    # the app's own files, and (V1.0.2) its own autostart shortcut, made fresh from the new choice —
-    # never the login or the recorded laps
-    assert entries == ['Type: filesandordirs; Name: "{app}\\_internal"',
-                       'Type: files; Name: "{userstartup}\\Garage16.lnk"'], entries
+    # the app's own files only — never the login, the recorded laps or (V1.0.6) the autostart shortcut the driver set
+    assert entries == ['Type: filesandordirs; Name: "{app}\\_internal"'], entries
 
 
 def test_spec_bakes_the_edition_and_bundles_the_window_engine_only_in_the_analysis_edition():

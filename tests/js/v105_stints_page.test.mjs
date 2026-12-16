@@ -105,7 +105,7 @@ const folded = (id) => root.querySelector(`#${id}`).classList.contains("stint-ca
   assert.match(sum.figures.find((x) => x.key === "fuel").value, /2\.10 L/);
   assert.ok(sum.statements.length >= 2 && sum.statements.length <= 3, sum.statements.join(" | "));
   assert.match(sum.statements[0], /s off your best on this track with this car \(1:39\.800\)/);
-  assert.match(sum.statements.join(" "), /Consistency ± 0\.\d\d s over 20 clean laps/);
+  assert.match(sum.statements.join(" "), /Consistency ± 0\.\d\d\d s over 20 clean laps/);
   // a session without trend, without a combination best and with scattered laps: no invented statement
   const flat = lapsOf(6, { perLap: 0, warm: false });
   const flatSum = sessionSummary(sessionOf(flat, { combinationBest: null }), new Set(flat.map((l) => l.id)));

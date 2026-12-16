@@ -17,6 +17,8 @@ import logging
 import os
 import tempfile
 
+from client.i18n import N_, t
+
 logger = logging.getLogger("garage16.single_instance")
 
 MUTEX_NAME = "Local\\Garage16Client"
@@ -82,8 +84,8 @@ def release() -> None:
             pass
 
 
-MESSAGE = ("Garage16 is already running — look for its window or its icon in the taskbar. "
-           "A second copy would record every lap twice.")
+MESSAGE = N_("Garage16 is already running — look for its window or its icon in the taskbar. "
+             "A second copy would record every lap twice.")
 
 
 def show_already_running() -> None:
@@ -94,7 +96,7 @@ def show_already_running() -> None:
 
         root = tkinter.Tk()
         root.withdraw()
-        messagebox.showinfo("Garage16", MESSAGE, parent=root)
+        messagebox.showinfo("Garage16", t(MESSAGE), parent=root)
         root.destroy()
     except Exception:   # noqa: BLE001
-        print(MESSAGE)
+        print(t(MESSAGE))

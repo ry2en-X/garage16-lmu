@@ -148,6 +148,31 @@ export function formatDelta(seconds) {
   return `${sign}${Math.abs(seconds).toFixed(3)}`;
 }
 
+// V1.0.6: a total that is a sum of rounded or calibrated parts (corners, sectors) differs from the lap-time
+// difference at the head of the page by a few thousandths ("+1.402" under a header "+1.401"). Where the sum
+// agrees with the lap difference within that noise, the lap difference IS the total — one value, one rounding.
+// V1.0.6 WP-11 (A5): every part is rounded to 1 ms (server/analysis/corners.py), so the sum may be off by up to
+// 0.5 ms per part plus 0.5 ms for the lap difference: the tolerance grows with the NUMBER of parts (8 corners:
+// 4.5 ms; a fixed 1.5 ms left 12 to 20 corner tables unreconciled in 13 to 25 % of the comparisons). The upper limit
+// keeps a real difference visible (a sum that is really off by more than 10 ms is shown as it is).
+export const TOTAL_NOISE_PER_PART_S = 0.0005;
+export const TOTAL_NOISE_MAX_S = 0.010;
+export function totalNoise(parts) {
+  const n = Number.isFinite(parts) && parts > 0 ? Math.floor(parts) : 1;
+  return Math.min(TOTAL_NOISE_PER_PART_S * (n + 1), TOTAL_NOISE_MAX_S);
+}
+export function reconcileTotal(sum, lapDifference, parts = 1) {
+  if (!Number.isFinite(sum) || !Number.isFinite(lapDifference)) return sum;
+  // a hair of slack for floating-point sums of thousandths (0.0045 may come out as 0.004500000000000001)
+  return Math.abs(sum - lapDifference) <= totalNoise(parts) + 1e-9 ? lapDifference : sum;
+}
+
+export function lapDifference(data) {
+  const a = data && data.laps && data.laps.a && data.laps.a.lap_time;
+  const b = data && data.laps && data.laps.b && data.laps.b.lap_time;
+  return Number.isFinite(a) && Number.isFinite(b) ? a - b : NaN;
+}
+
 export function formatMetres(m) {
   if (m === null || m === undefined || !Number.isFinite(m)) return "—";
   return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;

@@ -14,6 +14,7 @@
 import { el, formatLapTime } from "./format.js";
 import { t } from "./i18n.js";
 import { link } from "./link.js";
+import { trackLabel } from "./tracks.js";
 import { trainingApi } from "./training_api.js";
 
 export function parseLapTime(text) {
@@ -136,7 +137,7 @@ export function goalList({ goals = [] } = {}) {
   const list = el("div", { class: "goal-list" });
   for (const g of goals) {
     list.appendChild(el("a", { class: "goal-list__item", href: link.training({ track: g.track_name, car: g.car_model }) }, [
-      el("div", { class: "goal-list__name" }, `${g.track_name} · ${g.car_model}`),
+      el("div", { class: "goal-list__name" }, `${trackLabel(g.track_name)} · ${g.car_model}`),
       bar(g.progress_pct, g.reached),
       el("div", { class: "subtitle" }, `${t("Goal")} ${formatLapTime(g.target_time)} · ${progressLine(g)}`),
     ]));

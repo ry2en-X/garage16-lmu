@@ -380,11 +380,18 @@ export const api = {
     return request("/api/v1/public/catalog/cars", { params: { track_name: trackName, car_class: carClass } });
   },
 
-  myLaps({ trackName, carName, limit = 100 } = {}) {
+  // V1.0.6: offset pages on (newest upload first); carModel filters by car model; exact = trackName is an
+  // exact track name, not a search
+  myLaps({ trackName, carName, carModel, exact, limit = 100, offset } = {}) {
     return request("/api/v1/laps", {
       auth: true,
-      params: { track_name: trackName, car_name: carName, limit },
+      params: { track_name: trackName, car_name: carName, car_model: carModel, exact: exact ? "true" : undefined, limit, offset: offset || undefined },
     });
+  },
+
+  // V1.0.6: everything you have driven — [{track_name, car_model, session_type, laps}] — for the filters of the lap list
+  myLapFacets() {
+    return request("/api/v1/laps/facets", { auth: true });
   },
 
   myTeams() {
@@ -567,8 +574,13 @@ export const api = {
     return request(`/api/v1/admin/drivers/${driverId}/llm`, { method: "PUT", adminToken, body: { enabled } });
   },
 
-  adminListDrivers(adminToken, search) {
-    return request("/api/v1/admin/drivers", { adminToken, params: { search } });
+  adminListDrivers(adminToken, search, { outdated = false } = {}) {
+    return request("/api/v1/admin/drivers", { adminToken, params: { search, limit: 200, outdated: outdated ? "true" : undefined } });
+  },
+
+  // V1.0.6 WP-2: how many drivers a higher minimum client version would lock out
+  adminClientVersions(adminToken) {
+    return request("/api/v1/admin/client-versions", { adminToken });
   },
 
   adminLockDriver(adminToken, driverId, reason) {
@@ -724,10 +736,10 @@ export const api = {
     return request(`/api/v1/laps/${encodeURIComponent(lapId)}/analysis`, { auth: true });
   },
 
-  analysisDriverLaps(driverId, { trackName, carModel, limit = 50 } = {}) {
+  analysisDriverLaps(driverId, { trackName, carModel, limit = 50, offset } = {}) {
     return request(`/api/v1/drivers/${encodeURIComponent(driverId)}/laps`, {
       auth: true,
-      params: { track_name: trackName, car_model: carModel, limit },
+      params: { track_name: trackName, car_model: carModel, limit, offset: offset || undefined },
     });
   },
 
@@ -767,9 +779,12 @@ export const api = {
   },
 
   // ---- V0.9.4 — Stint Analyzer (server/api/v1/stints.py)
-  stintSessions({ driverId, trackName, carModel, limit } = {}) {
+  // V1.0.6: sessionKind = practice | qualifying | race (a filter in the database); beforeId = the
+  // next_before_id of the answer before (the next older block); facets = also list what was driven
+  stintSessions({ driverId, trackName, carModel, limit, sessionKind, beforeId, facets } = {}) {
     return request("/api/v1/stints/sessions", {
-      auth: true, params: { driver_id: driverId, track_name: trackName, car_model: carModel, limit },
+      auth: true,
+      params: { driver_id: driverId, track_name: trackName, car_model: carModel, limit, session_kind: sessionKind, before_id: beforeId, facets: facets ? "true" : undefined },
     });
   },
 

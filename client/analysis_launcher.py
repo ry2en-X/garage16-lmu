@@ -18,6 +18,7 @@ import subprocess
 import webbrowser
 from typing import Callable, Optional
 
+from client.i18n import N_
 from client.edition import (
     VIEW_APP,
     VIEW_LAPTIME,
@@ -53,14 +54,15 @@ class AnalysisLauncher:
                 return self._open_window(lap_id, view)
             if not self._told_problem:
                 self._told_problem = True
-                self._log(f"{problem} Opening the analysis in your browser.")
+                self._log(problem)
+                self._log(N_("Opening the analysis in your browser."))
         self._open_browser(analysis_url(self._api_url(), lap_id, view))
         return "browser"
 
     def _open_window(self, lap_id: Optional[int], view: str = VIEW_LAPTIME) -> str:
         if self.window_is_open():
             if lap_id is None and view == self._process_view:
-                self._log("The analysis window is already open.")
+                self._log(N_("The analysis window is already open."))
                 return "already-open"
             self._process.terminate()  # reopen it on the requested lap / dashboard
         kwargs = {"close_fds": True}
@@ -71,7 +73,7 @@ class AnalysisLauncher:
             self._process_view = view
         except OSError as exc:
             logger.warning("Could not start the analysis window: %s", exc)
-            self._log("The analysis window could not be started — opening the browser instead.")
+            self._log(N_("The analysis window could not be started — opening the browser instead."))
             self._open_browser(analysis_url(self._api_url(), lap_id, view))
             return "browser"
         return "window"

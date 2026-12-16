@@ -11,13 +11,19 @@ it against real local HTTP servers.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import List, Optional
 
 from client.config import ClientConfig
 from client.migration import HEALTH_CHECK_TIMEOUT_SECONDS, apply_migration_if_safe, check_for_migration
 from client.edition import download_url_for_this_edition
-from client.update_notice import format_update_available_message, format_update_required_message, is_safe_download_url
+from client.gui.status import Notice
+from client.i18n import N_
+from client.update_notice import (
+    format_update_available_message, format_update_required_message, is_safe_download_url, update_available_notice,
+    update_required_notice,
+)
 
 logger = logging.getLogger("garage16.server_check")
 
@@ -41,22 +47,32 @@ class ServerCheckResult:
     notice_url: Optional[str] = None
     log_lines: List[str] = field(default_factory=list)
     migrated: bool = False
+    latency_ms: Optional[int] = None   # V1.0.6: how long the server took to answer (None: no answer)
+    # V1.0.6: the same hints as `notice`, one each, for the window's banners (client/gui/app.py)
+    notices: List[Notice] = field(default_factory=list)
+
+
+OFFLINE_TEXT = N_("Can't reach the Garage16 server right now — your laps are saved and will upload automatically once it's back.")
 
 
 def run_server_check(
     config: ClientConfig, client_version: str, timeout: float = HEALTH_CHECK_TIMEOUT_SECONDS
 ) -> ServerCheckResult:
+    started = time.perf_counter()
     body = check_for_migration(config.api_url, timeout=timeout, client_version=client_version)
+    latency_ms = round((time.perf_counter() - started) * 1000)
     if body is None:
         return ServerCheckResult(
             config=config,
             reachable=False,
-            notice="Can't reach the Garage16 server right now — your laps are saved and will upload automatically once it's back.",
+            notice=OFFLINE_TEXT,
+            notices=[Notice("offline", OFFLINE_TEXT)],
             log_lines=[f"Could not reach the server at {config.api_url}. Will keep retrying in the background."],
         )
 
     log_lines: List[str] = []
     notice_parts: List[str] = []
+    notices: List[Notice] = []
 
     # --- migration first: if the server moved, the update verdict below
     # is about the OLD server and will be re-evaluated against the new one
@@ -64,11 +80,12 @@ def run_server_check(
     # schedules an immediate re-check in main.py). ---
     migration = apply_migration_if_safe(config, body)
     if migration.message:
-        log_lines.append(migration.message)
+        log_lines.append(migration.message)                 # English, for the log file
         # A successful switch is good news, not a warning — only surface a
         # banner for the "couldn't follow automatically" cases.
         if not migration.migrated:
             notice_parts.append(migration.message)
+            notices.append(Notice("moved", migration.key, migration.key_args))
 
     # --- update required: prefer the server's own verdict (single source
     # of truth, server/core/versioning.py); fall back to a local comparison
@@ -85,6 +102,7 @@ def run_server_check(
         msg = format_update_required_message(body.get("min_client_version"), download_url)
         log_lines.append(msg)
         notice_parts.insert(0, msg)
+        notices.append(update_required_notice(body.get("min_client_version"), download_url))
 
     # An optional update — the server names the newest client (latest_client_version)
     if "update_available" in body:
@@ -97,6 +115,7 @@ def run_server_check(
         msg = format_update_available_message(body.get("latest_client_version"), download_url)
         log_lines.append(msg)
         notice_parts.append(msg)
+        notices.append(update_available_notice(body.get("latest_client_version"), download_url))
 
     return ServerCheckResult(
         config=migration.config,
@@ -107,4 +126,6 @@ def run_server_check(
         notice_url=download_url if (update_required or update_available) and is_safe_download_url(download_url) else None,
         log_lines=log_lines,
         migrated=migration.migrated,
+        latency_ms=latency_ms,
+        notices=notices,
     )

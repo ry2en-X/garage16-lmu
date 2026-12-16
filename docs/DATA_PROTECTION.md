@@ -1,4 +1,4 @@
-# Datenschutz — welche Daten Garage16 speichert, wozu, wie lange (V1.0.2)
+# Datenschutz — welche Daten Garage16 speichert, wozu, wie lange (V1.0.6)
 
 Bestandsaufnahme für den Betreiber. **Ab V1.0 steht die fertige Datenschutzerklärung auf der
 Website** (Rechtliches → Datenschutz, Text in `web/js/legal/de.js` und `web/js/legal/en.js`); sie
@@ -15,7 +15,7 @@ beruht auf dieser Tabelle. Wer hier etwas ändert, ändert dort mit (und `TERMS_
 | Passwort | DB `drivers.password_hash` (Argon2, nie im Klartext) | Web-Login, ab V1.0 auch Anmeldung des Clients | niemand | bis zur Löschung |
 | V1.0: Zustimmung zu Nutzungsbedingungen/Datenschutz (Zeitpunkt, Fassung) | DB `drivers.terms_accepted_at`, `terms_version` | Nachweis der Zustimmung bei der Registrierung und (V1.0.1) bei jeder neuen Fassung | Admin; der Fahrer im Export | bis zur Löschung |
 | Desktop-Token (Hash) je Konto, Client-Geheimnis (verschlüsselt, `GARAGE16_SECRET_KEY`) | DB `drivers` | Upload-Authentifizierung und -Signatur | niemand | bis zur Löschung / Erneuerung |
-| V1.0.1: verbundene PCs — Token (Hash), Name des PCs (Computername, vom Client gemeldet), verbunden am, zuletzt genutzt, getrennt am | DB `device_tokens` | Anmeldung mehrerer PCs; der Fahrer sieht und trennt sie (Konto → Verbundene PCs) | der Fahrer, Admin; im Export ohne Token | bis zur Löschung des Kontos (getrennte PCs bleiben als Zeile mit Zeitpunkt, ohne gültiges Token) |
+| V1.0.1: verbundene PCs — Token (Hash), Name des PCs (Computername, vom Client gemeldet), verbunden am, zuletzt genutzt, getrennt am; **V1.0.6:** Client-Version und Zeitpunkt des letzten Uploads dieses PCs | DB `device_tokens` | Anmeldung mehrerer PCs; der Fahrer sieht und trennt sie (Konto → Verbundene PCs) | der Fahrer, Admin; im Export ohne Token | bis zur Löschung des Kontos (getrennte PCs bleiben als Zeile mit Zeitpunkt, ohne gültiges Token) |
 | V1.0.4: Schlüssel der LLM-Schnittstelle — Hash, die ersten 10 Zeichen, Name, erstellt, zuletzt genutzt, gelöscht am; die Freigabe `drivers.llm_access` | DB `api_keys`, `drivers` | ein KI-Assistent liest im Auftrag des Fahrers dessen Daten (nur lesend) | der Fahrer (Konto → KI-Assistenten), Admin; im Export ohne Schlüssel | bis zur Löschung des Kontos (gelöschte Schlüssel bleiben als Zeile ohne gültigen Schlüssel). **Was der Assistent abruft, gibt der Fahrer selbst an dessen Anbieter weiter** (Anthropic, OpenAI …) — Garage16 sendet nichts von sich aus |
 | Discord-Nutzer-ID (optional) | DB `drivers` | Rekord-Ankündigungen mit Erwähnung | Admin | bis Trennung / Löschung |
 | Web-Sitzungen (Token-Hash, Ablauf, Browser-Kennung) | DB `sessions` | angemeldet bleiben, Sitzungen beenden | der Fahrer (Konto → Sitzungen) | bis Ablauf / Abmeldung / Löschung |
@@ -23,6 +23,7 @@ beruht auf dieser Tabelle. Wer hier etwas ändert, ändert dort mit (und `TERMS_
 | Telemetrie (eine Datei pro Runde: Eingaben, Tempo, Position auf der Strecke, Fahrzeugdaten) — **die empfangene Originaldatei**, unverändert und schreibgeschützt (0440) | Volume `telemetry_data` | Analyse, Nachprüfbarkeit | wie die Runde (eine zurückgestellte Runde: nur der Fahrer und Admins) | wie die Runde |
 | V0.9.9: Fingerabdruck der Originaldatei: SHA-256, Größe, Request-ID des Uploads, Server-Signatur (MAC) | DB `laps` | Manipulation an gespeicherten Runden erkennen | Admin; der Fahrer im Export | wie die Runde |
 | V0.9.9: Audit-Protokoll: Zeit, Ereignis (angenommen, zurückgestellt, freigegeben, Admin-Entscheidung, neu bewertet, Fahrer gelöscht), Runden-ID, Fahrer-ID, Request-ID, Details (Prüfsumme, Größe, Befund-Codes, Prüfversionen; **keine** Namen, E-Mails, Tokens, IPs, Telemetrie-Inhalte) | DB `audit_events` | Nachvollziehbarkeit von Integritäts- und Prüfentscheidungen | Admin; der Fahrer im Export (seine Ereignisse) | **365 Tage** (`GARAGE16_AUDIT_RETENTION_DAYS`, mind. 30) |
+| V1.0.6: Blockier-Stellen je Runde (Rad, Ort und Ende auf der Strecke, Spitzenwert; abgeleitet aus der Telemetrie, für den Bremsbalance-Hinweis) | DB `laps.lock_spots` | Vergleich mit den letzten Runden | der Fahrer (Hinweis in der Analyse), Admin; im Export | wie die Runde |
 | Rekord-Ereignisse | DB `record_events` | Feeds, Discord | angemeldete Nutzer | bis zur Löschung des Fahrers |
 | Teams, Mitgliedschaften, Einladungen | DB | Teamfunktionen | Teammitglieder | bis Austritt / Löschung |
 | Meldungen zu Runden | DB `lap_reports` | Moderation | Admin | bis Löschung des Fahrers |
@@ -90,3 +91,9 @@ fehl, sobald eine neue Tabelle auf Fahrer verweist, ohne in der Löschung berüc
 * V1.0: Name, Anschrift und E-Mail des Betreibers für Impressum und Datenschutzerklärung stehen in
   `.env` (`GARAGE16_OPERATOR_*`) und werden nur über `GET /legal` an die Seite „Rechtliches“
   gegeben (mit `X-Robots-Tag: noindex`) — nie im Repository.
+* V1.0.6: Neu gespeichert werden die Client-Version und der letzte Upload je verbundenem PC (nur Admin und der
+  eigene Export) sowie die Blockier-Stellen je Runde (aus der Telemetrie berechnet, wie die übrigen Kennzahlen).
+  Die Debug-Aufzeichnung des Clients (Einstellungen → Fehlersuche) legt eine Datei **nur auf dem PC des Fahrers**
+  ab (Rohwerte der Zeiten einer Runde, keine Namen, E-Mail oder Anmeldung); der Server erhält sie nicht. Die
+  Datenschutzerklärung (`web/js/legal/`) und `TERMS_VERSION` sind in V1.0.6 unverändert; ob die Zeile „verbundene PCs“
+  um die Client-Version ergänzt werden soll, entscheidet der Betreiber (dann `DATE` und `TERMS_VERSION` anpassen).

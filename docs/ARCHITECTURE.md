@@ -53,7 +53,8 @@ server/
   accounts/          auth, sessions, names, driver_lifecycle, email_provider, discord_link,
                      team_lifecycle, schemas, team_schemas
   catalog/           catalog (venues, layouts, classes), car_identity, schemas
-  ops/               write_lock, audit, upload_log, telemetry_lifecycle, consistency
+  ops/               write_lock, audit, upload_log, telemetry_lifecycle, consistency,
+                     background (V1.0.6: automatic release, outline warm-up), figures_refresh
 web/
   index.html         loads /v/<version>/js/main.js (versioned files, cached a year)
   js/main.js         starts the router

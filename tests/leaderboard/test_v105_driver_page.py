@@ -50,7 +50,7 @@ def test_layout_labels(raw, label):
 def test_display_name_adds_the_layout_only_for_venues_with_several():
     assert track_display_name("Silverstone Grand Prix Circuit - WEC", 3) == "Silverstone · WEC"
     assert track_display_name("Silverstone Grand Prix Circuit - WEC", 1) == "Silverstone"
-    assert track_display_name("Circuit de la Sarthe", 2) == "Circuit de la Sarthe (Le Mans)"
+    assert track_display_name("Circuit de la Sarthe", 2) == "Le Mans"
 
 
 def test_catalog_sends_layout_names(client):

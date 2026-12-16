@@ -23,22 +23,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from server.analysis.lap_insights import group_sessions
+from server.catalog.catalog import short_track_name as _short
 from server.core.models import Lap
 from server.laps.official import NOT_OFFICIAL
 
 MAX_LAPS_READ = 8000       # slim rows; far more than a driver drives in a season of this platform so far
 
 
+# LMU mSession: 0..4 practice / test day, 5..8 qualifying, 9 warm-up (and anything unknown: "other"), 10..13 race
+KIND_RANGES = {"practice": (0, 4), "qualifying": (5, 8), "race": (10, 13)}
+
+
 def session_kind(session_type: Optional[int]) -> str:
     """LMU mSession: 0..4 practice / test day, 5..8 qualifying, 9 warm-up, 10..13 race."""
     if session_type is None:
         return "other"
-    if 10 <= session_type <= 13:
-        return "race"
-    if 5 <= session_type <= 8:
-        return "qualifying"
-    if 0 <= session_type <= 4:
-        return "practice"
+    for kind, (low, high) in KIND_RANGES.items():
+        if low <= session_type <= high:
+            return kind
     return "other"
 
 
@@ -192,5 +194,5 @@ def discord_text(report: dict, driver_name: str) -> Dict[str, str]:
     if strongest:
         sign = "+" if strongest["delta"] > 0 else "−" if strongest["delta"] < 0 else "±"
         lines.append(f"Closest to the best: sector {strongest['sector']} ({sign}{abs(strongest['delta']):.3f} s)")
-    return {"title": f"📋 Session report: {report['track_name']} — {report['car_model']}"[:256],
+    return {"title": f"📋 Session report: {_short(report['track_name'])} — {report['car_model']}"[:256],
             "description": "\n".join(lines)[:4000]}

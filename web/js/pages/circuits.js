@@ -224,7 +224,7 @@ export async function renderCircuits(container) {
     const empty = venues.filter((v) => !v.layouts.length).sort((x, y) => x.venue.localeCompare(y.venue));
     for (const venue of driven) {
       list.appendChild(el("div", { class: "card circuit" }, [
-        el("h2", {}, venue.venue),
+        el("h2", {}, [venue.venue, venue.venue_full && venue.venue_full !== venue.venue ? el("small", { class: "circuit__full" }, ` ${venue.venue_full}`) : null]),
         el("div", { class: "circuit__layouts" }, venue.layouts.map((layout) => layoutBlock(layout, observer, cards))),
       ]));
     }

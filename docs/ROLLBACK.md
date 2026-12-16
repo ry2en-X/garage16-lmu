@@ -111,7 +111,7 @@ Migrationslogik, der Unterschied ist nur die Port-Freigabe auf
   reinen Log-Grep unabhängiges Signal.
 - **Nach einem Restore (V0.9.7): Datenbank und Telemetrie-Volume gegeneinander prüfen** —
   `python -m scripts.ops.consistency_check --deep` im Server-Container (genauer Befehl:
-  `docs/ADMIN_GUIDE.md`, Kapitel 8.2, Schritt 5). Runden ohne Datei oder Dateien mit anderer Prüfsumme
+  `docs/RUNBOOKS.md`). Runden ohne Datei oder Dateien mit anderer Prüfsumme
   heißen: DB- und Telemetrie-Backup stammen nicht vom selben Zeitpunkt.
 - Betroffene Fahrer informieren, falls Uploads in der Zwischenzeit
   verloren gingen (Client-Queue behält lokale Kopien — `--reconfigure`
@@ -141,13 +141,15 @@ dass am NAS selbst etwas repariert werden müsste.
 
 ## Zurück auf eine ältere Version (Migrationen)
 
-Jede Version mit Migration nennt ihren Rückweg in `docs/ADMIN_GUIDE.md` (aktuell Kapitel 8.2, V1.0.5) bzw.
+Jede Version mit Migration nennt ihren Rückweg in `docs/ADMIN_GUIDE.md` (aktuell Kapitel 8.2, V1.0.6; davor 8.3, V1.0.5) bzw.
 für ältere Versionen in `docs/archive/UPDATES_V0_9_BIS_V1_0.md`. Die Reihenfolge ist immer: **im
 neuen Ordner** die Migration zurücknehmen (`alembic downgrade <Revision der alten Version>`, mit der
 Datenbank-URL, weil `exec` sie nicht erbt), dann den neuen Stack stoppen und den alten Ordner starten.
 
 | Zurück auf | `alembic downgrade` | Was dabei verloren geht |
 |---|---|---|
+| V1.0.5 | `0023` | Blockier-Stellen je Runde (Migration 0025) und Client-Version/letzter Upload je PC (0024); beides füllt sich nach einem erneuten Update bzw. mit den nächsten Uploads wieder |
+| V1.0.4 | `0021` | Setup-Notizen und Ziele (0023); fehlende Sektorzeiten werden wieder 0 (0022) |
 | V1.0.0 | `0018` | verbundene PCs (Tabelle `device_tokens`; diese PCs verbinden sich neu) und die Namens-Vergleichsspalte |
 | V0.9.9 | `0017` | Zeitpunkt/Fassung der Zustimmung zu den Bedingungen |
 | V0.9.8 | `0016` | Integritätsangaben der Runden und das Audit-Protokoll |

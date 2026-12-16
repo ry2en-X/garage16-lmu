@@ -5,7 +5,7 @@
 // lap A is BEHIND lap B at that point. So A GAINS time where the curve falls and
 // LOSES time where it rises.
 
-import { distanceAt, indexForDistance, sectorDeltas } from "./model.js";
+import { distanceAt, indexForDistance, lapDifference, reconcileTotal, sectorDeltas } from "./model.js";
 import { t } from "../core/i18n.js";
 
 const finite = (v) => v !== null && v !== undefined && Number.isFinite(v);
@@ -132,7 +132,7 @@ export function sectorTable(data) {
     }
   }
   if (!diffs) return null;
-  const total = diffs.reduce((sum, d) => sum + d, 0);
+  const total = reconcileTotal(diffs.reduce((sum, d) => sum + d, 0), lapDifference(data), diffs.length);
   let bestIndex = -1;
   let worstIndex = -1;
   diffs.forEach((d, i) => {

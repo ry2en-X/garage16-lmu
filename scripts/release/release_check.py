@@ -277,6 +277,16 @@ def quality_steps(workdir: Path, report_dir: Path) -> list:
     return steps
 
 
+def erase_coverage_data(report_dir: Path) -> None:
+    """Removes the measurement files of an earlier run in `report_dir`: `.coverage` and `.coverage.<host>.<pid>.<random>` (one per
+    process since the window tests' children measure themselves). Never the configuration `.coveragerc`."""
+    import re
+
+    for entry in report_dir.iterdir():
+        if entry.is_file() and re.fullmatch(r"\.coverage(\..+)?", entry.name):
+            entry.unlink()
+
+
 def coverage_shortfalls(cov_json: Path, floors_file: Path) -> tuple:
     """-> (summary rows, shortfalls) — line and branch coverage per critical module against its floor."""
     data = json.loads(cov_json.read_text(encoding="utf-8"))
@@ -442,8 +452,12 @@ def main(argv=None) -> int:
     run_env = dict(os.environ, GARAGE16_STRICT_TESTS="1",
                    GARAGE16_ALLOWED_SKIPS=",".join(filter(None, [os.environ.get("GARAGE16_ALLOWED_SKIPS", "")] + allowed)))
     cov_data = report_dir / ".coverage"
-    cov_data.unlink(missing_ok=True)
+    erase_coverage_data(report_dir)
     run_env["COVERAGE_FILE"] = str(cov_data)
+    # The window tests start Python children (xvfb) that measure themselves (tests/helpers/coverage_env.py gui_env) and write
+    # data files of their own next to this one; they are joined below. Only those children: COVERAGE_PROCESS_START itself is
+    # NOT set for the run, because it would make every Python child (server, Alembic, backup) measure itself.
+    run_env["GARAGE16_COVERAGE_RC"] = str(workdir / ".coveragerc")
     command = [sys.executable, "-m", "coverage", "run", "--rcfile", str(workdir / ".coveragerc"), "-m", "pytest", "-q",
                "-rfE", "-p", "no:cacheprovider", f"--junitxml={junit}", *args.pytest_args]
     print("$", " ".join(command), flush=True)
@@ -456,8 +470,10 @@ def main(argv=None) -> int:
     c = result["counts"]
     coverage = None
     cov_json = report_dir / "coverage.json"
-    if subprocess.run([sys.executable, "-m", "coverage", "json", "-q", "--rcfile", str(workdir / ".coveragerc"), "-o", str(cov_json)],
-                      cwd=workdir, env=run_env).returncode == 0:
+    rcfile = str(workdir / ".coveragerc")
+    combined = subprocess.run([sys.executable, "-m", "coverage", "combine", "-q", "--rcfile", rcfile], cwd=workdir, env=run_env).returncode == 0
+    if combined and subprocess.run([sys.executable, "-m", "coverage", "json", "-q", "--rcfile", rcfile, "-o", str(cov_json)],
+                                   cwd=workdir, env=run_env).returncode == 0:
         coverage = coverage_shortfalls(cov_json, workdir / "tests" / "coverage_floors.json")
     else:
         coverage = ([], ["coverage data could not be read"])

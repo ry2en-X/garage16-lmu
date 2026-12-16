@@ -36,6 +36,10 @@ os.environ.setdefault("GARAGE16_ADMIN_TOKEN", "test-admin-token")
 # The fair-play hold for new drivers (server/laps/fair_play.py) is off for the suite — most tests
 # build a leaderboard from brand-new drivers; tests/laps/test_fair_play.py switches it on itself.
 os.environ.setdefault("GARAGE16_NEW_DRIVER_REVIEW_LAPS", "0")
+# The server's background tasks (automatic release, outline warm-up; server/ops/background.py) are off for the
+# suite — a task that touches the database while a test drops its tables is noise; tests/ops/test_v106_background.py
+# starts them itself.
+os.environ.setdefault("GARAGE16_BACKGROUND_TASKS", "0")
 # Registration stays open (no GARAGE16_REGISTRATION_SECRET) so tests can
 # freely register drivers without needing the header.
 

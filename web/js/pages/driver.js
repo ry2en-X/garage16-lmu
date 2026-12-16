@@ -5,7 +5,7 @@ import { api } from "../core/api.js";
 import { renderActivityList } from "../core/activity.js";
 import { el, formatLapTime, formatDate, recordTypeLabel, roleLabel } from "../core/format.js";
 
-import { t } from "../core/i18n.js";
+import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { link } from "../core/link.js";
 import { copyLinkButton } from "../core/copy_link.js";
@@ -59,15 +59,7 @@ export async function renderDriverProfile(container, driverId) {
   if (!profile.personal_records.length) {
     container.appendChild(el("div", { class: "empty-state" }, t("No valid laps recorded yet.")));
   } else {
-    for (const group of groupRecords(profile.personal_records)) {
-      container.appendChild(el("h3", { class: "driver-records__track" }, group.label));
-      container.appendChild(
-        el("table", { class: "timing-table driver-records" }, [
-          el("thead", {}, el("tr", {}, [t("Car"), t("Class"), t("Time"), t("Gap to Garage16 Best"), t("Set")].map((h) => el("th", {}, h)))),
-          el("tbody", {}, group.records.map(recordRow)),
-        ])
-      );
-    }
+    groupRecords(profile.personal_records).forEach((group, i) => container.appendChild(trackGroup(group, i === 0)));
   }
 
   // --- Progress (V1.0.3) ---
@@ -95,6 +87,21 @@ export function officialLapsHelp() {
 export function lapsDetail(profile) {
   if (!Number.isFinite(profile.laps_all) || profile.laps_all <= profile.total_laps) return null;
   return t("{0} uploaded · {1} valid", [profile.laps_all, profile.laps_valid]);
+}
+
+// V1.0.6 WP-4: one track's records in a <details> (keyboard and screen reader work as they are); 42 records were
+// 6,400 px. The track driven last is open, the others closed.
+export function trackGroup(group, open = false) {
+  return el("details", { class: "driver-records__group", ...(open ? { open: "" } : {}) }, [
+    el("summary", {}, [
+      el("span", { class: "driver-records__track" }, group.label),
+      el("span", { class: "driver-records__count" }, tp("{0} record", "{0} records", group.records.length)),
+    ]),
+    el("table", { class: "timing-table driver-records" }, [
+      el("thead", {}, el("tr", {}, [t("Car"), t("Class"), t("Time"), t("Gap to Garage16 Best"), t("Set")].map((h) => el("th", {}, h)))),
+      el("tbody", {}, group.records.map(recordRow)),
+    ]),
+  ]);
 }
 
 // V1.0.5 WP-E: records -> [{ label, records }] — one group per track (raw LMU string = one layout),

@@ -7,6 +7,7 @@ import base64
 import json
 
 import pytest
+from tests.helpers.coverage_env import gui_env
 
 import client.config as client_config
 from client import secret_store
@@ -220,9 +221,9 @@ def test_the_real_window_shows_the_terms_box_when_the_server_asks(real_server):
 
         def fake_mainloop(self):
             entries = [w for w in walk(self) if isinstance(w, ttk.Entry)]
-            entries[0].delete(0, "end"); entries[0].insert(0, "{real_server.url}")
-            entries[1].insert(0, "old@example.com"); entries[2].insert(0, "{PASSWORD}")
-            button = [w for w in walk(self) if isinstance(w, ttk.Button)][0]
+            entries[2].delete(0, "end"); entries[2].insert(0, "{real_server.url}")
+            entries[0].insert(0, "old@example.com"); entries[1].insert(0, "{PASSWORD}")
+            button = [w for w in walk(self) if isinstance(w, ttk.Button) and str(w["style"]) == "Primary.TButton"][0]
             terms = [w for w in walk(self) if isinstance(w, ttk.Checkbutton) and "I accept" in str(w.cget("text"))][0]
             print("BOX-BEFORE", terms.winfo_ismapped() or bool(terms.winfo_manager()))
             button.invoke()
@@ -238,7 +239,7 @@ def test_the_real_window_shows_the_terms_box_when_the_server_asks(real_server):
         """
     )
     root = Path(__file__).resolve().parents[2]
-    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=root, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", script], cwd=root, capture_output=True, text=True, timeout=60, env=gui_env())
     out = result.stdout + result.stderr
     assert "BOX-BEFORE False" in out and "BOX-AFTER True" in out and "RESULT True" in out, out
 

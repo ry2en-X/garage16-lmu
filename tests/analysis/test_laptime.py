@@ -169,7 +169,7 @@ def test_insights_measure_pit_lane_refuelling_and_tyre_change():
     wear[970:] = 1.0                               # new tyre fitted
     cols = _columns(n, speed=speed, in_pits=in_pits, fuel=fuel, wear_fl=wear, wear_fr=wear, wear_rl=wear, wear_rr=wear)
     stats = lap_insights.compute(cols, lap_time=100.0)
-    assert stats["version"] == 6   # 4; 5 (speed gaps on the distance axis); 6 (V1.0.5 no corner at the lap ends)
+    assert stats["version"] == lap_insights.INSIGHTS_VERSION == 7   # 4; 5 (speed gaps on the distance axis); 6 (V1.0.5 no corner at the lap ends); 7 (V1.0.6 lock-up spots per lap)
     assert stats["pit"]["ends_in_pits"] is True and stats["pit"]["starts_in_pits"] is False
     assert stats["pit"]["stationary_s"] == pytest.approx(4.0, abs=0.3)
     assert stats["fuel_added_l"] == pytest.approx(40.0, abs=0.6)

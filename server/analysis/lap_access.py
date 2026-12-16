@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -24,6 +26,26 @@ logger = logging.getLogger("garage16.analysis")
 
 
 MAX_CHANNELS_PER_REQUEST = 24
+
+
+class StorageNotReadable(Exception):
+    """Read-only mode only (see read_only_access): the file is missing or cannot be read — the storage folder is
+    probably not there (yet). Not an HTTPException on purpose: callers that skip a bad lap must not skip this."""
+
+
+_READ_ONLY = contextvars.ContextVar("garage16_lap_access_read_only", default=False)
+
+
+@contextlib.contextmanager
+def read_only_access():
+    """V1.0.6 WP-11 (A3): inside this block _telemetry_file only READS: a lap whose file fails the check is not
+    put into quarantine (the start-up warm-up must never change a lap's status), and a missing or unreadable
+    file raises StorageNotReadable so the caller can stop."""
+    token = _READ_ONLY.set(True)
+    try:
+        yield
+    finally:
+        _READ_ONLY.reset(token)
 
 
 # Channels that are not in a lap file but come from the PAIR of laps. They are listed
@@ -69,7 +91,10 @@ def _telemetry_file(lap: Lap) -> Path:
     lap_id = lap.id
     if result.status == integrity.OUTSIDE:
         logger.error("Lap %s has a telemetry_path outside the storage directory", lap_id)
-    if result.quarantine:
+    if _READ_ONLY.get():
+        if result.status in (integrity.MISSING, integrity.UNREADABLE):
+            raise StorageNotReadable(result.status)
+    elif result.quarantine:
         # end this read-only request's transaction first (SQLite: BEGIN IMMEDIATE holds the write
         # lock), then quarantine in a session of its own
         session = object_session(lap)

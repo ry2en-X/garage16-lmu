@@ -210,9 +210,79 @@
     "title": "AdminAutoRelease",
     "type": "object"
    },
+   "AdminDeviceOut": {
+    "description": "V1.0.6 WP-2: one connected PC of a driver (admin only; revoked PCs are not listed).",
+    "properties": {
+     "client_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Version"
+     },
+     "last_upload_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Upload At"
+     },
+     "last_used_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Used At"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "version_status": {
+      "default": "unknown",
+      "title": "Version Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "AdminDeviceOut",
+    "type": "object"
+   },
    "AdminDriverOut": {
     "description": "GET /admin/drivers \u2014 includes email, unlike every public/driver-\nfacing schema in this project (DriverProfileOut, DriverLookupOut):\nthis endpoint is gated by the operator admin token, a different and\nhigher trust boundary than a driver's own session, and an admin\nplausibly needs it for a support/moderation contact. Never returned\nfrom anything a driver or the public can reach.",
     "properties": {
+     "client_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Version"
+     },
+     "devices": {
+      "items": {
+       "$ref": "#/components/schemas/AdminDeviceOut"
+      },
+      "title": "Devices",
+      "type": "array"
+     },
      "display_name": {
       "title": "Display Name",
       "type": "string"
@@ -236,6 +306,17 @@
       "title": "Is Locked",
       "type": "boolean"
      },
+     "last_upload_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Upload At"
+     },
      "llm_access": {
       "default": false,
       "title": "Llm Access",
@@ -255,6 +336,11 @@
      "total_laps": {
       "title": "Total Laps",
       "type": "integer"
+     },
+     "version_status": {
+      "default": "unknown",
+      "title": "Version Status",
+      "type": "string"
      }
     },
     "required": [
@@ -1548,6 +1634,28 @@
        }
       ],
       "title": "Best Sectors"
+     },
+     "car_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Car Model"
+     },
+     "car_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Car Name"
      },
      "data_level": {
       "anyOf": [
@@ -3051,9 +3159,36 @@
       ],
       "title": "Duplicate Of"
      },
+     "garage16_best": {
+      "default": false,
+      "title": "Garage16 Best",
+      "type": "boolean"
+     },
+     "is_valid": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Is Valid"
+     },
      "lap_id": {
       "title": "Lap Id",
       "type": "integer"
+     },
+     "personal_best": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Personal Best"
      },
      "status": {
       "title": "Status",
@@ -5395,6 +5530,58 @@
     ]
    }
   },
+  "/api/v1/admin/client-versions": {
+   "get": {
+    "description": "V1.0.6 WP-2: who would be locked out if the minimum version were raised \u2014 by the current\nminimum and by the latest client version. Only drivers with a known version are counted;\nthe others are listed apart (drivers_unknown).",
+    "operationId": "client_version_summary_api_v1_admin_client_versions_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Client Version Summary Api V1 Admin Client Versions Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Client Version Summary",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
   "/api/v1/admin/consistency": {
    "get": {
     "description": "Database vs telemetry files (server/ops/consistency.py). Read-only: the repairs are\nscripts/ops/consistency_check.py's, behind explicit flags.",
@@ -5487,6 +5674,18 @@
        "default": 50,
        "title": "Limit",
        "type": "integer"
+      }
+     },
+     {
+      "description": "V1.0.6: only drivers whose last client version is below the latest",
+      "in": "query",
+      "name": "outdated",
+      "required": false,
+      "schema": {
+       "default": false,
+       "description": "V1.0.6: only drivers whose last client version is below the latest",
+       "title": "Outdated",
+       "type": "boolean"
       }
      },
      {
@@ -6711,7 +6910,7 @@
   },
   "/api/v1/admin/review/auto-release/run": {
    "post": {
-    "description": "Runs the automatic release now (nothing happens while it is switched off).",
+    "description": "Runs the automatic release now, over ALL candidates (nothing happens while it is switched off). Another\nrun going on right now (the background task, a second admin) is not doubled: `busy` is then true.",
     "operationId": "review_auto_release_run_api_v1_admin_review_auto_release_run_post",
     "parameters": [
      {
@@ -6825,7 +7024,7 @@
   },
   "/api/v1/admin/review/groups": {
    "get": {
-    "description": "The open laps (held + pending) grouped by session and by the place on the track, with the\nautomatic-release setting. Opening this list also runs the automatic release when it is switched on\n(it is off by default) \u2014 `auto_released` lists the laps it released just now.",
+    "description": "The open laps (held + pending) grouped by session and by the place on the track, with the\nautomatic-release setting. Opening this list also runs one block of the automatic release when it is\nswitched on (it is off by default) \u2014 `auto_released` lists the laps it released just now. V1.0.6: the\nrelease itself is a background task of the server (server/ops/background.py) that goes through all\ncandidates; this is only the quick look when the admin comes by.",
     "operationId": "review_groups_api_v1_admin_review_groups_get",
     "parameters": [
      {
@@ -7696,7 +7895,7 @@
   },
   "/api/v1/analysis/events": {
    "get": {
-    "description": "What happened where on the lap: the track-limits findings the server stored at\nupload (server/laps/track_limits.py \u2014 LMU's own flags, wheels off, beyond the edge, ...)\nand the wheel events measured from the telemetry (lock-ups and wheelspin per wheel).\nEvery event has its lap distance, so the views can mark it and jump to it.",
+    "description": "What happened where on the lap: the track-limits findings the server stored at\nupload (server/laps/track_limits.py \u2014 LMU's own flags, wheels off, beyond the edge, ...)\nand the wheel events measured from the telemetry (lock-ups and wheelspin per wheel).\nEvery event has its lap distance, so the views can mark it and jump to it.\n\nV1.0.6 `lock_history` (only for the owner of lap A, else null): {laps, of, min, events: [{wheel, at, count}]} \u2014\nfor each lock-up of lap A, in how many of the driver's last `of` laps (same track and car, spots computed,\nlap A included) the same wheel locked at the same spot. null while lap A's own spots are not computed.",
     "operationId": "lap_events_api_v1_analysis_events_get",
     "parameters": [
      {
@@ -9138,6 +9337,20 @@
       }
      },
      {
+      "description": "V1.0.6: skip the fastest laps already shown",
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "description": "V1.0.6: skip the fastest laps already shown",
+       "maximum": 100000,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
       "in": "header",
       "name": "authorization",
       "required": false,
@@ -9794,6 +10007,37 @@
       }
      },
      {
+      "description": "V1.0.6: the car model (or livery name), exact",
+      "in": "query",
+      "name": "car_model",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 100,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.0.6: the car model (or livery name), exact",
+       "title": "Car Model"
+      }
+     },
+     {
+      "description": "V1.0.6: track_name is an exact track name, not a search",
+      "in": "query",
+      "name": "exact",
+      "required": false,
+      "schema": {
+       "default": false,
+       "description": "V1.0.6: track_name is an exact track name, not a search",
+       "title": "Exact",
+       "type": "boolean"
+      }
+     },
+     {
       "in": "header",
       "name": "authorization",
       "required": false,
@@ -9853,6 +10097,74 @@
      }
     },
     "summary": "List My Laps",
+    "tags": [
+     "laps"
+    ]
+   }
+  },
+  "/api/v1/laps/facets": {
+   "get": {
+    "description": "V1.0.6 WP-3: what you have driven \u2014 [{track_name, car_model, session_type, laps}], one row per\ncombination, over ALL your laps (the lap picker's track and car filters offer older laps too).",
+    "operationId": "my_lap_facets_api_v1_laps_facets_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response My Lap Facets Api V1 Laps Facets Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "My Lap Facets",
     "tags": [
      "laps"
     ]
@@ -12970,7 +13282,7 @@
   },
   "/api/v1/stints/sessions": {
    "get": {
-    "description": "The sessions of a driver (you, or a team mate: valid laps only), newest first, each with\nthe id of its last lap (the key to open it), and the drivers you may look at.",
+    "description": "The sessions of a driver (you, or a team mate: valid laps only), newest first, each with\nthe id of its last lap (the key to open it), and the drivers you may look at.\n\nV1.0.6: without session_kind / before_id / facets the answer is as before plus has_more and\nnext_before_id (older sessions exist; pass next_before_id as before_id for them). The filters\n(track_name, car_model, session_kind) act in the database, so they find sessions of any age;\nfacets=true adds \"facets\": [{track_name, car_model, session_type, laps}] of ALL the driver's laps.",
     "operationId": "stint_sessions_api_v1_stints_sessions_get",
     "parameters": [
      {
@@ -13034,6 +13346,56 @@
        "minimum": 1,
        "title": "Limit",
        "type": "integer"
+      }
+     },
+     {
+      "description": "V1.0.6: only sessions of this kind",
+      "in": "query",
+      "name": "session_kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(practice|qualifying|race|other)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.0.6: only sessions of this kind",
+       "title": "Session Kind"
+      }
+     },
+     {
+      "description": "V1.0.6: the next older block \u2014 next_before_id of the last answer",
+      "in": "query",
+      "name": "before_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.0.6: the next older block \u2014 next_before_id of the last answer",
+       "title": "Before Id"
+      }
+     },
+     {
+      "description": "V1.0.6: also list what the driver has driven (track, car, type)",
+      "in": "query",
+      "name": "facets",
+      "required": false,
+      "schema": {
+       "default": false,
+       "description": "V1.0.6: also list what the driver has driven (track, car, type)",
+       "title": "Facets",
+       "type": "boolean"
       }
      },
      {

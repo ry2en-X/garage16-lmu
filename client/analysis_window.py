@@ -34,11 +34,12 @@ import requests
 
 from client.config import ClientConfig, resolve_data_dir
 from client.edition import analysis_url, edition, same_origin
+from client.i18n import N_, t
 from client.uploader.uploader import CLIENT_VERSION
 
 logger = logging.getLogger("garage16.analysis_window")
 
-WINDOW_TITLE = "Garage16 — Analysis"
+WINDOW_TITLE = N_("Garage16 — Analysis")
 WINDOW_SIZE = (1440, 900)
 WINDOW_MIN_SIZE = (900, 600)
 BACKGROUND = "#14171A"  # --asphalt in web/css/styles.css: no white flash while loading
@@ -70,7 +71,7 @@ class AppBridge:
         """A fresh web session for this window (see the module docstring)."""
         if not self._page_is_ours():
             logger.warning("app_session refused: the window is not showing %s", self._config.api_url)
-            return {"error": "Refused: this page is not your Garage16 server."}
+            return {"error": t("Refused: this page is not your Garage16 server.")}
         from client.api_paths import fall_back, url_for
 
         path = "/api/v1/accounts/app-session"
@@ -81,19 +82,19 @@ class AppBridge:
                 resp = self._post(url_for(self._config.api_url, path), headers=auth, timeout=REQUEST_TIMEOUT_SECONDS)
         except requests.RequestException as exc:
             logger.warning("app_session: server not reachable: %s", exc)
-            return {"error": "The Garage16 server could not be reached."}
+            return {"error": t("The Garage16 server could not be reached.")}
         if resp.status_code == 200:
             try:
                 body = resp.json()
                 return {"session_token": str(body["session_token"]), "driver_id": int(body["driver_id"]),
                         "display_name": str(body["display_name"])}
             except (ValueError, KeyError, TypeError):
-                return {"error": "The server sent an unexpected answer."}
+                return {"error": t("The server sent an unexpected answer.")}
         if resp.status_code in (401, 403):
-            return {"error": "Garage16 did not accept this app's login. Use \"Reconnect account…\" in the Garage16 window."}
+            return {"error": t("Garage16 did not accept this app's login. Use \"Reconnect account…\" in the Garage16 window.")}
         if resp.status_code == 429:
-            return {"error": "Too many sign-ins in a short time — try again later."}
-        return {"error": f"The server answered HTTP {resp.status_code}."}
+            return {"error": t("Too many sign-ins in a short time — try again later.")}
+        return {"error": t("The server answered HTTP {0}.", resp.status_code)}
 
     def open_external(self, url: str) -> bool:
         """Opens an http(s) link in the default browser (the page uses this for links
@@ -136,7 +137,7 @@ def run(config: ClientConfig, lap_id: Optional[int] = None, view: str = "laptime
         pass
     try:
         holder["window"] = webview.create_window(
-            WINDOW_TITLE, url, js_api=bridge,
+            t(WINDOW_TITLE), url, js_api=bridge,
             width=WINDOW_SIZE[0], height=WINDOW_SIZE[1], min_size=WINDOW_MIN_SIZE,
             background_color=BACKGROUND, text_select=True,
         )

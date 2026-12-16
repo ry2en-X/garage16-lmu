@@ -47,6 +47,7 @@ globalThis.fetch = async (url) => {
     { record_type: "TEAM_BEST", track_name: "Spa", car_name: "#7", lap_time: 139.0, created_at: "2026-10-01T10:00:00" },
     { record_type: "PR", track_name: "Spa", car_name: "#7", lap_time: 139.0, created_at: "2026-10-01T10:00:00" }] });
   if (p === "/api/v1/laps") return json([]);
+  if (p === "/api/v1/laps/facets") return json({ facets: [] });
   if (p === "/api/v1/dashboard/sessions") return json({ total: 0, offset: 0, sessions: [], report: null, share: { teams: [], shared: [] } });   // V1.0.5
   if (p === "/api/v1/goals") return json({ goals: [] });   // V1.0.5 (C2) the dashboard's goals card
   if (p === "/api/v1/teams/5/records") return json([]);
@@ -73,7 +74,7 @@ const WORDS = {
     // V0.9.2: "Download" added to the menu (the two client editions, pages/download.js)
     // V0.9.4: two dashboards — "LapTime Analyzer" (#/analysis) and "Stint Analyzer" (#/stints)
     // V1.0: "Setup guide" and "Legal" at the foot of the menu
-    nav: ["Dashboard", "Teams", "LapTime Analyzer", "Stint Analyzer", "Leaderboard", "Circuits", "Account", "Download", "Setup guide", "Legal"], status: "signed in as Mika",
+    nav: ["Dashboard", "Teams", "LapTime Analyzer", "Stint Analyzer", "Training history", "Leaderboard", "Circuits", "Account", "Download", "Setup guide", "Legal"], status: "signed in as Mika",
     pages: {
       "#/": ["Your LMU Data. Your Records. Your Team.", "Recent Activity", "Explore Leaderboards", "What Garage16 Does"],
       "#/teams": ["Your teams", "3 member(s) — admin", "invite: ABCD", "Create a team", "Join a team"],
@@ -85,6 +86,7 @@ const WORDS = {
       "#/analysis": ["LapTime Analyzer", "Quick start", "You vs. Garage16 Best", "You vs. Team Best", "You vs. My Best", "Choose Lap 1"],
       "#/download": ["Download Garage16", "Client + analysis app", "Download Client", "The analysis in its own window — no browser needed", "Not available yet"],
       "#/setup": ["Set up Garage16", "Done — you are signed in.", "Connect the client to your account", "If something does not work"],
+      "#/discord": ["Garage16 in your Discord", "Add the bot to Discord", "Optional: announce every Garage16 Best", "If something does not work"],   // V1.0.6 WP-5
       "#/legal": ["Legal notice", "Information pursuant to § 5", "Erika Mustermann", "Musterstraße 1"],
       "#/legal?tab=privacy": ["Who is responsible?", "garage16_session", "Cloudflare, Inc."],
       "#/legal?tab=terms": ["Fair play", "at least 16 years old"],
@@ -92,7 +94,7 @@ const WORDS = {
     },
   },
   de: {
-    nav: ["Dashboard", "Teams", "Rundenanalyse", "Stint-Analyse", "Leaderboard", "Strecken", "Konto", "Download", "Einrichtung", "Rechtliches"], status: "angemeldet als Mika",
+    nav: ["Dashboard", "Teams", "Rundenanalyse", "Stint-Analyse", "Trainings-Verlauf", "Leaderboard", "Strecken", "Konto", "Download", "Einrichtung", "Rechtliches"], status: "angemeldet als Mika",
     pages: {
       "#/": ["Deine LMU-Daten. Deine Rekorde. Dein Team.", "Letzte Aktivität", "Leaderboards ansehen", "Was Garage16 kann"],
       "#/teams": ["Deine Teams", "3 Mitglied(er) — Admin", "Einladung: ABCD", "Team erstellen", "Einem Team beitreten"],
@@ -104,6 +106,7 @@ const WORDS = {
       "#/analysis": ["Rundenanalyse", "Schnellstart", "Du vs. Garage16 Best", "Du vs. Team Best", "Du vs. Meine Beste", "Runde 1 wählen"],
       "#/download": ["Garage16 herunterladen", "Client + Analysetool", "Client herunterladen", "Die Analyse im eigenen Fenster — ganz ohne Browser", "Noch nicht verfügbar"],
       "#/setup": ["Garage16 einrichten", "Erledigt — du bist angemeldet.", "Client mit deinem Konto verbinden", "Wenn etwas nicht klappt"],
+      "#/discord": ["Garage16 in deinem Discord", "Bot zu Discord hinzufügen", "Optional: jedes Garage16 Best melden", "Wenn etwas nicht klappt"],   // V1.0.6 WP-5
       "#/legal": ["Impressum", "Angaben gemäß § 5", "Erika Mustermann", "Musterstraße 1"],
       "#/legal?tab=privacy": ["Wer ist verantwortlich?", "garage16_session", "Cloudflare, Inc."],
       "#/legal?tab=terms": ["Fair Play", "mindestens 16 Jahre alt"],

@@ -35,14 +35,20 @@ import json
 import logging
 import os
 import stat
+import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
 from client import secret_store
 from client.env import env
+from client.i18n import t
 
 logger = logging.getLogger("garage16.client_config")
+
+# One lock for every read-change-write of client_config.json: the window size, the debug switch, a server move and a new
+# login are written from different threads (V1.0.6 WP-11d: without it a new login could be overwritten by a stale copy).
+_CONFIG_LOCK = threading.RLock()
 
 def _default_config_dir() -> Path:
     """~/.garage16 (until 1.0.1: ~/.lmu_garage). An existing old folder is moved once — the
@@ -107,23 +113,24 @@ def read_setting(key: str, default=None):
 def write_setting(key: str, value) -> None:
     """Sets one extra setting in client_config.json, atomically, keeping every
     other key. Does nothing (and never raises) before the client is set up."""
-    try:
-        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    if not isinstance(data, dict):
-        return
-    data[key] = value
-    tmp_path = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
-    try:
-        tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    with _CONFIG_LOCK:
         try:
-            os.chmod(tmp_path, stat.S_IRUSR | stat.S_IWUSR)
+            data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict):
+            return
+        data[key] = value
+        tmp_path = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
+        try:
+            tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            try:
+                os.chmod(tmp_path, stat.S_IRUSR | stat.S_IWUSR)
+            except OSError:
+                pass
+            os.replace(tmp_path, CONFIG_PATH)
         except OSError:
-            pass
-        os.replace(tmp_path, CONFIG_PATH)
-    except OSError:
-        logger.warning("Could not save the setting %s", key)
+            logger.warning("Could not save the setting %s", key)
 
 
 def default_api_url() -> str:
@@ -162,18 +169,38 @@ def _from_env() -> Optional[ClientConfig]:
     )
 
 
+def _set_broken_file_aside() -> None:
+    """A file that is not readable at all (damaged, not UTF-8, not a JSON object) is kept as client_config.json.broken — the
+    driver can still look at it — and the client asks to connect again instead of stopping with an error."""
+    target = CONFIG_PATH.with_name(CONFIG_PATH.name + ".broken")
+    try:
+        os.replace(CONFIG_PATH, target)
+        logger.warning("%s is damaged — kept as %s; connect again.", CONFIG_PATH, target)
+    except OSError:
+        logger.warning("%s is damaged and could not be moved aside — connect again.", CONFIG_PATH)
+
+
 def _from_file() -> Optional[ClientConfig]:
     if not CONFIG_PATH.exists():
         return None
     try:
-        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))        # a ValueError: bad JSON or bytes that are not UTF-8
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except ValueError:
+        _set_broken_file_aside()
+        return None
+    except OSError:
+        logger.warning("Could not read %s — re-running setup.", CONFIG_PATH)
+        return None
+    try:
         stored_token, stored_secret = data["auth_token"], data["client_secret"]
         config = ClientConfig(
             api_url=data.get("api_url", DEFAULT_API_URL),
             auth_token=secret_store.unprotect(stored_token),
             client_secret=secret_store.unprotect(stored_secret),
         )
-    except (json.JSONDecodeError, KeyError, OSError, TypeError, AttributeError):
+    except (KeyError, TypeError, AttributeError):
         logger.warning("Could not read %s — re-running setup.", CONFIG_PATH)
         return None
     except secret_store.SecretUnavailable:
@@ -197,56 +224,58 @@ def save_config(config: ClientConfig) -> None:
     destroy a working configuration). os.replace is atomic on both
     POSIX and Windows when source and destination are on the same
     filesystem, which a sibling file always is."""
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    # Keep settings this dataclass does not model (e.g. "local_retention_days").
-    # Reconnecting an account or a server migration rewrites this file; it must not
-    # silently reset a setting the user chose — "0" (never delete local laps) falling
-    # back to the 14-day default would delete files the user wanted to keep.
-    merged: dict = {}
-    try:
-        existing = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        if isinstance(existing, dict):
-            merged.update(existing)
-    except (OSError, ValueError):
-        pass
-    stored = asdict(config)
-    # Encrypted on Windows (client/secret_store.py), unchanged elsewhere
-    stored["auth_token"] = secret_store.protect(config.auth_token)
-    stored["client_secret"] = secret_store.protect(config.client_secret)
-    merged.update(stored)
-    tmp_path = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
-    tmp_path.write_text(json.dumps(merged, indent=2), encoding="utf-8")
-    try:
-        # Owner read/write only. No-op on Windows (which ignores POSIX
-        # chmod bits), but harmless there.
-        os.chmod(tmp_path, stat.S_IRUSR | stat.S_IWUSR)
-    except OSError:
-        pass
-    os.replace(tmp_path, CONFIG_PATH)
+    with _CONFIG_LOCK:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        # Keep settings this dataclass does not model (e.g. "local_retention_days").
+        # Reconnecting an account or a server migration rewrites this file; it must not
+        # silently reset a setting the user chose — "0" (never delete local laps) falling
+        # back to the 14-day default would delete files the user wanted to keep.
+        merged: dict = {}
+        try:
+            existing = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            if isinstance(existing, dict):
+                merged.update(existing)
+        except (OSError, ValueError):
+            pass
+        stored = asdict(config)
+        # Encrypted on Windows (client/secret_store.py), unchanged elsewhere
+        stored["auth_token"] = secret_store.protect(config.auth_token)
+        stored["client_secret"] = secret_store.protect(config.client_secret)
+        merged.update(stored)
+        tmp_path = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
+        tmp_path.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+        try:
+            # Owner read/write only. No-op on Windows (which ignores POSIX
+            # chmod bits), but harmless there.
+            os.chmod(tmp_path, stat.S_IRUSR | stat.S_IWUSR)
+        except OSError:
+            pass
+        os.replace(tmp_path, CONFIG_PATH)
 
 
 def clear_config() -> None:
-    CONFIG_PATH.unlink(missing_ok=True)
+    with _CONFIG_LOCK:
+        CONFIG_PATH.unlink(missing_ok=True)
 
 
 def _run_setup_wizard() -> ClientConfig:
     print()
-    print("=== LMU Garage — first-time setup ===")
-    print("Get an auth token and client secret from the web app's Account")
-    print("page (register a new driver, or use an existing token).")
-    print("These are saved to:", CONFIG_PATH)
+    print(t("=== Garage16 — first-time setup ==="))
+    print(t("Get an auth token and client secret from the web app's Account"))
+    print(t("page (register a new driver, or use an existing token)."))
+    print(t("These are saved to:"), CONFIG_PATH)
     print()
-    api_url = input(f"Server URL [{DEFAULT_API_URL}]: ").strip() or DEFAULT_API_URL
-    auth_token = input("Auth token: ").strip()
-    client_secret = input("Client secret: ").strip()
+    api_url = input(t("Server URL [{0}]: ", DEFAULT_API_URL)).strip() or DEFAULT_API_URL
+    auth_token = input(t("Auth token: ")).strip()
+    client_secret = input(t("Client secret: ")).strip()
     while not auth_token or not client_secret:
-        print("Both auth token and client secret are required.")
-        auth_token = input("Auth token: ").strip()
-        client_secret = input("Client secret: ").strip()
+        print(t("Both auth token and client secret are required."))
+        auth_token = input(t("Auth token: ")).strip()
+        client_secret = input(t("Client secret: ")).strip()
 
     config = ClientConfig(api_url=api_url, auth_token=auth_token, client_secret=client_secret)
     save_config(config)
-    print("Saved. Re-run with --reconfigure any time to update these.\n")
+    print(t("Saved. Re-run with --reconfigure any time to update these.") + "\n")
     return config
 
 
@@ -285,7 +314,7 @@ def load_config(force_setup: bool = False, setup_ui: Optional[Callable[[str], Op
 def _run_setup_ui(setup_ui) -> ClientConfig:
     result = setup_ui(default_api_url())
     if result is None:
-        raise SystemExit("Setup cancelled — Garage16 needs a server URL, auth token, and client secret to run.")
+        raise SystemExit(t("Setup cancelled — Garage16 needs a server URL, auth token, and client secret to run."))
     save_config(result)
     return result
 

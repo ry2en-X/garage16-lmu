@@ -148,3 +148,28 @@ den neuen Server ist, braucht er das Update wie oben.
       Terminal an, aus dem du sie startest — dieser Weg ist unter Linux
       nicht testbar; funktioniert er nicht, ist es kein Blocker für Freunde,
       nur für diese Diagnosehilfe)
+
+### Zusätzlich ab 1.0.6 (neues Fenster — nur auf einem echten Windows-PC prüfbar)
+
+Die Texte des Fensters sind auf deutschem Windows deutsch (Sprache wählbar unter Einstellungen); die englischen
+Texte der Liste oben gelten dann sinngemäß. Ohne Release testen: Actions → **build-client** → *Run workflow*
+(Branch `main`) → Artefakt `garage16-client-windows-standard` (bzw. `…-analysis`), oder selbst bauen
+(Variante B).
+
+- [ ] **Update über eine vorhandene 1.0.4-Installation:** Anmeldung, aufgezeichnete Runden und Autostart-Wahl
+      sind noch da; der Installer fragt nach dem Autostart nur bei der Erstinstallation
+- [ ] **Titelleiste** dunkel bzw. hell passend zum Design, auch nach dem Umschalten des Windows-Designs
+      (Einstellungen → Design „Wie Windows“); Überschriften in der schmalen Garage16-Schrift, Zeiten in Mono
+- [ ] Bei **125 % und 150 %** Skalierung alles scharf; Fenster auf einen zweiten Monitor mit anderer
+      Skalierung ziehen (bekannte Grenze: die Kompaktansicht folgt der Skalierung des Hauptmonitors)
+- [ ] **Einstellungen** (Zahnrad): „Schließen“ und der Reiter „Fehlersuche“ sind auch auf einem kleinen
+      Bildschirm erreichbar (der Inhalt scrollt)
+- [ ] **Autostart** an, „minimiert“, aus — jeweils ab- und wieder anmelden
+- [ ] **LMU läuft:** im Task-Manager (Reiter „Details“) den genauen Namen der LMU-Datei notieren; die LED
+      „LMU“ zeigt „Verbunden“ bzw. nach etwa einer Minute ohne Daten den Hinweis auf Shared Memory
+- [ ] **Kompaktansicht** über dem Spiel: bleibt vorn, Doppelklick auf die Zeit oder Esc bringt das
+      ganze Fenster zurück
+- [ ] **Garage16 zweimal starten** (bekannt: der zweite Start holt das Fenster nicht nach vorn, er meldet nur
+      „läuft bereits“); Garage16 schließen, während Einstellungen oder Kompaktansicht offen sind
+- [ ] **Eine Runde Le Mans** mit eingeschalteter Debug-Aufzeichnung (erst einschalten, wenn die Session läuft);
+      die Datei aus „Ordner öffnen“ weitergeben
