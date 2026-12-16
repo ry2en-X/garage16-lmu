@@ -27,7 +27,7 @@ jobs:
   version:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Tag matches CLIENT_VERSION
         if: startsWith(github.ref, 'refs/tags/client-v')
         run: python3 scripts/release/check_tag_version.py "${GITHUB_REF_NAME}"
@@ -45,8 +45,8 @@ jobs:
       matrix:
         edition: [standard, analysis]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Inno Setup
@@ -54,7 +54,7 @@ jobs:
       - name: Build client (PyInstaller + installer)
         shell: pwsh
         run: .\packaging\build_windows.ps1 -Edition ${{ matrix.edition }} -ServerUrl "${{ vars.GARAGE16_SERVER_URL || 'https://garage16.de' }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: garage16-client-windows-${{ matrix.edition }}
           path: |
@@ -69,7 +69,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: files
           # Only the client packages — the test job (ci.yml) also leaves a "test-report"
