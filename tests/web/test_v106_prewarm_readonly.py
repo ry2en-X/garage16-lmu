@@ -51,6 +51,7 @@ def test_a_changed_file_is_not_quarantined_by_the_warm_up_but_still_is_by_a_visi
     with SessionLocal() as db:
         lap = db.query(Lap).first()
         path, _ = integrity.resolve_inside_storage(lap.telemetry_path)
+        path.chmod(0o640)
         path.write_bytes(path.read_bytes() + b"x")
         lap_id = lap.id
     before = _statuses()
