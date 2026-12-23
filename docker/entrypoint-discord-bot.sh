@@ -28,6 +28,14 @@ for secret_name in POSTGRES_PASSWORD DISCORD_BOT_TOKEN; do
     resolve_secret "$secret_name"
 done
 
+# V1.0.9: with GARAGE16_BOT_DB_PASSWORD the bot signs in as its own database role, which the server set up
+# with only the rights the bot needs (server/ops/bot_role.py). docker-compose.yml then does not give the
+# server's database password to this container at all.
+if [ -n "${GARAGE16_BOT_DB_PASSWORD:-}" ]; then
+    POSTGRES_USER=garage16_bot
+    POSTGRES_PASSWORD="$GARAGE16_BOT_DB_PASSWORD"
+fi
+
 if [ -z "${GARAGE16_DB_URL:-}" ]; then
     : "${POSTGRES_HOST:=db}"
     : "${POSTGRES_PORT:=5432}"

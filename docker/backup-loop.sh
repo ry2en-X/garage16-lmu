@@ -41,6 +41,20 @@ trap 'rm -f "$MARKER"; exit 130' INT TERM
 
 log() { echo "[backup] $(date -Iseconds) $*"; }
 
+# V1.0.9: "<unix time> <text>" for the server's alarm (server/ops/alerts.py), the same two files as
+# scripts/ops/backup.sh writes. Never decides about the backup itself.
+FAIL_REASON=""
+note_result() {  # $1 = ok | failed, $2 = text
+    note="$DATA/.garage16-backup-$1"
+    if printf '%s %s\n' "$(date +%s)" "$2" > "$note.tmp" 2>/dev/null; then
+        chown "$(stat -c %u:%g "$DATA")" "$note.tmp" 2>/dev/null
+        chmod 664 "$note.tmp" 2>/dev/null
+        mv "$note.tmp" "$note" && { [ "$1" != ok ] || rm -f "$DATA/.garage16-backup-failed"; } && return 0
+    fi
+    log "WARNING: the result could not be noted for the server's alarm"
+    return 0
+}
+
 audit_head_from_dump() {  # $1 = db.sql.gz -> "<id> <mac>" of the newest audit row, or nothing
     gzip -dc "$1" | awk -F '\t' '
         /^COPY public\.audit_events \(/ {
@@ -58,15 +72,18 @@ one_backup() {
     stamp=$(date +%Y%m%d_%H%M%S)
     final="/backups/garage16_${stamp}"
     work="${final}.partial"
+    FAIL_REASON="the backup folder cannot be written"
     mkdir -p "$work" || return 1
+    FAIL_REASON="dump or copying the files failed"
 
     log "announcing maintenance, waiting for running uploads..."
     fix_lock_owner
     echo backup > "$MARKER"
+    # --no-privileges: see scripts/ops/backup.sh (the bot's own database role)
     # everything between here and the end of the flock runs with the write lock held exclusively
     if ! flock -x "$LOCK" sh -c '
         set -e
-        pg_dump | gzip > "$1/db.sql.gz"
+        pg_dump --no-privileges | gzip > "$1/db.sql.gz"
         psql -Atc "select version_num from alembic_version" > "$1/.schema"
         psql -Atc "select count(*) from laps" > "$1/.laps"
         . /garage16/telemetry-store.sh
@@ -79,6 +96,7 @@ one_backup() {
     fi
     rm -f "$MARKER"
     log "write lock released"
+    FAIL_REASON="the backup did not pass its checks"
 
     if ! gzip -t "$work/db.sql.gz" || ! gzip -dc "$work/db.sql.gz" | tail -n 5 | grep -q "PostgreSQL database dump complete" \
             || ! store_check /backups/telemetry-store "$work/telemetry-files.txt"; then
@@ -112,13 +130,14 @@ one_backup() {
   "telemetry": {"file": "telemetry-files.txt", "store": "../telemetry-store", "bytes": $(wc -c < "$work/telemetry-files.txt" | tr -d ' '), "sha256": "${tel_sha}", "files": ${files:-0}, "new_files": ${new_files:-0}, "data_bytes": ${data_bytes:-0}}
 }
 EOF
-    mv "$work/manifest.json.tmp" "$work/manifest.json" && mv "$work" "$final"
+    FAIL_REASON="the finished backup could not be put in place"
+    { mv "$work/manifest.json.tmp" "$work/manifest.json" && mv "$work" "$final"; } || return 1
     log "backup OK: $final (schema $schema, $laps laps, $files files, $new_files of them new)"
 }
 
 log "Starting backup loop (interval: ${INTERVAL}s, retention: ${RETENTION} days)"
 while true; do
-    one_backup || true
+    if one_backup; then note_result ok "$schema"; else note_result failed "$FAIL_REASON"; fi
     find /backups -maxdepth 1 -type d -name 'garage16_*' ! -name '*.partial' -mtime "+${RETENTION}" \
         -exec test -e '{}/manifest.json' ';' -exec rm -rf '{}' ';'
     find /backups -maxdepth 1 -type d -name 'garage16_*.partial' -mtime +1 -exec rm -rf '{}' ';'

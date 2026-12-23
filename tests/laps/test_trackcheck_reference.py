@@ -285,12 +285,13 @@ def test_property_a_clear_excursion_stays_flagged_under_noise(track, car, seed, 
 @pytest.mark.parametrize("version,expected", [
     (None, set()), ("0.8.9", set()), ("0.9.0", {"0.9.0"}), ("0.9.2", {"0.9.0"}), ("0.9.3", {"0.9.0", "0.9.3"}),
     ("0.9.4", {"0.9.0", "0.9.3"}), ("1.0.0", {"0.9.0", "0.9.3"}),
+    ("1.0.5", {"0.9.0", "0.9.3"}), ("1.0.6", {"0.9.0", "0.9.3", "1.0.6"}), ("1.0.9", {"0.9.0", "0.9.3", "1.0.6"}),
 ])
 def test_which_signals_a_client_version_must_deliver(version, expected):
     groups = dict(ld.EXPECTED_SIGNALS)
     want = [c for since, cols in ld.EXPECTED_SIGNALS if since in expected for c in cols]
     assert ld.expected_signals(version) == want
-    assert set(groups) == {"0.9.0", "0.9.3"}
+    assert set(groups) == {"0.9.0", "0.9.3", "1.0.6"}      # V1.0.9: the world position
 
 
 @pytest.mark.parametrize("families,level", [

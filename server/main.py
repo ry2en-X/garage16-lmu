@@ -49,12 +49,12 @@ from server.api.legacy import LegacyPathMiddleware
 from server.api.v1.legal import registration_mode
 from server.api.v1.teams import invitations_router, team_invitations_router
 from server.core import request_context
-from server.core.config import settings
+from server.core.config import MIN_ADMIN_TOKEN_LENGTH, settings
 from server.core.database import Base, SessionLocal, engine
 from server.core.versioning import is_client_outdated
 from server.core.env import env
 
-VERSION = "1.0.6"
+VERSION = "1.0.9"
 
 
 def _configure_logging() -> None:
@@ -139,21 +139,28 @@ async def _lifespan(_app):
         logger.warning("GARAGE16_FRONTEND_URL=%r looks wrong (%s): the links in verification and "
                        "password emails point there. Set it to the site's address (https://garage16.de) "
                        "in .env and restart.", settings.frontend_url, problem)
+    if settings.admin_token_problem():
+        # V1.0.9: said, never enforced — an update must not lock the owner out
+        logger.warning("GARAGE16_ADMIN_TOKEN IS TOO SHORT (%d characters, at least %d are recommended): it can be guessed. "
+                       "Make a new one with  python3 -c \"import secrets; print(secrets.token_urlsafe(32))\"  , "
+                       "put it into .env and run  docker compose up -d server  (a plain restart does not read .env again).", len(settings.admin_token), MIN_ADMIN_TOKEN_LENGTH)
     workers = int(env("WORKERS", "1") or 1)
     if workers > 1:
         logger.warning("GARAGE16_WORKERS=%d: rate limits and the analysis cache are per worker process "
                        "(each worker allows the full limit) — see server/core/rate_limit.py", workers)
     # V1.0.6: the automatic release of reviewed laps and the warm-up of the circuit outlines run in the
     # background (server/ops/background.py) — the start does not wait for either
-    from server.ops import background
+    from server.ops import alerts, background
 
-    tasks = None
-    if background.enabled():
-        tasks = background.BackgroundTasks()
-        tasks.start()
+    tasks = background.BackgroundTasks() if background.enabled() else None
+    monitor = alerts.begin(tasks)       # V1.0.9: the alarm per Discord, None when it is off
+    if tasks is not None:
+        tasks.start(alerts=monitor.cycle if monitor is not None else None)
     try:
         yield
     finally:
+        if monitor is not None:
+            monitor.stopping()
         if tasks is not None:
             await tasks.shutdown()
 

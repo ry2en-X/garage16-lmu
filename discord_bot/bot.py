@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -41,11 +42,12 @@ from sqlalchemy.orm import Session
 
 from server.catalog.catalog import short_track_name
 from server.core.database import SessionLocal
-from server.accounts.discord_link import redeem_account_link_code, unlink_discord_user
+from server.accounts.discord_link import BOT_DRIVER, redeem_account_link_code, unlink_discord_user
 from server.core.models import AppSetting, Driver, DiscordChannel, Lap, RecordEvent, Team, TeamMembership
 from server.core.config import discord_digest_seconds
 from server.core.env import env
 from server.laps.official import official_filter
+from server.ops.alerts import BOT_ALIVE_KEY
 
 from discord_bot import lookup
 
@@ -94,6 +96,34 @@ def _touch_heartbeat() -> None:
         pass  # heartbeat is a best-effort signal, never worth crashing the bot over
 
 
+# V1.0.9: the same signal for the server's alarm (server/ops/alerts.py), which cannot see this container's
+# files: a row in app_settings with the time, every ALIVE_EVERY_S.
+ALIVE_EVERY_S = 120
+_alive_written = 0.0
+
+
+def _record_alive() -> None:
+    """Best effort like the heartbeat file: a failure is retried at the next turn of the loop."""
+    global _alive_written
+    if _alive_written and time.monotonic() - _alive_written < ALIVE_EVERY_S:
+        return
+    now = str(int(time.time()))
+    db = _db()
+    try:
+        row = db.get(AppSetting, BOT_ALIVE_KEY)
+        if row is None:
+            db.add(AppSetting(key=BOT_ALIVE_KEY, value=now))
+        else:
+            row.value = now
+        db.commit()
+        _alive_written = time.monotonic()
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Could not record the bot's sign of life (%s)", type(exc).__name__)
+    finally:
+        db.close()
+
+
 async def announce_loop() -> None:
     await client.wait_until_ready()
     while not client.is_closed():
@@ -106,6 +136,7 @@ async def announce_loop() -> None:
         except Exception:
             logger.exception("Error posting session reports")
         _touch_heartbeat()
+        _record_alive()
         await asyncio.sleep(POLL_SECONDS)
 
 
@@ -204,7 +235,7 @@ async def _post_pending_events() -> None:
         # can close before any network I/O.
         events_to_send = []
         for event in pending:
-            driver = db.get(Driver, event.driver_id)
+            driver = db.get(Driver, event.driver_id, options=[BOT_DRIVER])
             is_wr = event.record_type == "WR"
             if is_wr:
                 channel_rows = db.query(DiscordChannel).filter(DiscordChannel.team_id.is_(None)).all()
@@ -366,7 +397,7 @@ async def _post_session_reports() -> None:
                 stamps.append((row.key, "skipped"))
                 continue
             report = report_for(db, driver_id, key_lap_id)
-            driver = db.get(Driver, driver_id)
+            driver = db.get(Driver, driver_id, options=[BOT_DRIVER])
             channels = sorted({str(c.channel_id) for c in db.query(DiscordChannel).filter(DiscordChannel.team_id == team_id)})
             if report is None or driver is None or not channels:
                 stamps.append((row.key, "skipped"))
@@ -428,7 +459,7 @@ def _stamp_announced(event_id: int, *also: int) -> None:
 # ------------------------------------------------------------------ helpers --
 
 def _driver_for(discord_user_id: int, db: Session) -> Optional[Driver]:
-    return db.query(Driver).filter(Driver.discord_user_id == str(discord_user_id)).one_or_none()
+    return db.query(Driver).options(BOT_DRIVER).filter(Driver.discord_user_id == str(discord_user_id)).one_or_none()
 
 
 def _like(column, text: str):
@@ -733,7 +764,7 @@ async def wr(interaction: discord.Interaction, track: str, car: str) -> None:
         if lap is None:
             await interaction.response.send_message(f"No valid laps for {names.track_label} / {names.car_label} yet.", ephemeral=True)
             return
-        driver = db.get(Driver, lap.driver_id)
+        driver = db.get(Driver, lap.driver_id, options=[BOT_DRIVER])
         await interaction.response.send_message(
             f"Garage16 Best on **{names.track_label} / {names.car_label}**: **{_fmt(lap.lap_time)}** by {driver.display_name}"
         )
@@ -775,7 +806,7 @@ async def teambest(interaction: discord.Interaction, track: str, car: str, team:
             if lap is None:
                 lines.append(f"**{t.name}**: no valid laps yet")
             else:
-                d = db.get(Driver, lap.driver_id)
+                d = db.get(Driver, lap.driver_id, options=[BOT_DRIVER])
                 lines.append(f"**{t.name}**: {_fmt(lap.lap_time)} by {d.display_name}")
         await interaction.response.send_message(f"Team best — {names.track_label} / {names.car_label}\n" + "\n".join(lines))
     finally:

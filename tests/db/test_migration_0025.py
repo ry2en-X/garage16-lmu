@@ -32,13 +32,13 @@ def _insert_lap(conn, lap_id):
         {"id": lap_id, "s": json.dumps([60.0, 70.0, 70.0]), "h": f"{lap_id:064d}"})
 
 
-def test_it_follows_0024_only_adds_and_is_the_only_head(tmp_path):
+def test_it_follows_0024_only_adds_and_leaves_one_head(tmp_path):
     assert 'revision: str = "0025"' in TEXT and 'down_revision: Union[str, None] = "0024"' in TEXT
     upgrade = TEXT.split("def upgrade", 1)[1].split("def downgrade", 1)[0]
     assert "drop" not in upgrade.lower() and "add_column" in upgrade and "lock_spots" in upgrade and "nullable=True" in upgrade
     assert "drop_column" in TEXT.split("def downgrade", 1)[1], "the downgrade removes the column"
     heads = _alembic(f"sqlite:///{tmp_path / 'h.db'}", "heads")
-    assert heads.returncode == 0 and "0025" in heads.stdout and "(head)" in heads.stdout and heads.stdout.count("(head)") == 1
+    assert heads.returncode == 0 and heads.stdout.count("(head)") == 1   # V1.0.9: 0026 follows, still one head
 
 
 def test_upgrade_keeps_the_laps_with_null_and_downgrade_removes_the_column(tmp_path):

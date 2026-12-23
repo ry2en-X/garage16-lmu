@@ -49,6 +49,7 @@ STATIC_PAGES = {
     "stints": ("Stint Analyzer", "Whole sessions: pace, tyres, fuel, pit stops and consistency."),
     "training": ("Training history", "Your sessions on one track and car over time: best lap, pace, consistency, set-up notes and goal."),
     "leaderboard": ("Leaderboard", "The fastest valid Le Mans Ultimate laps per track and class."),
+    "drivers": ("Drivers", "Find drivers on this Garage16 (sign-in required)."),
     "circuits": ("Circuits", "Every circuit on Garage16 with its layouts and fastest laps."),
     "account": ("Account", "Your Garage16 account."),
     "download": ("Download", "The Garage16 desktop client for Windows."),
@@ -140,7 +141,9 @@ def _class_or_model(db: Session, track_name: str, key_slug: str) -> Optional[str
             return name
     classes = db.execute(select(Lap.car_class).where(Lap.track_name == track_name).distinct()).scalars().all()
     models = db.execute(select(Lap.car_model).where(Lap.track_name == track_name).distinct()).scalars().all()
-    return next((n for n in [*classes, *models] if n and slugify(n) == key_slug), None)
+    found = next((n for n in [*classes, *models] if n and slugify(n) == key_slug), None)
+    # V1.0.9: an old link to the class "LMP2" (a car model of that name, found above, wins)
+    return found or ("LMP2 ELMS" if key_slug == "lmp2" else None)
 
 
 def page_meta_for(db: Session, path: str) -> dict:
@@ -167,7 +170,8 @@ def page_meta_for(db: Session, path: str) -> dict:
         if len(rest) > 1:
             key = _class_or_model(db, track, slugify(rest[1]))
             if key:
-                return page(f"{label} · {key}", f"The fastest valid {key} laps at {label} on Garage16.")
+                canonical = clean if slugify(key) == slugify(rest[1]) else f"/leaderboard/{slugify(track)}/{slugify(key)}"
+                return page(f"{label} · {key}", f"The fastest valid {key} laps at {label} on Garage16.", canonical=canonical)
         return page(f"{label} · Leaderboard", f"The fastest valid laps at {label} on Garage16.")
     if head == "driver" and len(rest) == 1:
         driver, _renamed = _by_slug(db, Driver, "driver", rest[0])

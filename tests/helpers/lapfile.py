@@ -16,6 +16,12 @@ import pandas as pd
 WHEELS = ("fl", "fr", "rl", "rr")
 
 
+def positions(lap_dist) -> dict:
+    """World positions along one fixed, slightly winding road (V1.0.9: the check expects them from 1.0.6 on)."""
+    d = np.asarray(lap_dist, dtype=float)
+    return {"pos_x": 300.0 * np.sin(d / 700.0), "pos_y": np.zeros(len(d)), "pos_z": d.copy()}
+
+
 def signal_columns(n: int, *, edge: float = 6.0) -> dict:
     """LMU's track-limits columns for a lap without any offence."""
     return {
@@ -30,7 +36,7 @@ def signal_columns(n: int, *, edge: float = 6.0) -> dict:
 
 
 def with_signals(df: pd.DataFrame) -> pd.DataFrame:
-    missing = {k: v for k, v in signal_columns(len(df)).items() if k not in df.columns}
+    missing = {k: v for k, v in {**signal_columns(len(df)), **positions(df["lap_dist"])}.items() if k not in df.columns}
     return pd.concat([df.reset_index(drop=True), pd.DataFrame(missing)], axis=1) if missing else df
 
 
@@ -43,7 +49,7 @@ def clean_lap_df(lap_time: float = 90.0, speed_ms: float = 50.0, hz: float = 20.
         "t": t, "lap_dist": speed_ms * t, "speed": np.full(n, speed_ms), "throttle": np.full(n, 0.8),
         "brake": np.zeros(n), "clutch": np.zeros(n), "steering": np.zeros(n), "gear": np.full(n, 4.0),
         "rpm": np.full(n, 6000.0), "fuel": np.linspace(50.0, 48.0, n),
-        **signal_columns(n),
+        **signal_columns(n), **positions(speed_ms * t),
     })
     for key, value in extra.items():
         df[key] = value

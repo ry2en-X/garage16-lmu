@@ -1,7 +1,7 @@
 """
 background.py — what the server does by itself while it runs (V1.0.6).
 
-Two tasks, started by the server's lifespan (server/main.py) and ended with it:
+Up to three tasks, started by the server's lifespan (server/main.py) and ended with it:
 
   auto release     the admin's "release after X days" (server/laps/review.py auto_release): every
                    GARAGE16_AUTO_RELEASE_INTERVAL_S seconds (default 900, first run after
@@ -13,13 +13,15 @@ Two tasks, started by the server's lifespan (server/main.py) and ended with it:
   outline warm-up  once, GARAGE16_PREWARM_DELAY_S (default 5) seconds after the start: the circuit outlines
                    the cards ask for (server/api/v1/circuits.py prewarm_outlines). The start and /health
                    do not wait for it.
+  alarm            V1.0.9, only with GARAGE16_ALERT_WEBHOOK_URL: looks for faults every minute and tells a
+                   Discord channel (server/ops/alerts.py). `failing` below is what it reports about the others.
 
 How they run: an asyncio task per job, the work itself in a worker thread (a block of laps reads and writes
 the database — never on the event loop). A failing cycle is logged and the next one comes at its time; the
 loop never ends because of an error. At shutdown `stop` is set — the work ends between two laps /
 two layouts — and shutdown() waits a few seconds for it.
 
-GARAGE16_BACKGROUND_TASKS=0 switches both off (the test suite does; so can an operator).
+GARAGE16_BACKGROUND_TASKS=0 switches all of them off (the test suite does; so can an operator).
 The recomputation of the stored lap figures stays what it was, a process of its own started by
 docker/entrypoint.sh (server/ops/figures_refresh.py); it fills in laps.lock_spots after an update.
 """
@@ -30,7 +32,8 @@ import asyncio
 import contextlib
 import logging
 import threading
-from typing import Callable, List, Optional
+import time
+from typing import Callable, Dict, List, Optional
 
 from server.core.database import SessionLocal
 from server.core.env import env
@@ -83,10 +86,13 @@ class BackgroundTasks:
         self.stop = threading.Event()               # seen by the work in its thread
         self._wake: Optional[asyncio.Event] = None  # ends the waits between two cycles
         self._tasks: List[asyncio.Task] = []
-        self.cycles = {"auto_release": 0, "prewarm": 0, "errors": 0}
+        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "errors": 0}
+        self.failing: Dict[str, float] = {}         # tasks whose last run ended with an error, since when
 
-    def start(self, *, release: Optional[Callable] = None, prewarm: Optional[Callable] = None) -> None:
-        """`release` / `prewarm`: the work of the two jobs, `fn(stop_event)` (the real ones by default)."""
+    def start(self, *, release: Optional[Callable] = None, prewarm: Optional[Callable] = None,
+              alerts: Optional[Callable] = None) -> None:
+        """`release` / `prewarm`: the work of the two jobs, `fn(stop_event)` (the real ones by default).
+        `alerts`: the alarm's round; None = the alarm is off."""
         release, prewarm = release or release_cycle, prewarm or prewarm_cycle
         self._wake = asyncio.Event()
         self._tasks = [
@@ -96,6 +102,10 @@ class BackgroundTasks:
             asyncio.create_task(self._loop("prewarm", prewarm, _seconds("PREWARM_DELAY_S", DEFAULT_PREWARM_DELAY_S), None),
                                 name="garage16-prewarm"),
         ]
+        if alerts is not None:
+            from server.ops.alerts import FIRST_S, INTERVAL_S
+
+            self._tasks.append(asyncio.create_task(self._loop("alerts", alerts, FIRST_S, INTERVAL_S), name="garage16-alerts"))
 
     async def _sleep(self, seconds: float) -> bool:
         """Waits; True when the server is shutting down."""
@@ -112,10 +122,12 @@ class BackgroundTasks:
             try:
                 await asyncio.to_thread(work, self.stop)
                 self.cycles[name] += 1
+                self.failing.pop(name, None)
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 — one failed cycle must not end the task
                 self.cycles["errors"] += 1
+                self.failing.setdefault(name, time.time())
                 logger.exception("Background task %s failed; it tries again at its next time", name)
             if every_s is None or await self._sleep(every_s):
                 return

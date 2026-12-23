@@ -454,6 +454,11 @@ export const api = {
 
   // --- V0.7.2 §9.2: real team invitations ---
 
+  // V1.0.9: signed-in drivers; q empty: who drove last (core/driver_search.js)
+  searchDrivers(q, { limit, offset } = {}) {
+    return request("/api/v1/drivers/search", { auth: true, params: { q, limit, offset: offset || undefined } });
+  },
+
   lookupDriverByName(displayName) {
     return request("/api/v1/drivers/lookup", { auth: true, params: { display_name: displayName } });
   },
@@ -559,6 +564,11 @@ export const api = {
 
   adminInvalidateLap(adminToken, lapId, reason) {
     return request(`/api/v1/admin/laps/${lapId}/invalidate`, { method: "PATCH", adminToken, body: { reason } });
+  },
+
+  // V1.0.9: what is weak about the admin access itself ({ token_problem: "short" | null, min_length })
+  adminAccess(adminToken) {
+    return request("/api/v1/admin/access", { adminToken });
   },
 
   // V1.0.4: LLM interface — mode (off | selected | all) and who is selected
@@ -781,10 +791,10 @@ export const api = {
   // ---- V0.9.4 — Stint Analyzer (server/api/v1/stints.py)
   // V1.0.6: sessionKind = practice | qualifying | race (a filter in the database); beforeId = the
   // next_before_id of the answer before (the next older block); facets = also list what was driven
-  stintSessions({ driverId, trackName, carModel, limit, sessionKind, beforeId, facets } = {}) {
+  stintSessions({ driverId, trackName, carModel, limit, sessionKind, beforeId, facets, untilDay } = {}) {
     return request("/api/v1/stints/sessions", {
       auth: true,
-      params: { driver_id: driverId, track_name: trackName, car_model: carModel, limit, session_kind: sessionKind, before_id: beforeId, facets: facets ? "true" : undefined },
+      params: { driver_id: driverId, track_name: trackName, car_model: carModel, limit, session_kind: sessionKind, before_id: beforeId, facets: facets ? "true" : undefined, until_day: untilDay },
     });
   },
 

@@ -307,6 +307,14 @@ def manipulate(df: pd.DataFrame, kind: str, lap: Lap, rng) -> pd.DataFrame:
         out = out[keep]
     elif kind == "time_compress":          # timestamps squeezed by 7 % (and the claimed lap time with them)
         out["t"] = out["t"] * 0.93
+    elif kind == "claim_faster":           # nothing in the file is touched, only the claimed lap time (V1.0.9)
+        pass
+    elif kind == "cut_start":              # the first 1.5 s removed, the claimed time shortened with them (V1.0.9)
+        out = out[out["t"] >= out["t"].iloc[0] + 1.5].copy()
+        out["t"] = out["t"] - out["t"].iloc[0]
+    elif kind == "late_start":             # honest: the first sample 0.2 s after the line, as LMU's scoring allows
+        out = out[out["t"] >= out["t"].iloc[0] + 0.2].copy()
+        out["t"] = out["t"] - out["t"].iloc[0]
     elif kind == "speed_spike":            # three samples with an impossible speed jump (within 130 m/s)
         k = n // 2
         out.loc[k:k + 2, "speed"] = out.loc[k:k + 2, "speed"] + 40.0
@@ -345,6 +353,10 @@ def lap_time_of(df: pd.DataFrame, lap: Lap, sc: Scenario) -> float:
     the clock (then the forged file claims the forged time, consistently)."""
     if "time_compress" in sc.manipulations:
         return lap.lap_time * 0.93
+    if "claim_faster" in sc.manipulations:
+        return lap.lap_time * 0.975
+    if "cut_start" in sc.manipulations:
+        return lap.lap_time - 1.5
     if "teleport" in sc.manipulations:                   # the forged file ends earlier: it claims that
         return float(df["t"].iloc[-1] - df["t"].iloc[0])
     return lap.lap_time

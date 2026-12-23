@@ -8,6 +8,7 @@
 //
 // Pages read their parameters with routeQuery() and change the address with navigate().
 
+import { createThemeSwitch } from "./theme.js";
 import { store } from "./state.js";
 import { startDesktopAppBridge } from "./app_bridge.js";
 import { startFooter } from "./footer.js";
@@ -15,6 +16,9 @@ import { applyStaticTranslations, createLanguageSwitch, ensureLanguageChosen, t 
 import { checkTerms } from "./terms_gate.js";
 import { legacyHashToPath, matchRoute, MOVED, syncQuery } from "./routes.js";
 import { el } from "./format.js";
+import { createDriverSearch } from "./driver_search.js";
+import { link } from "./link.js";
+import { loadTrackNames } from "./tracks.js";
 import { PRELOAD_MAP } from "./preload_map.js";
 
 const byId = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
@@ -71,6 +75,36 @@ function updateStatus() {
   const statusText = byId("statusText");
   if (statusDot) statusDot.classList.toggle("on", signedIn);
   if (statusText) statusText.textContent = signedIn ? t("signed in as {0}", [session.displayName]) : t("not signed in");
+}
+
+// V1.0.9: the search box of the menu, only while somebody is signed in (a visitor's browser asks nothing)
+function updateNavSearch() {
+  const slot = byId("navSearchSlot");
+  if (!slot) return;
+  if (!store.isSignedIn()) {
+    slot.replaceChildren();
+    return;
+  }
+  if (slot.childElementCount) return;
+  const close = () => {
+    const pitwall = byId("pitwall");
+    if (pitwall) pitwall.classList.remove("open");
+  };
+  const search = createDriverSearch({
+    id: "navDriverSearch", label: t("Find a driver"), placeholder: t("Find a driver"), hideLabel: true,
+    onPick: (hit) => {
+      search.clear();
+      close();
+      navigate(link.driver(hit.driver_id, hit.display_name));
+    },
+    onSubmit: (text) => {
+      search.clear();
+      close();
+      navigate(link.page("drivers", { q: text }));
+    },
+  });
+  search.input.addEventListener("focus", () => { loadTrackNames(); }, { once: true });
+  slot.appendChild(search.root);
 }
 
 function renderNotFound(container) {
@@ -202,6 +236,7 @@ export function startRouter() {
   });
   document.addEventListener("click", onClick);
   store.subscribe(updateStatus);
+  store.subscribe(updateNavSearch);
   store.subscribe(() => { checkTerms(); });
   const mobileToggle = byId("mobileToggle");
   if (mobileToggle) mobileToggle.addEventListener("click", () => byId("pitwall").classList.toggle("open"));
@@ -209,10 +244,11 @@ export function startRouter() {
   // Language: translate the static menu, add the EN | DE switch, and on the very first
   // visit ask which language to use (see i18n.js).
   applyStaticTranslations();
-  document.getElementById("langSwitchSlot").appendChild(createLanguageSwitch());
+  document.getElementById("langSwitchSlot").append(createLanguageSwitch(), createThemeSwitch());
   ensureLanguageChosen();
 
   updateStatus();
+  updateNavSearch();
   render();
   checkTerms();
   startFooter();

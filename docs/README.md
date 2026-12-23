@@ -36,7 +36,8 @@ Also: [`DEPLOYMENT.md`](DEPLOYMENT.md) (every server setting, Cloudflare Pages, 
 [`CLIENT_BUILD.md`](CLIENT_BUILD.md) (Windows installers), [`CLIENT_INSTALL.md`](CLIENT_INSTALL.md)
 (the client from source), [`LMU_VERIFICATION_PROTOCOL.md`](LMU_VERIFICATION_PROTOCOL.md) (what was
 verified against the real game), `trackcheck_labels_vorlage.csv` (labelling real laps,
-`NAS_MESSUNGEN.md` Teil D). What changed in which release: [`../CHANGELOG.md`](../CHANGELOG.md).
+`NAS_MESSUNGEN.md` Teil D), [`SIGNPATH_ANFRAGE.md`](SIGNPATH_ANFRAGE.md) (free code signing: the question to
+SignPath, nothing decided). What changed in which release: [`../CHANGELOG.md`](../CHANGELOG.md).
 
 ## Archiv
 [`archive/`](archive/README.md) — abgeschlossene Berichte und alte Anleitungen, unverändert

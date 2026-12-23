@@ -95,14 +95,17 @@ def revoke_session(db: DbSession, raw_token: str) -> None:
         db.add(session)
 
 
-def revoke_all_sessions_for_driver(db: DbSession, driver_id: int) -> None:
+def revoke_all_sessions_for_driver(db: DbSession, driver_id: int, except_token: Optional[str] = None) -> None:
     """'Logout all devices' — revokes every non-expired session for this
-    driver. Deliberately does NOT touch Driver.token_hash/client_secret:
+    driver (V1.0.9: except the one with the raw token `except_token`). Deliberately does NOT touch Driver.token_hash/client_secret:
     those are the desktop client's credentials, a separate domain (see
     module docstring) with their own revoke/rotate endpoints
     (POST /accounts/revoke, /rotate-token) for when THAT needs cutting
     off instead."""
     now = _now_naive_utc()
-    db.query(Session).filter(
+    query = db.query(Session).filter(
         Session.driver_id == driver_id, Session.revoked_at.is_(None)
-    ).update({Session.revoked_at: now}, synchronize_session=False)
+    )
+    if except_token:
+        query = query.filter(Session.session_token_hash != hash_token(except_token))
+    query.update({Session.revoked_at: now}, synchronize_session=False)

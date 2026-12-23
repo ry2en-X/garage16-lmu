@@ -7,14 +7,15 @@
 // Opened with /stints?lap=<id>&compare=<lap id of the other session> the other session is chosen
 // at once, so a comparison can be shared as a link. The choice survives filter changes (state).
 
+import { ink } from "../core/theme.js";
 import { api } from "../core/api.js";
 import { el, formatLapTime } from "../core/format.js";
 import { t, tp } from "../core/i18n.js";
 import * as S from "./stats.js";
 import { card, chart, dash, dateOf, f, fin, lapTime, note, nsTag, signed, table } from "./ui.js";
 
-const A_COLOR = "#E0472B";
-const B_COLOR = "#4C9BE8";
+const A_COLOR = ink("#E0472B");
+const B_COLOR = ink("#4C9BE8");
 
 // The figures of one session under the current filter.
 export function sessionFigures(data, state) {

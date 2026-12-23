@@ -18,6 +18,20 @@ function points(d) {
   return d.points !== undefined && d.points !== null ? t(" = {0} warning points", [d.points]) : "";
 }
 
+const seconds = (x) => (typeof x === "number" ? x.toFixed(3) : "?");
+
+// "engine speed 9400 (known: 8200)" for each signal of a car that does not fit (server/laps/lap_compare.py)
+function carSignal(s) {
+  const yesNo = (x) => (x ? t("yes") : t("no"));
+  switch (s.signal) {
+    case "rpm": return t("engine speed {0} rpm (known: {1})", [s.value, s.known]);
+    case "gear": return t("gear {0} (known: up to {1})", [s.value, s.known]);
+    case "tank": return t("tank {0} l (known: {1} l)", [s.value, s.known]);
+    case "hybrid": return t("hybrid: {0} (known: {1})", [yesNo(s.value), yesNo(s.known)]);
+    default: return s.signal;
+  }
+}
+
 export function findingText(f) {
   const d = f.detail || {};
   switch (f.code) {
@@ -51,6 +65,15 @@ export function findingText(f) {
     case "implausible_acceleration": return t("Implausible acceleration ({0} G)", [d.g ?? "?"]);
     case "frozen_samples": return t("{0} s of repeated samples while the time advanced", [d.seconds ?? "?"]);
     case "telemetry_reused": return t("This exact file was already uploaded by another driver");
+    // V1.0.9: the measured time, and the comparison with laps already stored (server/laps/lap_compare.py)
+    case "lap_time_mismatch": return t("Reported lap time {0} s, but the telemetry takes {1} s (difference {2} s, allowed {3} s)", [seconds(d.lap_time), seconds(d.telemetry_s), seconds(d.difference_s), d.limit_s ?? "?"]);
+    case "sector_times_mismatch": return t("Sector {0} ends at {1} s according to the sector times, at {2} s according to the telemetry", [d.sector ?? "?", seconds(d.reported_s), seconds(d.measured_s)]);
+    case "track_length_mismatch": return t("The lap ends after {0} m, laps on this layout usually after {1} m", [d.length_m ?? "?", d.usual_m ?? "?"]);
+    case "track_path_mismatch": return t("On {0} % of the lap the car is not where this layout runs", [d.share_pct ?? "?"]);
+    case "car_signals_mismatch": return t("Does not fit this car: {0}", [(d.signals || []).map(carSignal).join(", ") || "?"]);
+    case "telemetry_near_copy": return d.own
+      ? t("{0} % identical to lap {1} by the same driver", [d.share_pct ?? "?", d.lap_id ?? "?"])
+      : t("{0} % identical to lap {1} by another driver", [d.share_pct ?? "?", d.lap_id ?? "?"]);
     case "lap_time_whole_seconds": return d.telemetry_s !== undefined
       ? t("Lap time exactly {0} s, sectors add up exactly (telemetry {1} s, difference {2} s)", [d.lap_time, d.telemetry_s, d.difference_s])
       : t("Lap time exactly {0} s, sectors add up exactly", [d.lap_time]);
@@ -92,6 +115,12 @@ export function ruleTitle(code) {
     implausible_acceleration: t("Implausible acceleration"),
     frozen_samples: t("Repeated samples"),
     telemetry_reused: t("File uploaded by another driver"),
+    lap_time_mismatch: t("Lap time does not match the telemetry"),
+    sector_times_mismatch: t("Sector times do not match the telemetry"),
+    track_length_mismatch: t("Lap length does not match the layout"),
+    track_path_mismatch: t("Position does not match the layout"),
+    car_signals_mismatch: t("Telemetry does not fit the car"),
+    telemetry_near_copy: t("Almost identical to a stored lap"),
     lap_time_whole_seconds: t("Lap time on whole seconds"),
     check_failed: t("Check failed"),
     unsupported_inputs: t("Check inputs from a newer server"),

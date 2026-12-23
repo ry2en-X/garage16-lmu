@@ -59,6 +59,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
+from server.api.upload_gate import UploadRoute
 from server.analysis.lock_history import spots_for_file
 from server.catalog.catalog import canonical_class, track_matches_query
 from server.core.config import settings
@@ -79,7 +80,9 @@ from server.laps.lap_check import (
     link_neighbours,
     stored_validation,
 )
+from server.laps.record_news import record_news
 from server.laps.records import evaluate_and_record
+from server.laps.review import OPEN_STATES, review_news
 from server.laps.sector_times import clean_sector_times
 from server.laps.schemas import (
     LapMetadata,
@@ -156,7 +159,6 @@ def _discard_unreferenced_file(db: Session, path: Path) -> bool:
     return True
 
 
-@router.post("/upload", response_model=UploadResponse)
 def upload_lap(
     request: Request,
     telemetry: UploadFile = File(...),
@@ -164,7 +166,6 @@ def upload_lap(
     signature: str = Form(...),
     driver: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
-    _rl: None = Depends(rate_limit("upload", per_driver=True)),
 ) -> UploadResponse:
     """Every attempt is recorded (server/ops/upload_log.py) — outcome, reason, request id,
     lap id, duration — for the operations view; the log line carries the same ids."""
@@ -205,6 +206,11 @@ def upload_lap(
         raise
     log(status_code=200, lap_id=result.lap_id, outcome="duplicate" if result.duplicate else "accepted")
     return result
+
+
+# V1.0.9: UploadRoute checks token, free places, rate limit ("upload", counted there and only there) and size
+# before FastAPI reads the form (server/api/upload_gate.py)
+router.add_api_route("/upload", upload_lap, methods=["POST"], response_model=UploadResponse, route_class_override=UploadRoute)
 
 
 def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Driver, db: Session,
@@ -327,7 +333,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
     if existing is not None:
         tmp_path.unlink(missing_ok=True)
         return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file",
-                              is_valid=existing.is_valid, personal_best=False)
+                              is_valid=existing.is_valid, personal_best=False, in_review=existing.review_status in OPEN_STATES)
 
     # --- 5b. V1.0.4: the same lap recorded twice (Garage16 running twice on one PC — autostart plus a
     #     manual start, or two installations). The files differ by a few samples, so the hash check
@@ -340,7 +346,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
         logger.warning("Driver %s uploaded lap %s of %s a second time (other file) — Garage16 running twice?",
                        driver.id, metadata.lap_number, metadata.track_name)
         return UploadResponse(status="ok", lap_id=twin.id, duplicate=True, duplicate_of="same_lap",
-                              is_valid=twin.is_valid, personal_best=False)
+                              is_valid=twin.is_valid, personal_best=False, in_review=twin.review_status in OPEN_STATES)
 
     # --- 6. Move to final content-addressed path ---
     # P0-2: Always use .parquet — never trust the client-supplied filename
@@ -364,8 +370,10 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
         # The same bytes from ANOTHER driver are a replay candidate (server/laps/lap_decision.py)
         reused = db.query(func.count(func.distinct(Lap.driver_id))).filter(
             Lap.telemetry_hash == actual_hash, Lap.driver_id != driver.id).scalar() or 0
+        identity = identity_fields(db, metadata)
         check = check_lap(db, dest_path, metadata, client_valid=metadata.is_valid,
-                          client_version=str(client_version), reused_by_others=int(reused))
+                          client_version=str(client_version), reused_by_others=int(reused),
+                          driver_id=driver.id, car_model=identity["car_model"])
         is_valid = check.is_valid
 
         lap = Lap(
@@ -375,7 +383,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
             car_class=canonical_class(metadata.car_class),
             car_class_raw=metadata.car_class,
             # Car_model is the MODEL identity; the raw values stay alongside
-            **identity_fields(db, metadata),
+            **identity,
             session_type=metadata.session_type,
             lap_number=metadata.lap_number,
             lap_time=metadata.lap_time,
@@ -419,7 +427,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
                 .one()
             )
             return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file",
-                              is_valid=existing.is_valid, personal_best=False)
+                              is_valid=existing.is_valid, personal_best=False, in_review=existing.review_status in OPEN_STATES)
 
         # The server's MAC over the lap's identity, file hash, size and lap time
         lap.integrity_mac = integrity.lap_mac(lap)
@@ -467,7 +475,8 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
     # announcement uses; a lap held for review or not official sets neither (evaluate_and_record returns [])
     return UploadResponse(status="ok", lap_id=lap.id, duplicate=False,
                           garage16_best=any(e.record_type == "WR" for e in records),
-                          is_valid=bool(lap.is_valid), personal_best=any(e.record_type == "PR" for e in records))
+                          is_valid=bool(lap.is_valid), personal_best=any(e.record_type == "PR" for e in records),
+                          in_review=lap.review_status in OPEN_STATES)
 
 
 @router.get("/facets")
@@ -475,6 +484,32 @@ def my_lap_facets(driver: Driver = Depends(get_current_driver), db: Session = De
     """V1.0.6 WP-3: what you have driven — [{track_name, car_model, session_type, laps}], one row per
     combination, over ALL your laps (the lap picker's track and car filters offer older laps too)."""
     return {"facets": lap_facets(db, driver.id, own=True)}
+
+
+@router.get("/review-news")
+def my_review_news(
+    since: Optional[str] = Query(default=None, max_length=40, description="`until` of the last answer; without it no decisions are listed"),
+    driver: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """V1.0.7, for the desktop client: how many of your laps wait for an admin's review, and what was decided since
+    the last look. {"waiting", "until", "decisions": [{lap_id, decision "clear"|"invalidate", at, lap_number, track_name, lap_time,
+    garage16_best, personal_best (V1.0.8: what the approval made of the lap)}]}, oldest decision first."""
+    return review_news(db, driver.id, since)
+
+
+@router.get("/record-news")
+def others_record_news(
+    since: Optional[str] = Query(default=None, max_length=40, description="`until` of the last answer; without it no records are listed"),
+    driver: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """V1.0.9, for the desktop client's record window: the Garage16 Bests other drivers set since the last look, the newest per
+    track and car. {"until", "total", "records": [{lap_id, driver_name, track_name, car_model, lap_time, previous_best, at}]},
+    newest first, at most 10 named; `total` counts all of them."""
+    return record_news(db, driver.id, since)
 
 
 @router.get("", response_model=List[LapSummary])

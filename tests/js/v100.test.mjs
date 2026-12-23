@@ -65,7 +65,7 @@ assert.ok(body.includes("Studio 397"), "not an official product");
 
 // privacy: every recipient, the cookie table, the 7-day access log, the age; the English page says the German one binds
 body = await go("#/legal?tab=privacy");
-for (const needle of ["Cloudflare, Inc.", "ALL-INKL.COM", "GitHub, Inc.", "Google Ireland Limited", "Discord Inc.", "garage16_session", "lmu_garage_session", "garage16_language", "Art. 77", "Erika Mustermann"]) {
+for (const needle of ["Cloudflare, Inc.", "Cloudflare Pages", "GitHub, Inc.", "Google Ireland Limited", "Discord Inc.", "garage16_session", "lmu_garage_session", "garage16_language", "Art. 77", "Erika Mustermann"]) {
   assert.ok(body.includes(needle), `privacy policy should mention ${needle}`);
 }
 assert.ok(body.includes(de ? "Zugriffsprotokoll: 7 Tage" : "access log: 7 days"));

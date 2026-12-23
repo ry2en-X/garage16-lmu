@@ -100,7 +100,9 @@ def test_changing_password_with_same_email_does_not_resend_or_unverify(client):
         headers=_auth(account),
     )
     assert change.status_code == 200
-    assert len(_captured_bodies["sent"]) == sent_before  # no new verification email
+    # no new verification email, only the notice of V1.0.9 that the password was changed
+    new = _captured_bodies["sent"][sent_before:]
+    assert len(new) == 1 and "Verify:" not in new[0] and "password of your Garage16 account was changed" in new[0]
 
     who = client.get("/accounts/me", headers=_auth(account)).json()
     assert who["email_verified"] is True  # still verified — untouched

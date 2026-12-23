@@ -882,6 +882,17 @@
    "DeviceOut": {
     "description": "One connected PC (Account \u2192 Connected PCs, V1.0.1). Never the token itself.",
     "properties": {
+     "client_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Version"
+     },
      "created_at": {
       "anyOf": [
        {
@@ -901,6 +912,17 @@
       "default": false,
       "title": "Is Current",
       "type": "boolean"
+     },
+     "last_upload_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Upload At"
      },
      "last_used_at": {
       "anyOf": [
@@ -1175,6 +1197,17 @@
       "title": "Driver Id",
       "type": "integer"
      },
+     "laps_accepted": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Laps Accepted"
+     },
      "laps_all": {
       "anyOf": [
        {
@@ -1185,6 +1218,28 @@
        }
       ],
       "title": "Laps All"
+     },
+     "laps_invalid": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Laps Invalid"
+     },
+     "laps_review": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Laps Review"
      },
      "laps_valid": {
       "anyOf": [
@@ -1283,6 +1338,94 @@
      "client_secret"
     ],
     "title": "DriverRegisterResponse",
+    "type": "object"
+   },
+   "DriverSearchHit": {
+    "description": "One row of GET /drivers/search: only what the public profile shows anyway. Never an email address.",
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "driver_id": {
+      "title": "Driver Id",
+      "type": "integer"
+     },
+     "last_track": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Track"
+     },
+     "last_track_display": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Track Display"
+     },
+     "teams": {
+      "items": {
+       "$ref": "#/components/schemas/DriverSearchTeam"
+      },
+      "title": "Teams",
+      "type": "array"
+     }
+    },
+    "required": [
+     "driver_id",
+     "display_name",
+     "teams"
+    ],
+    "title": "DriverSearchHit",
+    "type": "object"
+   },
+   "DriverSearchOut": {
+    "properties": {
+     "has_more": {
+      "default": false,
+      "title": "Has More",
+      "type": "boolean"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/DriverSearchHit"
+      },
+      "title": "Results",
+      "type": "array"
+     }
+    },
+    "required": [
+     "results"
+    ],
+    "title": "DriverSearchOut",
+    "type": "object"
+   },
+   "DriverSearchTeam": {
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "team_id": {
+      "title": "Team Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "team_id",
+     "name"
+    ],
+    "title": "DriverSearchTeam",
     "type": "object"
    },
    "DriverTeamOut": {
@@ -3164,6 +3307,17 @@
       "title": "Garage16 Best",
       "type": "boolean"
      },
+     "in_review": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "In Review"
+     },
      "is_valid": {
       "anyOf": [
        {
@@ -3491,6 +3645,7 @@
   },
   "/api/v1/accounts/change-password": {
    "post": {
+    "description": "V1.0.9: signs out every OTHER browser, ends open reset links and tells the owner by email\n(server/accounts/password_security.py). This browser and the connected PCs stay.",
     "operationId": "change_password_api_v1_accounts_change_password_post",
     "parameters": [
      {
@@ -4591,6 +4746,7 @@
   },
   "/api/v1/accounts/password-reset/confirm": {
    "post": {
+    "description": "V1.0.9: a reset signs out every browser and ends every other open reset link of the account\n(server/accounts/password_security.py).",
     "operationId": "confirm_password_reset_api_v1_accounts_password_reset_confirm_post",
     "requestBody": {
      "content": {
@@ -5070,7 +5226,7 @@
   },
   "/api/v1/accounts/set-password": {
    "post": {
-    "description": "Attach email+password to a token-only driver identity, or change\nthe password on one that already has them (see SetPasswordRequest's\ndocstring for why both share one endpoint). This is what turns a\ndriver from \"recoverable only by keeping the auth_token safe\" into\n\"recoverable via POST /accounts/login and password-reset\" \u2014 see\nrevoke_token's docstring above.",
+    "description": "Attach email+password to a token-only driver identity, or change\nthe password on one that already has them (see SetPasswordRequest's\ndocstring for why both share one endpoint). This is what turns a\ndriver from \"recoverable only by keeping the auth_token safe\" into\n\"recoverable via POST /accounts/login and password-reset\" \u2014 see\nrevoke_token's docstring above.\n\nV1.0.9: when there was a password before, every OTHER browser is signed out, open reset links\nend and the owner gets an email (server/accounts/password_security.py).",
     "operationId": "set_password_api_v1_accounts_set_password_post",
     "parameters": [
      {
@@ -5309,6 +5465,58 @@
     "summary": "Resend Verification Email",
     "tags": [
      "accounts"
+    ]
+   }
+  },
+  "/api/v1/admin/access": {
+   "get": {
+    "description": "V1.0.9: what is weak about the admin access itself, for the notice on every admin page. \"short\": the token has\nfewer than MIN_ADMIN_TOKEN_LENGTH characters. Only for somebody who has the token.",
+    "operationId": "admin_access_api_v1_admin_access_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Admin Access Api V1 Admin Access Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Admin Access",
+    "tags": [
+     "admin"
     ]
    }
   },
@@ -8783,7 +8991,7 @@
   },
   "/api/v1/circuits/cards": {
    "get": {
-    "description": "V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per\nlayout) \u2014 the outline (a small one, 240 points) and the signed-in driver's own best valid lap there.\n{\"tracks\": {track_name: {\"outline\": {...} | null, \"error\": str | null, \"status\": int | null,\n\"my_best\": lap row | null}}}",
+    "description": "V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per\nlayout) \u2014 the outline (a small one, 240 points) and the signed-in driver's own best valid lap there.\n{\"tracks\": {track_name: {\"outline\": {...} | null, \"error\": str | null, \"status\": int | null,\n\"my_best\": lap row | null, \"my_class_bests\": {class: lap row}}}}. V1.0.7: my_class_bests is the driver's best OFFICIAL\nlap per class (what the class records are compared with; a lap held for review is not in it).",
     "operationId": "circuit_cards_api_v1_circuits_cards_get",
     "parameters": [
      {
@@ -9271,6 +9479,107 @@
      }
     },
     "summary": "Lookup Driver By Display Name",
+    "tags": [
+     "drivers"
+    ]
+   }
+  },
+  "/api/v1/drivers/search": {
+   "get": {
+    "description": "V1.0.9: find drivers by name.\n\n* `q` empty: the drivers who drove last (by their newest official lap).\n* `q` of two or more characters: names starting with it, then names containing it (any case, umlauts\n  too: the stored comparison form of the name, server/accounts/names.py).\n* Who is found: drivers with at least one official lap. Everybody else only by the exact name (as\n  /drivers/lookup). Locked accounts never; deleted ones are gone. Email addresses are neither searched\n  nor sent.\nA fixed number of queries, however many drivers match.",
+    "operationId": "search_drivers_api_v1_drivers_search_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "maxLength": 60,
+       "title": "Q",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 10,
+       "maximum": 50,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "maximum": 10000,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DriverSearchOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Search Drivers",
     "tags": [
      "drivers"
     ]
@@ -10165,6 +10474,180 @@
      }
     },
     "summary": "My Lap Facets",
+    "tags": [
+     "laps"
+    ]
+   }
+  },
+  "/api/v1/laps/record-news": {
+   "get": {
+    "description": "V1.0.9, for the desktop client's record window: the Garage16 Bests other drivers set since the last look, the newest per\ntrack and car. {\"until\", \"total\", \"records\": [{lap_id, driver_name, track_name, car_model, lap_time, previous_best, at}]},\nnewest first, at most 10 named; `total` counts all of them.",
+    "operationId": "others_record_news_api_v1_laps_record_news_get",
+    "parameters": [
+     {
+      "description": "`until` of the last answer; without it no records are listed",
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "`until` of the last answer; without it no records are listed",
+       "title": "Since"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Others Record News Api V1 Laps Record News Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Others Record News",
+    "tags": [
+     "laps"
+    ]
+   }
+  },
+  "/api/v1/laps/review-news": {
+   "get": {
+    "description": "V1.0.7, for the desktop client: how many of your laps wait for an admin's review, and what was decided since\nthe last look. {\"waiting\", \"until\", \"decisions\": [{lap_id, decision \"clear\"|\"invalidate\", at, lap_number, track_name, lap_time,\ngarage16_best, personal_best (V1.0.8: what the approval made of the lap)}]}, oldest decision first.",
+    "operationId": "my_review_news_api_v1_laps_review_news_get",
+    "parameters": [
+     {
+      "description": "`until` of the last answer; without it no decisions are listed",
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "`until` of the last answer; without it no decisions are listed",
+       "title": "Since"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response My Review News Api V1 Laps Review News Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "My Review News",
     "tags": [
      "laps"
     ]
@@ -12096,7 +12579,7 @@
   },
   "/api/v1/public/circuits": {
    "get": {
-    "description": "Track cards: every venue with all its layouts, lap/driver counts, the\nfastest valid lap and the classes driven there. Built entirely from uploads\n(plus the seeded venue list) \u2014 nobody enters a track by hand. Public: it only\ncontains what the leaderboards show anyway. The outline of a layout is a\nseparate call (it has to read a telemetry file).",
+    "description": "Track cards: every venue with all its layouts, lap/driver counts, the\nfastest valid lap, the classes driven there and (V1.0.7) the record of every class. Built entirely from uploads\n(plus the seeded venue list) \u2014 nobody enters a track by hand. Public: it only\ncontains what the leaderboards show anyway. The outline of a layout is a\nseparate call (it has to read a telemetry file).",
     "operationId": "circuits_api_v1_public_circuits_get",
     "parameters": [
      {
@@ -13396,6 +13879,25 @@
        "description": "V1.0.6: also list what the driver has driven (track, car, type)",
        "title": "Facets",
        "type": "boolean"
+      }
+     },
+     {
+      "description": "V1.0.7: only sessions up to this day (UTC) and the one after it",
+      "in": "query",
+      "name": "until_day",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.0.7: only sessions up to this day (UTC) and the one after it",
+       "title": "Until Day"
       }
      },
      {

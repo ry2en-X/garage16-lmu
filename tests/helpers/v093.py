@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import tempfile
+import zlib
 from pathlib import Path
 
-from tests.helpers.synthetic_lap import make_lap
+from tests.helpers.synthetic_lap import as_driven, make_lap
 
 
 def register(client, name):
@@ -21,10 +22,15 @@ def headers(account):
 
 def upload_df(client, account, df, *, lap_time=90.0, track="Le Mans", car_model="397_25_499P",
               car_class="Hyper", car_name="499P Custom Team 2025 #397", is_valid=True, lap_number=1,
-              recorded_at=1_700_000_000, expect=200, **extra):
+              recorded_at=1_700_000_000, expect=200, driven=True, **extra):
+    """`driven=False` uploads the frame exactly as given (forged times, copies); otherwise it is made one
+    driven lap of `lap_time` with its own line (tests/helpers/synthetic_lap.py as_driven)."""
     from client.telemetry.recorder import LapRecorder
     from client.uploader.uploader import Uploader
 
+    if driven:
+        key = zlib.crc32(repr((account["driver_id"], track, car_name, lap_number, lap_time, recorded_at)).encode())
+        df = as_driven(df, lap_time, key)
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         df.to_parquet(tmp_dir / "lap.parquet", index=False)

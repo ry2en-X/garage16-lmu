@@ -19,12 +19,13 @@ What changed vs. the original dev-only version:
 
 from __future__ import annotations
 
-import hmac
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
+    Cookie,
     Depends,
     Header,
     HTTPException,
@@ -45,6 +46,11 @@ from server.accounts.names import (
     name_key,
     name_taken,
 )
+from server.accounts.password_security import (
+    end_other_access,
+    lock_driver,
+    send_password_changed_mail,
+)
 from server.accounts.schemas import (
     AcceptTermsRequest,
     ChangePasswordRequest,
@@ -64,6 +70,7 @@ from server.accounts.schemas import (
     StatusResponse,
     WhoAmIOut,
 )
+from server.accounts.sessions import SESSION_COOKIE_NAME
 from server.core.config import settings
 from server.core.crypto import decrypt_secret, encrypt_secret
 from server.core.database import get_db
@@ -81,6 +88,7 @@ from server.core.security import (
     hash_token,
     is_valid_email,
     normalize_email,
+    secret_matches,
     validate_password_strength,
     verify_password,
 )
@@ -137,6 +145,12 @@ def _sign_in_checked(db: Session, email: str, password: str) -> Driver:
     driver = db.query(Driver).filter(Driver.email == email).one_or_none()
     if not _password_ok(driver, password):
         count_key("login_account", email)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password.")
+    # V1.0.9: a password change that was committed while this one was being checked wins. Otherwise a sign-in with the
+    # OLD password could create its session just after the change ended all the others.
+    checked_hash = driver.password_hash
+    driver = lock_driver(db, driver.id)
+    if driver is None or driver.password_hash != checked_hash:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password.")
     return driver
 
@@ -213,9 +227,7 @@ def _send_already_registered_email(email: str) -> None:
 
 
 def _secret_matches(x_registration_secret: Optional[str]) -> bool:
-    return bool(x_registration_secret) and hmac.compare_digest(
-        x_registration_secret.encode(), settings.registration_secret.encode()
-    )
+    return secret_matches(x_registration_secret, settings.registration_secret)
 
 
 def _check_registration_secret(x_registration_secret: Optional[str]) -> None:
@@ -456,7 +468,8 @@ def list_devices(
             .all())
     rows.sort(key=lambda d: (d.last_used_at or d.created_at or datetime.min), reverse=True)
     return [DeviceOut(id=d.id, name=d.name, created_at=_iso(d.created_at), last_used_at=_iso(d.last_used_at),
-                      is_current=(d.id == current)) for d in rows]
+                      is_current=(d.id == current),
+                      client_version=d.client_version, last_upload_at=_iso(d.last_upload_at)) for d in rows]
 
 
 @router.delete("/devices/{device_id}", response_model=StatusResponse)
@@ -552,10 +565,21 @@ def _issue_fresh_token(driver: Driver, db: Session) -> str:
     return new_token
 
 
+def _locked(db: Session, driver: Driver) -> Driver:
+    """The signed-in driver, read again and locked: a reset or a second change at the same moment is over before
+    this one looks at the password."""
+    locked = lock_driver(db, driver.id)
+    if locked is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid auth token.")
+    return locked
+
+
 @router.post("/set-password", response_model=StatusResponse)
 def set_password(
     body: SetPasswordRequest,
+    background: BackgroundTasks,
     driver: Driver = Depends(get_current_driver),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
 ) -> StatusResponse:
     """Attach email+password to a token-only driver identity, or change
@@ -564,12 +588,17 @@ def set_password(
     driver from "recoverable only by keeping the auth_token safe" into
     "recoverable via POST /accounts/login and password-reset" — see
     revoke_token's docstring above.
+
+    V1.0.9: when there was a password before, every OTHER browser is signed out, open reset links
+    end and the owner gets an email (server/accounts/password_security.py).
     """
     email = normalize_email(body.email)
     if not is_valid_email(email):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That doesn't look like a valid email address.")
 
-    if driver.password_hash is not None:
+    driver = _locked(db, driver)
+    old_email, had_password = driver.email, driver.password_hash is not None
+    if had_password:
         # Already has credentials — this is a "change my password" call,
         # not a first-time setup. Require proof of the CURRENT password so
         # someone who merely stole a bearer token can't lock the real
@@ -601,7 +630,11 @@ def set_password(
         driver.email_verified = False
         driver.email_verified_at = None
     db.add(driver)
+    if had_password:
+        end_other_access(db, driver.id, keep_session=session_cookie)
     db.commit()
+    if had_password:
+        background.add_task(send_password_changed_mail, driver.id, old_email, email if email_changed else None)
     if email_changed:
         _send_verification_email(db, driver, email)
         db.commit()
@@ -691,9 +724,14 @@ def confirm_email_verification(
 @router.post("/change-password", response_model=StatusResponse)
 def change_password(
     body: ChangePasswordRequest,
+    background: BackgroundTasks,
     driver: Driver = Depends(get_current_driver),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
 ) -> StatusResponse:
+    """V1.0.9: signs out every OTHER browser, ends open reset links and tells the owner by email
+    (server/accounts/password_security.py). This browser and the connected PCs stay."""
+    driver = _locked(db, driver)
     if driver.password_hash is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -708,7 +746,9 @@ def change_password(
 
     driver.password_hash = hash_password(body.new_password)
     db.add(driver)
+    end_other_access(db, driver.id, keep_session=session_cookie)
     db.commit()
+    background.add_task(send_password_changed_mail, driver.id, driver.email)
     return StatusResponse()
 
 
@@ -757,15 +797,25 @@ def request_password_reset(
 @router.post("/password-reset/confirm", response_model=StatusResponse)
 def confirm_password_reset(
     body: PasswordResetConfirmRequest,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("password_reset")),
 ) -> StatusResponse:
+    """V1.0.9: a reset signs out every browser and ends every other open reset link of the account
+    (server/accounts/password_security.py)."""
     token_hash = hash_token(body.token)
     reset_token = (
         db.query(PasswordResetToken)
         .filter(PasswordResetToken.token_hash == token_hash)
         .one_or_none()
     )
+    driver = None
+    if reset_token is not None:
+        # The driver's row is the lock, then the link is read again: of two links (or one link twice) used at the
+        # same moment only the first one counts
+        driver = lock_driver(db, reset_token.driver_id)
+        reset_token = (db.query(PasswordResetToken).filter(PasswordResetToken.token_hash == token_hash)
+                       .populate_existing().one_or_none())
     # Same naive-vs-aware pitfall already fixed in discord_bot/bot.py's
     # link-code check: DateTime columns round-trip as naive (no
     # timezone=True) under SQLite AND PostgreSQL alike, so comparing
@@ -775,7 +825,7 @@ def confirm_password_reset(
     if (
         reset_token is None
         or reset_token.used_at is not None
-        or reset_token.expires_at < now
+        or reset_token.expires_at <= now
     ):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset token.")
 
@@ -784,7 +834,6 @@ def confirm_password_reset(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
-    driver = db.query(Driver).filter(Driver.id == reset_token.driver_id).one_or_none()
     if driver is None:
         # Driver was deleted after the token was issued but before it was
         # used — the token is simply no longer redeemable.
@@ -794,7 +843,10 @@ def confirm_password_reset(
     reset_token.used_at = now
     db.add(driver)
     db.add(reset_token)
+    db.flush()                       # used_at first: the link just used counts as used, not as ended
+    end_other_access(db, driver.id)
     db.commit()
+    background.add_task(send_password_changed_mail, driver.id, driver.email)
     # Deliberately does NOT touch driver.token_hash/client_secret — those
     # are a separate credential domain (desktop client auth, see
     # security.py's module docstring) from the web password. Resetting a

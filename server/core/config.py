@@ -20,6 +20,10 @@ from server.core.env import env
 DEFAULT_GITHUB_REPO = "ry2en-X/garage16-lmu"
 
 
+# V1.0.9: a shorter admin token is reported (start of the server, admin pages), never refused.
+MIN_ADMIN_TOKEN_LENGTH = 32
+
+
 def _github_repo() -> str:
     return env("GITHUB_REPO", DEFAULT_GITHUB_REPO).strip().strip("/")
 
@@ -33,6 +37,21 @@ def discord_digest_seconds(default: int = 300) -> int:
         return max(0, int(float(raw)))
     except (TypeError, ValueError):
         return default
+
+
+def _seconds(name: str, default: float) -> float:
+    """A number of seconds >= 0 from the environment; anything else means the default."""
+    raw = env(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw.replace(",", "."))
+    except ValueError:
+        value = -1.0
+    if not 0 <= value < 3600:             # also False for NaN
+        logging.getLogger("garage16.config").warning("GARAGE16_%s=%r is not a number of seconds; using %s", name, raw, default)
+        return default
+    return value
 
 
 def _github_asset(filename: str) -> Optional[str]:
@@ -66,6 +85,11 @@ class Settings:
     )
     # Safety cap so a malformed/malicious upload can't fill the disk in one shot.
     max_upload_bytes: int = int(env("MAX_UPLOAD_BYTES", 50 * 1024 * 1024))
+    # V1.0.9 (server/api/upload_gate.py): laps received and checked at the same time, in total and per driver, and
+    # the longest time one upload may take. Six at once keep a NAS usable; two per driver leave room for a second PC.
+    upload_max_concurrent: int = field(default_factory=lambda: int(env("UPLOAD_MAX_CONCURRENT", 6)))
+    upload_max_per_driver: int = field(default_factory=lambda: int(env("UPLOAD_MAX_PER_DRIVER", 2)))
+    upload_timeout_s: float = field(default_factory=lambda: float(env("UPLOAD_TIMEOUT_S", 600)))
     # If set, /accounts/register requires a matching X-Registration-Secret
     # header — closes the "anyone can mint themselves a driver identity"
     # gap for anything reachable outside localhost. Unset (None) keeps
@@ -171,6 +195,14 @@ class Settings:
                 int(env("RATELIMIT_EMAILADDRESS_MAX", 3)),
                 float(env("RATELIMIT_EMAILADDRESS_WINDOW", 3600)),
             ),
+            # V1.0.9: WRONG admin tokens per IP (server/api/v1/admin.py require_admin); right ones never count.
+            "admin_token": (
+                int(env("RATELIMIT_ADMINTOKEN_MAX", 20)),
+                float(env("RATELIMIT_ADMINTOKEN_WINDOW", 900)),
+            ),
+            # V1.0.9: "your password was changed" emails per account — not a setting: it only stops
+            # somebody from filling a mailbox by changing his password over and over
+            "password_changed_mail": (10, 3600.0),
             "password_reset": (
                 int(env("RATELIMIT_PASSWORDRESET_MAX", 5)),
                 float(env("RATELIMIT_PASSWORDRESET_WINDOW", 3600)),
@@ -192,6 +224,12 @@ class Settings:
             ),
             # V1.0.4: the LLM interface (server/llm/), per key's driver and per IP. An assistant makes
             # a handful of calls per question; 600/hour leaves room for long sessions.
+            # V1.0.9: the driver search (GET /drivers/search), per address and per driver: enough for typing,
+            # too little to copy the whole list of names quickly
+            "driver_search": (
+                int(env("RATELIMIT_SEARCH_MAX", 120)),
+                float(env("RATELIMIT_SEARCH_WINDOW", 60)),
+            ),
             "llm": (
                 int(env("RATELIMIT_LLM_MAX", 600)),
                 float(env("RATELIMIT_LLM_WINDOW", 3600)),
@@ -282,6 +320,9 @@ class Settings:
     new_driver_review_laps: int = field(
         default_factory=lambda: int(env("NEW_DRIVER_REVIEW_LAPS", 10))
     )
+    # V1.0.9: how far the telemetry of a lap and its reported time may differ (seconds) before the lap waits
+    # for an admin (server/laps/lap_decision.py lap_time_mismatch). 0 = off (the 3 % limit always stays).
+    lap_time_tolerance_s: float = field(default_factory=lambda: _seconds("LAP_TIME_TOLERANCE_S", 0.5))
     # How many PCs one account may have connected at the same time (desktop-login); the one used
     # longest ago is disconnected when another one connects.
     # The newest desktop client (GET /health latest_client_version / update_available). Defaults to
@@ -366,6 +407,10 @@ class Settings:
         if self.require_https and not url.startswith("https://"):
             return "not_https"
         return None
+
+    def admin_token_problem(self) -> Optional[str]:
+        """"short" when the admin token could be guessed, None when it is fine or not set at all."""
+        return "short" if self.admin_token and len(self.admin_token) < MIN_ADMIN_TOKEN_LENGTH else None
 
     # The secret the Cloudflare Pages function sends with the visitor's address
     # (server/core/client_ip.py edge_client_ip). Empty = the header is never believed.

@@ -206,6 +206,53 @@ def settings_debug(app):
     return _settings(app, 2)
 
 
+# --- V1.0.9: the record window (client/gui/record_popup.py)
+
+def _record_window(app, own=None, others=()):
+    app.root.geometry("+0+0")
+    if own is not None:
+        app.record_popup.show_own(own)
+    else:
+        app.record_popup.show_others(others, len(others))
+    return app.record_popup.window
+
+
+def _others(count: int):
+    from client.gui.status import Record
+
+    return tuple(Record("garage16", *values) for values in (
+        (95.956, "Autodromo Nazionale Monza", "Ferrari 499P", 11, "Max Muster", 0.412),
+        (208.412, "Circuit de la Sarthe", "Porsche 963", 12, "A Driver With A Really Long Display Name", 1.004),
+        (125.386, "Circuit de Spa-Francorchamps", "Mercedes-AMG LMGT3 Evo Prototype", 13, "Kim", 0.021),
+        (88.001, "Fuji Speedway", "Toyota GR010", 14, "Jo", 0.5), (99.001, "Sebring International Raceway", "Cadillac V-Series.R", 15, "Jo", 0.5))[:count])
+
+
+def record_personal(app):
+    from client.gui.status import Record
+
+    return _record_window(app, Record("personal", 208.412, "Circuit de la Sarthe", "Ferrari 499P", 4711, gain=0.488))
+
+
+def record_garage16(app):
+    from client.gui.status import Record
+
+    return _record_window(app, Record("garage16", 125.386, "Circuit de Spa-Francorchamps", "Ferrari 499P", 4711))
+
+
+def record_this_pc(app):
+    from client.gui.status import Record
+
+    return _record_window(app, Record("this_pc", 208.412, "Circuit de la Sarthe", "Ferrari 499P", 4711, gain=0.488))
+
+
+def record_other(app):
+    return _record_window(app, others=_others(1))
+
+
+def record_others(app):
+    return _record_window(app, others=_others(5))
+
+
 def compact_invalid(app):
     lap_invalid(app)
     app.root.update()
@@ -266,7 +313,8 @@ def login_advanced(app):
 
 SCENES = {f.__name__: f for f in (waiting, driving, lap_valid, lap_best, lap_invalid, offline, update_needed, feed_filled, banners,
                                   best_hint, lmu_help, lmu_help_no_data, compact, compact_invalid, settings, settings_laps, settings_debug,
-                                  hints_dialog, login, login_error, login_advanced)}
+                                  hints_dialog, login, login_error, login_advanced, record_personal, record_garage16, record_this_pc,
+                                  record_other, record_others)}
 
 
 def _shoot(name: str, theme: str, language: str, scale: float, width: int, target: Path) -> None:

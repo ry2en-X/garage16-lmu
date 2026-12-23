@@ -49,7 +49,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from server.core.models import Driver, LinkCode
 
@@ -64,6 +64,12 @@ FAILED_ATTEMPT_WINDOW_SECONDS = 600
 # Expired/used rows older than this are swept whenever a new code is made,
 # so the table doesn't grow without bound.
 STALE_ROW_AGE = timedelta(days=1)
+
+
+# V1.0.9: the only columns of a driver the BOT reads. Its own database role (server/ops/bot_role.py) may not
+# read the others (password, tokens, email); `raiseload` makes a new access to one of them fail in every test,
+# not first on a server that uses the role.
+BOT_DRIVER = load_only(Driver.id, Driver.display_name, Driver.discord_user_id, raiseload=True)
 
 
 class DiscordAlreadyLinked(Exception):
@@ -191,7 +197,7 @@ def redeem_account_link_code(db: Session, raw_code: str, discord_user_id: str) -
     if failed_attempts.blocked(discord_user_id):
         return RedeemResult(False, "Too many wrong codes — please wait a few minutes and generate a fresh code on the website.")
 
-    already = db.query(Driver).filter(Driver.discord_user_id == discord_user_id).one_or_none()
+    already = db.query(Driver).options(BOT_DRIVER).filter(Driver.discord_user_id == discord_user_id).one_or_none()
     if already is not None:
         return RedeemResult(
             False,
@@ -211,18 +217,19 @@ def redeem_account_link_code(db: Session, raw_code: str, discord_user_id: str) -
         failed_attempts.record_failure(discord_user_id)
         return RedeemResult(False, "That code is invalid or expired. Generate a new one on the website (Account → Link Discord).")
 
-    driver = db.get(Driver, link_code.driver_id)
+    driver = db.get(Driver, link_code.driver_id, options=[BOT_DRIVER])
     if driver is None:
         failed_attempts.record_failure(discord_user_id)
         return RedeemResult(False, "That code is invalid or expired. Generate a new one on the website (Account → Link Discord).")
 
+    name = driver.display_name       # read now: a commit makes the session read the row again
     if driver.discord_user_id is not None and driver.discord_user_id != discord_user_id:
         # Defence in depth: create_account_link_code refuses linked drivers,
         # but a code issued BEFORE they linked elsewhere must not overwrite it.
         link_code.used_at = _utcnow()
         db.add(link_code)
         db.commit()
-        return RedeemResult(False, f"**{driver.display_name}** is already linked to a different Discord account. Unlink it on the website first.")
+        return RedeemResult(False, f"**{name}** is already linked to a different Discord account. Unlink it on the website first.")
 
     driver.discord_user_id = discord_user_id
     link_code.used_at = _utcnow()
@@ -234,13 +241,13 @@ def redeem_account_link_code(db: Session, raw_code: str, discord_user_id: str) -
         return RedeemResult(False, "Could not link — this Discord account or driver may already be linked.")
 
     failed_attempts.clear(discord_user_id)
-    return RedeemResult(True, f"Linked to driver **{driver.display_name}**.", driver_name=driver.display_name)
+    return RedeemResult(True, f"Linked to driver **{name}**.", driver_name=name)
 
 
 def unlink_discord_user(db: Session, discord_user_id: str) -> Optional[str]:
     """What the bot's `/unlink` does. Returns the driver's display name if
     something was unlinked, else None."""
-    driver = db.query(Driver).filter(Driver.discord_user_id == str(discord_user_id)).one_or_none()
+    driver = db.query(Driver).options(BOT_DRIVER).filter(Driver.discord_user_id == str(discord_user_id)).one_or_none()
     if driver is None:
         return None
     name = driver.display_name

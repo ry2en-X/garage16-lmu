@@ -1,4 +1,4 @@
-# Garage16 — architecture (V1.0.2)
+# Garage16 — architecture (V1.0.9)
 
 How the parts fit together, where data lives, and the decisions behind the design. Written so
 that someone who has never seen the project can run, change and repair it.
@@ -11,7 +11,7 @@ that someone who has never seen the project can run, change and repair it.
  │ Le Mans Ultimate          │                  │  caddy (reverse proxy; web/ only without Pages)      │
  │   shared memory           │                  │     │  X-Forwarded-For rewritten / appended          │
  │        │ 60 Hz            │   HTTPS          │     ▼                                                │
- │ Desktop client (0.9.4)    │ ───────────────▶ │  server (FastAPI, uvicorn, 1 worker)                 │
+ │ Desktop client (1.0.9)    │ ───────────────▶ │  server (FastAPI, uvicorn, 1 worker)                 │
  │  reader → recorder →      │  upload: signed  │     │ SQL                  │ files                   │
  │  lap file (parquet) →     │  envelope + file │     ▼                      ▼                         │
  │  uploader (retries)       │                  │  db (PostgreSQL 16)    telemetry_data volume         │
@@ -29,32 +29,36 @@ that someone who has never seen the project can run, change and repair it.
 | Server (`server/`) | authenticate, verify the upload signature, validate the lap (plausibility, track limits), store file + row atomically, compute records, serve the analysis | trust client-supplied paths, names or headers without checking |
 | Web frontend (`web/`) | the pages; every analysis is computed by the server, the browser only draws and filters | hold data the server does not have |
 | Pages function (`web/functions/_middleware.js`) | on Cloudflare Pages: pass `/api/*` and the old API paths to the NAS with the visitor's address, fill each page's title for link previews | cache anything private |
-| Discord bot (`discord_bot/`) | announce new records | write anything but its own announcement marks |
+| Discord bot (`discord_bot/`) | announce new records, answer slash commands, link accounts and channels | read passwords, tokens or emails (V1.0.9: with its own database role it cannot, `server/ops/bot_role.py`) |
 | Caddy (`docker/Caddyfile`) | TLS, compression, forward the API (and the old API paths), set the forwarding header; static files and page titles only when the NAS serves the website | — |
-| Backup (`docker/backup-loop.sh`, `scripts/ops/backup.sh`) | database dump + file archive from ONE moment, checked, with manifest | publish an unchecked or partial backup |
+| Backup (`docker/backup-loop.sh`, `scripts/ops/backup.sh`) | database dump + file archive from ONE moment, checked, with manifest; leaves its success or failure where the server's alarm reads it (V1.0.9) | publish an unchecked or partial backup |
 
-## Code layout (V1.0.2)
+## Code layout
 
 ```
 server/
   main.py            the app: middlewares, /health, mounts api/v1 under /api/v1
+  api/upload_gate.py the upload's token, places and limits, checked before the body is read (V1.0.9)
   api/legacy.py      the paths of V1.0.1, translated before routing (old clients)
   api/caching.py     Cache-Control + ETag of public and analysis reads
   api/v1/            one module per area: telemetry (laps/upload), analysis, circuits, stints,
-                     leaderboard, drivers, accounts, web_sessions, account_data, teams, admin,
-                     legal, pages (slugs, page titles)
+                     leaderboard, drivers, accounts, web_sessions, account_data, teams, admin, dashboard,
+                     notes_goals, llm, legal, pages (slugs, page titles)
   core/              config, env (GARAGE16_* / LMU_GARAGE_*), database, models, slugs, security,
                      crypto, rate_limit, client_ip, request_context, storage, versioning
-  laps/              validation, lap_check, lap_decision, track_limits, track_surface, official,
-                     records, integrity, leaderboard_ranking, fair_play, schemas (upload contract)
+  laps/              validation, lap_check, lap_decision, lap_compare and lap_trace (against stored laps, V1.0.9),
+                     track_limits, track_surface, official, records, record_news, review, integrity,
+                     leaderboard_ranking, fair_play, schemas (upload contract)
   analysis/          telemetry_analysis (loading, grid, delta), corners, racing_line, distribution,
                      comparison, lap_access, telemetry_channels, distance_axis, lap_insights,
                      analysis_cache, analysis_reference, stints, telemetry_health
-  accounts/          auth, sessions, names, driver_lifecycle, email_provider, discord_link,
-                     team_lifecycle, schemas, team_schemas
+  accounts/          auth, sessions, password_security (V1.0.9), names, driver_lifecycle, email_provider,
+                     client_versions, discord_link, team_lifecycle, schemas, team_schemas
+  llm/               the read-only interface for AI assistants (MCP and REST)
   catalog/           catalog (venues, layouts, classes), car_identity, schemas
   ops/               write_lock, audit, upload_log, telemetry_lifecycle, consistency,
-                     background (V1.0.6: automatic release, outline warm-up), figures_refresh
+                     background (V1.0.6: automatic release, outline warm-up), figures_refresh,
+                     alerts (V1.0.9: faults to a Discord webhook), bot_role (V1.0.9)
 web/
   index.html         loads /v/<version>/js/main.js (versioned files, cached a year)
   js/main.js         starts the router
@@ -86,6 +90,9 @@ Details per field and the deletion rules: `docs/DATA_PROTECTION.md`.
 
 ## The upload lifecycle
 
+0. **Before the body is read** (V1.0.9, `server/api/upload_gate.py`, an ASGI layer around the upload route): token (401 / 403) →
+   a free place, in total and per driver (503 / 429 with `Retry-After`) → rate limit → size (413). Without a known token next
+   to nothing of the body is taken, chunked bodies are counted while they arrive.
 1. Client: the lap file and a JSON envelope (metadata, client version, sha256 of the file); the
    envelope is signed with the driver's client secret (HMAC).
 2. Server, in this order — each step refuses before anything is kept:
@@ -114,6 +121,7 @@ file ──► 1 input        schema, ranges, required fields          schemas.p
      ──► 2 time axis    order, restarts, duplicates, gaps         validation.py, lap_decision.py
      ──► 3 position     distance vs speed, jumps, acceleration    validation.py, lap_decision.py
      ──► 4 track limits LMU's flags + Garage16's measurements     track_limits.py
+     ──► 4b comparison  time, sectors, track, car, copies vs known laps  lap_compare.py (V1.0.9, REVIEW only)
      ──► 5 decision     VALID / INVALID / REVIEW, evidence count  lap_decision.py
      ──► 6 record       laps.validation (findings with place, source, tier, validator versions,
                         data quality, evidence), audit event      lap_check.py, audit.py
@@ -150,16 +158,16 @@ switch). A failure quarantines the lap.
 
 | From → to | What is trusted | What is checked instead |
 |---|---|---|
-| desktop client → server | nothing in the content: `is_valid`, reasons, lap time, sector times, the file itself are claims | signature (who sent it), schema, plausibility, track-limits signals, data quality, motion physics, reuse of another driver's file |
+| desktop client → server | nothing in the content: `is_valid`, reasons, lap time, sector times, the file itself are claims | token before the body, signature (who sent it), schema, plausibility, telemetry duration against the reported time, track-limits signals, data quality, motion physics, comparison with known laps, reuse of a file or a near copy |
 | proxy → server | the client address only from configured proxies (ADR-8) | — |
 | database ↔ files | neither alone | sha256 + size + MAC tie a lap row to its file and lap time |
 | backup → restore | nothing | manifest sha256, every file's hash, every lap's MAC, the audit chain |
 | browser → web pages | nothing from other origins | CSP `script-src 'self'`, no framing (`frame-ancestors 'none'`), `nosniff` (Caddy, V1.0.1); the API sets its own headers |
 | new account → leaderboards | nothing until the email is confirmed and the driver has a track record | desktop sign-in only with a confirmed email; a new driver's lap that beats the Garage16 Best of others waits in the review queue (ADR-14) |
-| admin → server | one shared token (no per-person accounts) | every admin decision is an audit event |
+| admin → server | one shared token (no per-person accounts) | compared in constant time, wrong tokens limited per address (V1.0.9); every admin decision is an audit event |
 
-Not covered: a client that fabricates a consistent lap (the signature proves the sender, not the
-game), and an attacker with the integrity key AND database write access (ADR-12).
+Not covered: a client that fabricates a completely consistent lap (the driver controls the client; the signature
+proves the sender, not the game), and an attacker with the integrity key AND database write access (ADR-12).
 
 ## The analysis pipeline
 
@@ -269,3 +277,15 @@ sign-in, and failed sign-ins and emails are limited per address (hashed, in memo
 IP. Driver names are unique in a normalised form (`server/accounts/names.py`: NFKC, case-folded, invisible
 characters removed) so a newcomer cannot appear as an existing driver; names duplicated before
 V1.0.1 keep a NULL key rather than being renamed by a migration.
+
+**ADR-18 A suspicion holds a lap, it never rejects it (V1.0.9).** The comparisons with known laps (time, sectors, length, line, car,
+near copies) can be wrong after a game update or for an unusual lap. They therefore only send a lap to the review queue, stay
+silent without enough known laps from official results, and are excluded from the automatic release. The hard limits of
+`validation.py` are unchanged. Stored laps are not judged again by an update.
+
+**ADR-19 A password change ends what the old password opened (V1.0.9).** A reset ends all web sessions and all open reset links, a
+change all other sessions. Connected PCs stay: they hold a token of their own, and queued laps must not get stuck.
+
+**ADR-20 Faults are told once (V1.0.9).** The server checks itself every minute and writes each fault once and one all-clear to a
+Discord webhook; the state is a file in the telemetry volume and survives restarts. A failing webhook never disturbs the
+server. The NAS cannot report its own total failure: that needs a monitor outside (Admin guide, chapter 13).

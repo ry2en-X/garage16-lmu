@@ -24,6 +24,15 @@ TRACKS = [("Circuit de la Sarthe", 1.00), ("Fuji Speedway", 0.82), ("Spa-Francor
 CARS = [("Ferrari 499P", "Hypercar"), ("Porsche 963", "Hypercar"), ("BMW M4 GT3", "GT3")]
 
 
+def sector_times(df, lap_time: float) -> list:
+    """The sectors end at the same two places in every lap, as on a real track (the lap check compares them)."""
+    import numpy as np
+
+    t, d = df["t"].to_numpy(float) - float(df["t"].iloc[0]), df["lap_dist"].to_numpy(float)
+    first, second = (round(float(t[np.argmax(d >= share * d.max())]), 3) for share in (0.31, 0.68))
+    return [first, round(second - first, 3), round(lap_time - second, 3)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--db", default="demo.db")
@@ -43,7 +52,7 @@ def main() -> int:
     from client.telemetry.recorder import LapRecorder
     from client.uploader.uploader import Uploader
     from server.main import app
-    from tests.helpers.synthetic_lap import write_lap
+    from tests.helpers.synthetic_lap import as_driven, make_lap
 
     with TestClient(app) as client:
         accounts = {}
@@ -57,11 +66,13 @@ def main() -> int:
         def upload(account, *, track, scale, car, car_class, lap_time, lap_number, recorded_at, seed, started_at):
             with tempfile.TemporaryDirectory() as tmp:
                 tmp_dir = Path(tmp)
-                df = write_lap(tmp_dir / "lap.parquet", lap_time=lap_time, seed=seed, speed_scale=scale)
+                # A line of its own per lap: copies of one trajectory would wait in the review (V1.0.9)
+                df = as_driven(make_lap(lap_time=lap_time, seed=seed, speed_scale=scale), lap_time, seed)
+                df.to_parquet(tmp_dir / "lap.parquet", index=False)
                 meta = {
                     "track_name": track, "car_name": f"{car} #{7 + seed % 40}", "car_class": car_class, "car_model": car,
                     "session_type": 10, "lap_number": lap_number, "lap_time": lap_time,
-                    "sector_times": [round(lap_time * f, 3) for f in (0.31, 0.37, 0.32)], "is_valid": True,
+                    "sector_times": sector_times(df, lap_time), "is_valid": True,
                     "started_at": started_at, "recorded_at": recorded_at, "ambient_temp": 21.0, "track_temp": 29.0,
                     "sample_count": len(df), "telemetry_file": "lap.parquet", "uploaded": False,
                 }

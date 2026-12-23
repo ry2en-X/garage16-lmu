@@ -161,7 +161,7 @@ Texte der Liste oben gelten dann sinngemäß. Ohne Release testen: Actions → *
 - [ ] **Titelleiste** dunkel bzw. hell passend zum Design, auch nach dem Umschalten des Windows-Designs
       (Einstellungen → Design „Wie Windows“); Überschriften in der schmalen Garage16-Schrift, Zeiten in Mono
 - [ ] Bei **125 % und 150 %** Skalierung alles scharf; Fenster auf einen zweiten Monitor mit anderer
-      Skalierung ziehen (bekannte Grenze: die Kompaktansicht folgt der Skalierung des Hauptmonitors)
+      Skalierung ziehen (ab 1.0.7 folgt auch die Kompaktansicht)
 - [ ] **Einstellungen** (Zahnrad): „Schließen“ und der Reiter „Fehlersuche“ sind auch auf einem kleinen
       Bildschirm erreichbar (der Inhalt scrollt)
 - [ ] **Autostart** an, „minimiert“, aus — jeweils ab- und wieder anmelden
@@ -169,7 +169,71 @@ Texte der Liste oben gelten dann sinngemäß. Ohne Release testen: Actions → *
       „LMU“ zeigt „Verbunden“ bzw. nach etwa einer Minute ohne Daten den Hinweis auf Shared Memory
 - [ ] **Kompaktansicht** über dem Spiel: bleibt vorn, Doppelklick auf die Zeit oder Esc bringt das
       ganze Fenster zurück
-- [ ] **Garage16 zweimal starten** (bekannt: der zweite Start holt das Fenster nicht nach vorn, er meldet nur
-      „läuft bereits“); Garage16 schließen, während Einstellungen oder Kompaktansicht offen sind
+- [ ] **Garage16 zweimal starten** (ab 1.0.7 kommt das laufende Fenster nach vorn); Garage16 schließen, während Einstellungen oder Kompaktansicht offen sind
 - [ ] **Eine Runde Le Mans** mit eingeschalteter Debug-Aufzeichnung (erst einschalten, wenn die Session läuft);
       die Datei aus „Ordner öffnen“ weitergeben
+
+### Zusätzlich ab 1.0.7 (LMU-Status, Speichern, zweiter Start)
+
+Die Windows-Aufrufe selbst prüft jetzt GitHub: Actions → **client-windows** (`tests_windows/`) auf einem echten Windows
+bei jeder Änderung am Client und vor jedem Bau des Installers. Das hier braucht LMU, Netz oder zwei Monitore:
+
+- [ ] **LMU beenden** — einmal aus dem Menü, einmal aus dem Auto, einmal über den Task-Manager: die Lampe „LMU“ zeigt
+      nach wenigen Sekunden „Wartet auf LMU“ (LMU kann beim Beenden kurz „Keine Daten von LMU“ auslösen)
+- [ ] **LMU pausieren:** „Keine neuen Daten“, danach geht die Aufzeichnung derselben Runde weiter
+- [ ] **Garage16 starten, während du fährst**, und **LMU neu starten, während Garage16 läuft:** beide Male wieder „Verbunden“
+- [ ] Dasselbe Beenden, während **SimHub** (oder ein anderes Telemetrie-Programm) läuft
+- [ ] **Zweiter Start** bei minimiertem Fenster, bei Kompaktansicht und während LMU im Vollbild läuft (dort darf auch nur
+      das Symbol in der Taskleiste blinken)
+- [ ] **Kompaktansicht auf den zweiten Monitor** mit anderer Skalierung ziehen und zurück: Größe passt, das große Fenster ist
+      danach so groß wie vorher
+- [ ] **Netz trennen**, zwei Runden fahren, Netz verbinden: beide Runden laden nach spätestens etwa einer Minute hoch
+- [ ] **Diagnose-Datei** erstellen, die ZIP öffnen: Name, E-Mail und Anmeldung kommen nicht vor
+
+### Zusätzlich ab 1.0.8 (Prüfstatus)
+
+- [ ] **Runde, die in die Prüfung geht:** Karte und Liste zeigen „Hochgeladen, in Prüfung“
+- [ ] Im Admin **freigeben**, Garage16 offen lassen: nach spätestens etwa 11 Minuten steht dort „Freigegeben“; war es eine
+      Bestzeit, kommt der Hinweis oben im Fenster
+
+### Zusätzlich ab 1.0.9 (Symbol im Infobereich, Rekord-Fenster, Langzeittest)
+
+GitHub prüft in **client-windows** auch das Symbol, seine Größen und dass das Rekord-Fenster nicht aktiv wird. Das hier braucht
+einen echten PC mit LMU.
+
+**Langzeittest**
+
+- [ ] **Langes Rennen** (mindestens 2 Stunden) am Stück: alle Runden da, Garage16 bedienbar, Speicher im Task-Manager wächst nicht
+      dauernd
+- [ ] **Netz weg** während der Fahrt, zwei Runden fahren, Netz wieder da: beide Runden laden von selbst hoch
+- [ ] **LMU mitten in der Session neu starten**, Garage16 läuft weiter: „Verbunden“ kommt wieder, die nächste Runde wird aufgezeichnet
+- [ ] Danach Diagnose-Datei erstellen und `info.json` öffnen: `shared_memory` zeigt, wie viele Lesevorgänge verworfen wurden
+      (`torn_percent`). Die Zahl bitte weitergeben.
+
+**Symbol im Infobereich** (neben der Uhr, eventuell hinter dem Pfeil „^“)
+
+- [ ] Klick öffnet das Fenster vor allen anderen; Rechtsklick zeigt Öffnen, Kompaktansicht, Einstellungen, Beenden, und jeder
+      Punkt funktioniert; ein Klick daneben schließt das Menü
+- [ ] Der Tooltip nennt den Status von LMU und Server; nach dem Umstellen der Sprache sind Tooltip und Menü übersetzt
+- [ ] **Standard:** Minimieren geht wie bisher in die Taskleiste, das X beendet Garage16 und das Symbol verschwindet sofort
+- [ ] Einstellung **„Nur das Symbol im Infobereich zeigen“** an: Minimieren lässt nur das Symbol übrig, auch aus der
+      Kompaktansicht; der Klick bringt genau diese Ansicht zurück, ein maximiertes Fenster wieder maximiert
+- [ ] **Explorer neu starten** (Task-Manager → Windows-Explorer → Neu starten), während das Fenster im Infobereich ist: das Symbol
+      kommt wieder
+- [ ] **100, 125, 150, 175 und 200 %:** Symbol scharf, auch nach dem Umstellen ohne Neustart
+- [ ] **Zweiter Start** holt das Fenster auch aus dem Infobereich
+- [ ] **Autostart minimiert** mit dieser Einstellung: nach dem Anmelden bei Windows ist nur das Symbol da
+- [ ] Garage16 im Task-Manager beenden: ein Symbol, das stehen bleibt, verschwindet, sobald die Maus darüberfährt (das kann nur Windows)
+- [ ] Update über ein laufendes Garage16 installieren, das nur im Infobereich ist: es wird geschlossen und die Installation läuft durch
+
+**Rekord-Fenster** (unten rechts auf dem Hauptbildschirm)
+
+- [ ] Eigene Bestzeit fahren, LMU **randlos**: das Fenster erscheint, Lenkrad und Tastatur bleiben bei LMU, nach etwa 8 Sekunden ist
+      es weg; ein Klick darauf öffnet die Runde
+- [ ] LMU im **exklusiven Vollbild**: LMU darf weder minimieren noch flackern. Das Fenster ist dort vermutlich nicht zu sehen, der
+      Hinweis im Hauptfenster schon
+- [ ] Taskleiste unten, oben und automatisch ausgeblendet; zweiter Monitor mit anderer Skalierung: Größe und Platz passen
+- [ ] Helles und dunkles Design, deutsch und englisch
+- [ ] Stufe **„Aus“**: kein Fenster, der Hinweis im Hauptfenster bleibt. Stufe **„Auch neues Garage16 Best anderer Fahrer“**: nach dem
+      Rekord eines anderen erscheint nach spätestens etwa 11 Minuten **ein** Fenster, auch bei mehreren Rekorden; alte Rekorde nicht
+- [ ] Freigabe einer eigenen Bestzeit im Admin: das Fenster erscheint auch dann

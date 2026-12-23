@@ -39,15 +39,15 @@ function howTo(key) {
     },
   }, null, 2);
   return el("div", {}, [
-    el("h3", {}, t("Claude (claude.ai, phone app, desktop)")),
+    el("h4", {}, t("Claude (claude.ai, phone app, desktop)")),
     el("p", { class: "subtitle" }, t("Settings → Connectors → Add custom connector, name \"Garage16\", address:")),
     codeBlock(`${base}/api/v1/llm/mcp/k/${shown}`),
     el("p", { class: "subtitle" }, t("The key is part of this address — treat it like a password and do not share it.")),
-    el("h3", {}, "Claude Code"),
+    el("h4", {}, "Claude Code"),
     codeBlock(`claude mcp add --transport http garage16 ${base}/api/v1/llm/mcp --header "Authorization: Bearer ${shown}"`),
-    el("h3", {}, t("Claude Desktop (configuration file)")),
+    el("h4", {}, t("Claude Desktop (configuration file)")),
     codeBlock(desktop),
-    el("h3", {}, t("ChatGPT, scripts and other assistants")),
+    el("h4", {}, t("ChatGPT, scripts and other assistants")),
     el("p", { class: "subtitle" }, t("Plain HTTPS with the header \"Authorization: Bearer <key>\" — the same tools as REST endpoints:")),
     codeBlock(`curl -H "Authorization: Bearer ${shown}" ${base}/api/v1/llm/overview`),
     el("p", { class: "subtitle" }, t("Endpoints: /llm/overview, /llm/laps, /llm/laps/<id>, /llm/laps/<id>/telemetry, /llm/compare, /llm/setup, /llm/laps/<id>/session, /llm/leaderboard — under {0}/api/v1. Answers are small: pre-computed corner tables and deltas, set-up figures from every sample (tyres, dampers, ride height, balance per corner), telemetry as CSV on a grid of 1–20 m (at most 600 rows, optionally with the min/max of the raw samples).", [base])),
@@ -55,15 +55,20 @@ function howTo(key) {
 }
 
 export async function renderLlmCard(card, freshKey = null) {
-  card.innerHTML = "";
-  card.appendChild(el("h2", {}, t("AI assistants (LLM)")));
-  card.appendChild(el("p", { class: "subtitle" },
-    t("Let Claude, ChatGPT or another assistant read your laps, telemetry and comparisons — read-only, only what you can see here yourself.")));
   let state;
+  let failed = null;
   try {
     state = await api.myLlm();
   } catch (err) {
-    card.appendChild(el("div", { class: "notice notice--error" }, err.message));
+    failed = err;
+  }
+  // the old content stays until the answer is there, so nothing jumps
+  card.innerHTML = "";
+  card.appendChild(el("h3", {}, t("AI assistants (LLM)")));
+  card.appendChild(el("p", { class: "subtitle" },
+    t("Let Claude, ChatGPT or another assistant read your laps, telemetry and comparisons — read-only, only what you can see here yourself.")));
+  if (failed) {
+    card.appendChild(el("div", { class: "notice notice--error" }, failed.message));
     return;
   }
   if (!state.allowed) {
@@ -73,7 +78,7 @@ export async function renderLlmCard(card, freshKey = null) {
     return;
   }
 
-  const out = el("div");
+  const out = el("div", { "aria-live": "polite" });
   const when = (iso) => (iso ? new Date(iso).toLocaleString(locale()) : "—");
   const keysBox = el("div");
   state.keys.forEach((k) => {

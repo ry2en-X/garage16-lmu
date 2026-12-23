@@ -51,7 +51,7 @@ export async function renderResetPassword(container, token) {
         el(
           "div",
           { class: "notice notice--success" },
-          t("Password updated. You can sign in with it now.")
+          t("Password updated. All browsers were signed out. You can sign in with the new password now.")
         )
       );
       const toAccount = el("a", { href: "/account", class: "btn", style: "margin-top:12px;display:inline-block;" }, t("Go to sign in"));

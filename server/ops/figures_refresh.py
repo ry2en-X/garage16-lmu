@@ -63,9 +63,13 @@ def main() -> int:
     if not enabled():
         logger.info("GARAGE16_REFRESH_FIGURES=0: the stored lap figures are not recomputed.")
         return 0
+    from server.ops.alerts import note_task       # V1.0.9: the alarm runs in the server's own process
+
     try:
         run()
+        note_task("figures_refresh", True)
     except Exception:  # noqa: BLE001 — a background helper must never take the server down
+        note_task("figures_refresh", False)
         logger.exception("Recomputing the lap figures failed; the server is not affected. "
                          "By hand: python -m scripts.ops.consistency_check --recompute-figures")
         return 1

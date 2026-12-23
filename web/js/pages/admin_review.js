@@ -2,6 +2,8 @@
 // place on the track, a map of the place, "release all" / "reject all" per group, the automatic
 // release (off by default) and the laps whose time is exactly whole seconds (data hint).
 
+import { trackLabel } from "../core/tracks.js";
+import { ink } from "../core/theme.js";
 import { api } from "../core/api.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
 import { t } from "../core/i18n.js";
@@ -23,7 +25,7 @@ export function mapElement(outline, places) {
   const root = svg("svg", { viewBox: `0 0 ${geo.width} ${geo.height}`, width: geo.width, height: geo.height, class: "review__map", role: "img", "aria-label": t("Map of the place") });
   root.appendChild(svg("path", { d: geo.path, fill: "none", stroke: "currentColor", "stroke-width": 2.2, opacity: 0.7 }));
   geo.markers.forEach((m) => {
-    root.appendChild(svg("circle", { cx: m.x, cy: m.y, r: 5, fill: "#E0472B", "data-at": Math.round(m.at) }));
+    root.appendChild(svg("circle", { cx: m.x, cy: m.y, r: 5, fill: ink("#E0472B"), "data-at": Math.round(m.at) }));
   });
   return root;
 }
@@ -93,7 +95,7 @@ function groupCard(token, group, reload) {
   return el("div", { class: "card", "data-review-group": group.key }, [
     el("div", { class: "card-row" }, [
       el("div", {}, [
-        el("strong", {}, `${s.track_name} — ${s.car_model}`),
+        el("strong", { title: s.track_name }, `${trackLabel(s.track_name)} — ${s.car_model}`),
         el("div", { class: "subtitle", style: "margin:2px 0 0;" },
           t("Driver: {0} — {1} laps at {2} — {3}", [s.driver_name, group.count, spotText(group), group.codes.map(ruleTitle).join(", ") || "—"])),
       ]),
@@ -115,8 +117,8 @@ function hintsCard(token, hints, reload) {
   const rows = hints.map((h) => {
     const d = h.detail || {};
     const diff = d.telemetry_s !== undefined ? t("telemetry {0} s ({1} s)", [d.telemetry_s, d.difference_s]) : t("no telemetry duration");
-    return el("li", { "data-hint-lap": String(h.id) }, [
-      `${h.track_name} — ${h.car_model} — ${h.driver_name}: ${formatLapTime(h.lap_time)} — ${diff} `,
+    return el("li", { "data-hint-lap": String(h.id), title: h.track_name }, [
+      `${trackLabel(h.track_name)} — ${h.car_model} — ${h.driver_name}: ${formatLapTime(h.lap_time)} — ${diff} `,
       el("a", { href: link.analysis({ a: h.id }) }, t("Analyse")), " ",
       el("button", { class: "btn btn--ghost", onclick: async () => { await api.adminReviewBatch(token, [h.id], "clear", "data hint checked"); await reload(); } }, t("Lap counts")),
     ]);

@@ -4,8 +4,8 @@
 > Update, Prüfung der gespeicherten Runden) gehörten zu diesem Update und sind erledigt — für ein
 > Update auf die aktuelle Version gilt `docs/ADMIN_GUIDE.md`, Kapitel 8. Die Teile **D–F**
 > (gekennzeichnete echte Runden, Messungen, Restore-Übung) sind weiter gültig und mit jeder Version
-> wiederholbar: in den Befehlen statt `Garage16_Lmu_V0_9_9` den aktuellen Ordner einsetzen
-> (`NEU` unten). In `docs/QUALITY.md` steht, welche dieser Messungen noch offen sind.
+> wiederholbar: Teil D steht für sich, in den anderen Befehlen statt `Garage16_Lmu_V0_9_9` den
+> aktuellen Ordner einsetzen (`NEU` unten). In `docs/QUALITY.md` steht, welche dieser Messungen noch offen sind.
 
 Alles, was ohne deinen NAS und ohne echte LMU-Runden prüfbar war, ist erledigt und im Protokoll
 (`docs/archive/V0_9_9_PROTOKOLL.md`). Diese Anleitung deckt den Rest ab. Jeder Teil sagt:
@@ -123,63 +123,34 @@ die Zeilen `[valid -> review] lap …` (mit Runden-ID), dazu je eine Analyse-Ans
 
 ---
 
-## Teil D — Gekennzeichnete echte Runden fahren (der Referenzdatensatz) — ca. 1–2 Stunden in LMU
+## Teil D — Echte Runden einstufen (Referenz für die Track-Limits)
 
-Ziel: Precision/Recall auf ECHTEN Runden statt nur auf dem synthetischen Satz. Du fährst Runden,
-von denen du sicher weißt, ob sie sauber sind, und notierst das **sofort** nach jeder Runde.
+Bisher ist die Fehlerquote nur an künstlichen Runden gemessen. Dafür reichen **20 bis 30 echte Runden**, die du nach dem
+Replay einstufst, möglichst je zur Hälfte sauber und über der Linie. Alte Runden zählen auch, solange du das Replay hast.
 
-**Vorbereitung:** eine Strecke mit klaren weißen Linien und Randsteinen, die du gut kennst
-(Vorschlag: Monza oder Spa), ein Auto, Practice/Hotlap, Client 0.9.4 läuft und lädt hoch. Auf
-Papier oder Handy eine Tabelle: `Runde Nr. | Rundenzeit | sauber/Verstoß | Kurve | LMU hat „ungültig“ angezeigt? | Bemerkung`.
+1. **Liste öffnen:** `docs/trackcheck_labels_vorlage.csv` aus dem ZIP mit Excel öffnen und als `labels.csv` speichern.
+   Die Beispielzeilen dürfen stehen bleiben, sie werden übersprungen.
+2. **Runde im Replay ansehen**, dann eine Zeile eintragen:
+   - **Runde:** die Nummer aus der Adresse der Analyse (`garage16.de/analysis/1234` → `1234`, die ganze Adresse geht auch).
+     Du findest sie über Dashboard → Meine Runden → „Analyse“; Zeit und Uhrzeit vergleichen.
+   - **Einstufung:** `sauber` oder `über der Linie`. Über der Linie heißt: **alle vier Räder** gleichzeitig ganz außerhalb
+     der weißen Linie. Ein Randstein allein zählt nicht. Es geht nur um die Linie, nicht darum, ob LMU die Runde ungültig gab.
+   - **Bemerkung** (freiwillig): Kurve, und ob LMU die Runde ungültig gemacht hat.
+   - Nicht sicher? Runde **weglassen**. Wenige sichere Einstufungen sind besser als viele geratene.
+3. **Auf die NAS:** `labels.csv` per File Station in den Projektordner der laufenden Version legen (neben `docker-compose.yml`).
+4. **Auswerten** (liest nur, ändert keine Runde):
+   ```
+   cd "/volume1/homes/Moritz/garage16/Garage16_Lmu_V1_0_9/Garage16 - LMU"
+   sudo docker compose exec -T server sh -c 'GARAGE16_DB_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" python -m scripts.ops.trackcheck_eval --labels -' < labels.csv | tee ergebnis.txt
+   ```
+   Oben steht das Ergebnis in Worten („Sauber: 14 Runden, 13 richtig, …“ mit den Nummern der falsch beurteilten), darunter
+   die Tabellen für die heutigen Regeln und für das Urteil beim Upload.
 
-**Fahrprogramm** (Mindestanzahl in Klammern, mehr ist besser):
-1. **Sauber, mit Abstand zur Linie** (10): alle vier Räder immer deutlich innerhalb der weißen Linie.
-2. **Sauber, Randsteine voll genutzt** (10): innere Räder auf dem Kerb, aber nie alle vier über der Linie.
-3. **Klarer Verstoß, LMU bestraft** (10): an EINER festen Kurve mit allen vier Rädern deutlich (ein
-   Auto breit) über die Linie und dabei abkürzen/Zeit gewinnen, sodass LMU die Runde ungültig zeigt.
-4. **Verstoß ohne Zeitgewinn** (10, wenn möglich): mit allen vier Rädern über die Linie, aber
-   langsam/weit raus, sodass LMU die Runde NICHT ungültig macht (Zeit verloren). Notieren, ob LMU
-   trotzdem „ungültig“ zeigt.
-5. **Grenzfälle** (5–10): alle vier Räder knapp (ca. eine Handbreit) über der Linie, nur auf dem Kerb.
+**Wenn es nicht klappt:** „diese Runde gibt es nicht“ → Nummer falsch abgeschrieben. „Die erste Zeile muss …“ → die
+Kopfzeile der Vorlage fehlt. „service "server" is not running“ → falscher Ordner, `cd` prüfen.
 
-Danach auf der Website unter Dashboard → Meine Runden die Runden der Session suchen (Zeit und Uhrzeit
-vergleichen) und die **Runden-ID** aus dem Link „Analysieren“ (`/analysis/<ID>`) in die Tabelle
-übertragen. Dann die Datei `labels.csv` anlegen (Vorlage: `docs/trackcheck_labels_vorlage.csv`,
-Beispielzeilen löschen):
-```
-lap_id,label,note
-1234,clean,"P1 sauber Abstand"
-1235,clean,"P2 Kerbs"
-1240,violation,"P3 Kurve 4, LMU ungültig"
-1241,violation,"P4 Kurve 4 weit raus, LMU gültig"
-1250,violation,"P5 knapp über Linie, LMU gültig"
-```
-`label` ist nur `clean` (kein Rad-Satz komplett über der Linie) oder `violation` (alle vier über der
-Linie). Bist du dir bei einer Runde nicht sicher: **weglassen** (lieber weniger, aber sichere Labels).
-
-**Auswerten** (ändert nichts an den Runden):
-```
-cd "$NEU"
-sudo docker compose cp ~/labels.csv server:/tmp/labels.csv
-RUN_IN_SERVER python -m scripts.ops.trackcheck_eval --labels /tmp/labels.csv --json /tmp/real_eval.json --markdown /tmp/real_eval.md
-sudo docker compose cp server:/tmp/real_eval.md ~/real_eval.md
-sudo docker compose cp server:/tmp/real_eval.json ~/real_eval.json
-cat ~/real_eval.md
-```
-Erwartet: zwei Tabellen (aktuelle Regeln / beim Upload gespeichertes Urteil) mit n, TP, FP, TN, FN
-und den vier Raten, darunter die falsch eingestuften Runden mit Namen.
-
-**Wenn es nicht klappt:**
-* `Skipped: … no such lap` → Runden-ID falsch abgeschrieben.
-* `file failed its integrity check` → Teil C, Schritt 2 nicht gelaufen.
-* LMU zeigt bei Programm 4 immer „ungültig“: so notieren („LMU bestraft jedes Verlassen“) — das ist
-  ein wichtiges Ergebnis, die Runden trotzdem als `violation` labeln.
-* Der Client lädt eine Runde nicht hoch: die Datei `garage16-client.log` neben dem Datenordner des
-  Clients aufheben (Client → „Log öffnen“, oder im Ordner `C:\Users\<Name>\.lmu_garage`).
-
-**Zurückschicken:** `~/real_eval.md`, `~/real_eval.json`, `labels.csv` und deine Tabelle.
-Ich passe danach — falls nötig — die Schwellen an und dokumentiere die echten Raten in
-`docs/QUALITY.md`. Ohne diesen Teil bleiben die Raten „nur synthetisch gemessen“.
+**Zurückschicken:** `labels.csv` und `ergebnis.txt`. Danach werden die Grenzen bei Bedarf angepasst, und die Runden kommen
+als feste Referenz in die Tests.
 
 ---
 

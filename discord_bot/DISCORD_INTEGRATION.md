@@ -114,9 +114,10 @@ redeem.
 
 ## V1.0.6 — adding the bot, suggestions while typing
 
-- Invitation link: written down once, in `web/js/core/discord_bot.js` (`DISCORD_BOT_INVITE_URL`; replace it there, e.g. by a
-  top.gg link). Permissions 19456 = View Channel + Send Messages + Embed Links, scopes `bot applications.commands`.
-  Nothing else is needed: the bot only posts embeds (`channel.send(embed=...)`) and answers interactions; it reads no messages.
+- Invitation link: written down once, in `web/js/core/discord_bot.js` (`DISCORD_BOT_INVITE_URL`). Since V1.0.9 it is the
+  bot's invite page on top.gg, which does not say which permissions it asks for. The bot needs View Channel + Send Messages +
+  Embed Links (19456) and the scopes `bot applications.commands`; nothing else: it only posts embeds
+  (`channel.send(embed=...)`) and answers interactions; it reads no messages.
 - Step-by-step guide for users: the website page `/discord`.
 - `track` and `car` of `/pb /wr /teambest /leaderboard` have autocomplete (`discord_bot/lookup.py`): ≤ 25 suggestions, short
   names shown, the raw track string / car model sent; cars follow the chosen track; names from a 60 s cache of the official laps.

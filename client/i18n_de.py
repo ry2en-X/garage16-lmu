@@ -22,6 +22,11 @@ DE = {
         "Garage16 hat Le Mans Ultimate noch nicht gefunden. Starte das Spiel, falls es nicht läuft – die Aufzeichnung beginnt von selbst, sobald du fährst.",
     "LMU is running. Recording begins as soon as you are in the car.":
         "LMU läuft. Die Aufzeichnung beginnt, sobald du im Auto sitzt.",
+    "No new data": "Keine neuen Daten",
+    "LMU is not sending new data at the moment: the game is paused, or it was closed.":
+        "LMU schickt gerade keine neuen Daten: Das Spiel ist pausiert oder wurde beendet.",
+    "LMU is not sending new data at the moment: the game is paused, or it was closed. Recording goes on by itself as soon as data arrives.":
+        "LMU schickt gerade keine neuen Daten: Das Spiel ist pausiert oder wurde beendet. Die Aufzeichnung läuft von selbst weiter, sobald Daten kommen.",
     "Now": "Jetzt",
     "Session": "Session",
     "Lap": "Runde",
@@ -169,7 +174,7 @@ DE = {
     "Start": "Start",
     "With Windows": "Mit Windows",
     "Start Garage16 when I log in to Windows": "Garage16 starten, wenn ich mich bei Windows anmelde",
-    "Start minimized (only in the taskbar)": "Minimiert starten (nur in der Taskleiste)",
+    "Start minimized": "Minimiert starten",
     "Autostart works on Windows with the installed Garage16.": "Autostart gibt es unter Windows mit dem installierten Garage16.",
     "Autostart is available once Garage16 is installed with its setup program.": "Autostart gibt es, sobald Garage16 mit seinem Setup-Programm installiert ist.",
     "Autostart could not be changed.": "Autostart konnte nicht geändert werden.",
@@ -289,4 +294,58 @@ DE = {
         "Garage16 v{0} ist verfügbar. Diese Version funktioniert weiter – ein Update wird empfohlen. Frage bei dem nach, der deinen Garage16-Server betreibt.",
     "A newer Garage16 is available. This version keeps working — updating is recommended. Ask whoever runs your Garage16 server for it.":
         "Ein neueres Garage16 ist verfügbar. Diese Version funktioniert weiter – ein Update wird empfohlen. Frage bei dem nach, der deinen Garage16-Server betreibt.",
+
+    # --- V1.0.7: saving, free space, the admin's decisions
+    "Lap {0} could not be saved on this PC. The log file says why.": "Runde {0} konnte auf diesem PC nicht gespeichert werden. Der Grund steht in der Log-Datei.",
+    "Lap {0} could not be saved: the drive is full. Please free some space.":
+        "Runde {0} konnte nicht gespeichert werden: Das Laufwerk ist voll. Bitte schaffe Platz.",
+    "Only {0} MB free on the drive for your laps. Please free some space, or new laps cannot be saved.":
+        "Auf dem Laufwerk für deine Runden sind nur noch {0} MB frei. Bitte schaffe Platz, sonst können neue Runden nicht gespeichert werden.",
+    "{0} lap under review": "{0} Runde in Prüfung",
+    "{0} laps under review": "{0} Runden in Prüfung",
+    "Lap {0} ({1}, {2}) was approved and counts now.": "Runde {0} ({1}, {2}) wurde freigegeben und zählt jetzt.",
+    "Lap {0} ({1}, {2}) was not approved and does not count.": "Runde {0} ({1}, {2}) wurde nicht freigegeben und zählt nicht.",
+    "{0} of your laps were approved and count now.": "{0} deiner Runden wurden freigegeben und zählen jetzt.",
+    "{0} of your laps were not approved and do not count.": "{0} deiner Runden wurden nicht freigegeben und zählen nicht.",
+
+    # --- V1.0.8: where the review stands, which lap was not accepted and why
+    "Uploaded, under review": "Hochgeladen, in Prüfung",
+    "Approved": "Freigegeben",
+    "Not approved": "Nicht freigegeben",
+    "Lap {0} ({1}, {2}) was approved as a new Garage16 best!": "Runde {0} ({1}, {2}) wurde als neues Garage16 Best freigegeben!",
+    "Lap {0} ({1}, {2}) was approved as a new personal best!": "Runde {0} ({1}, {2}) wurde als neue persönliche Bestzeit freigegeben!",
+    "Lap {0} ({1}, {2}) not uploaded: telemetry file missing.": "Runde {0} ({1}, {2}) nicht hochgeladen: Telemetriedatei fehlt.",
+    "Lap {0} ({1}, {2}) not accepted: file too large.": "Runde {0} ({1}, {2}) nicht angenommen: Datei zu groß.",
+    "Lap {0} ({1}, {2}) not accepted: data unusable, see log file.": "Runde {0} ({1}, {2}) nicht angenommen: Daten unbrauchbar, siehe Log.",
+
+    # --- V1.0.7: the diagnostics file
+    "Diagnostics": "Diagnose",
+    "For support": "Für den Support",
+    "Create diagnostics file": "Diagnose-Datei erstellen",
+    "Working …": "Wird erstellt …",
+    "Done: {0}": "Fertig: {0}",
+    "The file could not be written. The log file says why.": "Die Datei konnte nicht geschrieben werden. Der Grund steht in der Log-Datei.",
+    "A ZIP file with the log, your settings and the state of the uploads. Your login, e-mail address, IP addresses and your Windows user name are removed. The file stays on this PC until you send it yourself.":
+        "Eine ZIP-Datei mit dem Log, deinen Einstellungen und dem Stand der Uploads. Anmeldung, E-Mail-Adresse, IP-Adressen und dein Windows-Benutzername werden entfernt. Die Datei bleibt auf diesem PC, bis du sie selbst verschickst.",
+
+    # --- V1.0.9: the icon in the notification area, the record window
+    "Open": "Öffnen",
+    "Quit": "Beenden",
+    "Window and records": "Fenster und Rekorde",
+    "When minimized": "Beim Minimieren",
+    "Only show the icon in the notification area": "Nur das Symbol im Infobereich zeigen",
+    "The icon is not available at the moment. Garage16 stays in the taskbar.": "Das Symbol ist gerade nicht verfügbar. Garage16 bleibt in der Taskleiste.",
+    "Record window": "Rekord-Fenster",
+    "Only my own bests": "Nur eigene Bestzeiten",
+    "Also new Garage16 Bests by others": "Auch neues Garage16 Best anderer Fahrer",
+    "A small window in the corner of the screen. It never takes the focus from LMU.":
+        "Ein kleines Fenster in der Bildschirmecke. Es nimmt LMU nie den Fokus.",
+    "New Garage16 Best": "Neues Garage16 Best",
+    "New personal best": "Neue persönliche Bestzeit",
+    "Fastest lap on this PC": "Schnellste Runde auf diesem PC",
+    "{0} new Garage16 Bests": "{0} neue Garage16 Bests",
+    "{0} faster than before": "{0} schneller als bisher",
+    "+{0} more": "+{0} weitere",
+    "New Garage16 Best by {0}: {1}, {2}, {3}": "Neues Garage16 Best von {0}: {1}, {2}, {3}",
+    "{0} more new Garage16 Bests by other drivers.": "{0} weitere neue Garage16 Bests anderer Fahrer.",
 }

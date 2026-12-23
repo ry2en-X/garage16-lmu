@@ -4,7 +4,7 @@
 //   - Leaderboard: any row of the class or exact-car leaderboard at this track,
 //     e.g. the number one (leaderboard rows carry the id of the ranked lap)
 //   - My laps:     my own laps (valid and invalid) at this track
-//   - Driver:      type a driver's exact name, then pick one of their valid laps
+//   - Driver:      find a driver (core/driver_search.js), then pick one of their valid laps
 //
 // `context` says what the lap has to match: { track, carClass, carModel }. Without a
 // track (picking the very first lap) only "My laps" is offered, across all tracks.
@@ -17,6 +17,7 @@ import { isBasicLap } from "../analysis/model.js";
 import { t, tp } from "../core/i18n.js";
 import { trackLabel } from "../core/tracks.js";
 import { createFilterBar } from "../core/lap_filters.js";
+import { createDriverSearch } from "../core/driver_search.js";
 
 export const PICKER_PAGE = 100;
 // Marks laps from clients older than 0.9.0 (fewer channels) next to the lap time.
@@ -301,29 +302,28 @@ export function renderLapPicker(container, { title, context = {}, excludeId, onP
   }
 
   async function showDriver() {
-    const input = el("input", { id: "pickDriverName", type: "text", placeholder: t("Exact display name"), autocomplete: "off" });
+    // V1.0.9: the driver search; a typed exact name and "Find laps" work as before
+    const search = createDriverSearch({
+      id: "pickDriverName", label: t("Driver name"),
+      onPick: (hit) => showDrivers([{ driver_id: hit.driver_id }]),
+      onSubmit: () => run(),
+    });
+    const input = search.input;
     const go = el("button", { class: "btn" }, t("Find laps"));
-    body.appendChild(el("div", { class: "inline-form section" }, [
-      el("div", { class: "field" }, [el("label", { for: "pickDriverName" }, t("Driver name")), input]),
-      go,
-    ]));
+    body.appendChild(el("div", { class: "inline-form section" }, [search.root, go]));
     const results = el("div");
     body.appendChild(results);
+    let asked = 0;   // a newer choice drops the answer of an older one
 
-    async function run() {
-      const name = input.value.trim();
-      if (!name) return;
+    async function showDrivers(matches, mine = ++asked) {
       results.innerHTML = "";
       results.appendChild(notice(t("Looking up…")));
       try {
-        const matches = await api.lookupDriverByName(name);
+        const found = [];
+        for (const match of matches) found.push([match, await api.analysisDriverLaps(match.driver_id, { trackName: context.track, limit: 50 })]);
+        if (mine !== asked) return;
         results.innerHTML = "";
-        if (!matches.length) {
-          results.appendChild(notice(t("No driver called \"{0}\" (the name has to match exactly, capitalisation aside).", [name])));
-          return;
-        }
-        for (const match of matches) {
-          const data = await api.analysisDriverLaps(match.driver_id, { trackName: context.track, limit: 50 });
+        for (const [match, data] of found) {
           results.appendChild(el("h2", {}, data.driver_name));
           const view = growingLapList({ showTrack: false, onPick, excludeId });
           const section = el("div");
@@ -339,14 +339,34 @@ export function renderLapPicker(container, { title, context = {}, excludeId, onP
           pager.setStart(data.laps.length, !!data.has_more);
         }
       } catch (err) {
+        if (mine !== asked) return;
+        results.innerHTML = "";
+        results.appendChild(notice(err.message, true));
+      }
+    }
+
+    async function run() {
+      const name = input.value.trim();
+      if (!name) return;
+      const mine = ++asked;
+      results.innerHTML = "";
+      results.appendChild(notice(t("Looking up…")));
+      try {
+        const matches = await api.lookupDriverByName(name);
+        if (mine !== asked) return;
+        if (!matches.length) {
+          results.innerHTML = "";
+          results.appendChild(notice(t("No driver called \"{0}\" (the name has to match exactly, capitalisation aside).", [name])));
+          return;
+        }
+        await showDrivers(matches, mine);
+      } catch (err) {
+        if (mine !== asked) return;
         results.innerHTML = "";
         results.appendChild(notice(err.message, true));
       }
     }
     go.addEventListener("click", run);
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") run();
-    });
   }
 
   function show(id) {

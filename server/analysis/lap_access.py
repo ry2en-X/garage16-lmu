@@ -11,6 +11,7 @@ from typing import Dict, List, Optional
 from fastapi import HTTPException, Request, status
 from sqlalchemy.orm import Session, object_session
 
+from server.analysis.lap_insights import public_stats
 from server.analysis.telemetry_analysis import logical_columns, recording_level
 from server.analysis.telemetry_channels import (
     CATALOG,
@@ -150,17 +151,11 @@ def _lap_header(lap: Lap, driver_name: str) -> dict:
         "track_temp": lap.track_temp,
         "uploaded_at": lap.uploaded_at.isoformat() if lap.uploaded_at else None,
         # The track-limits verdict with its findings (positions on the lap), the
-        # review state, and the compact per-lap figures without the time profile
+        # review state, and the compact per-lap figures (without the time profile and the comparison figures)
         "validation": lap.validation,
         "review_status": lap.review_status,
-        "stats": _public_stats(lap.lap_stats),
+        "stats": public_stats(lap.lap_stats),
     }
-
-
-def _public_stats(stats) -> Optional[dict]:
-    if not isinstance(stats, dict):
-        return None
-    return {key: value for key, value in stats.items() if key != "profile"}
 
 
 def _available_keys(path: Path) -> List[str]:

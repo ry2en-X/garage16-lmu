@@ -34,7 +34,7 @@ def _sample_lap(lap_number=1):
 def test_two_laps_in_same_second_do_not_collide():
     with tempfile.TemporaryDirectory() as tmp:
         recorder = LapRecorder(data_dir=tmp)
-        with patch("pandas.DataFrame.to_parquet"), patch("time.time", return_value=1_700_000_000.0):
+        with patch("time.time", return_value=1_700_000_000.0):
             path_a = recorder.save(_sample_lap(lap_number=1))
             path_b = recorder.save(_sample_lap(lap_number=1))  # same second, same lap_number
         assert path_a is not None and path_b is not None
@@ -56,8 +56,7 @@ def test_metadata_write_is_atomic_no_partial_file_left_on_crash():
     never a truncated partial write."""
     with tempfile.TemporaryDirectory() as tmp:
         recorder = LapRecorder(data_dir=tmp)
-        with patch("pandas.DataFrame.to_parquet"):
-            meta_path = recorder.save(_sample_lap())
+        meta_path = recorder.save(_sample_lap())
 
         original_content = meta_path.read_text(encoding="utf-8")
 
@@ -76,8 +75,7 @@ def test_metadata_write_is_atomic_no_partial_file_left_on_crash():
 def test_mark_uploaded_sets_flag():
     with tempfile.TemporaryDirectory() as tmp:
         recorder = LapRecorder(data_dir=tmp)
-        with patch("pandas.DataFrame.to_parquet"):
-            meta_path = recorder.save(_sample_lap())
+        meta_path = recorder.save(_sample_lap())
         recorder.mark_uploaded(meta_path)
         assert json.loads(meta_path.read_text(encoding="utf-8"))["uploaded"] is True
 
@@ -85,9 +83,8 @@ def test_mark_uploaded_sets_flag():
 def test_pending_uploads_excludes_uploaded_laps():
     with tempfile.TemporaryDirectory() as tmp:
         recorder = LapRecorder(data_dir=tmp)
-        with patch("pandas.DataFrame.to_parquet"):
-            path_a = recorder.save(_sample_lap(lap_number=1))
-            path_b = recorder.save(_sample_lap(lap_number=2))
+        path_a = recorder.save(_sample_lap(lap_number=1))
+        path_b = recorder.save(_sample_lap(lap_number=2))
         recorder.mark_uploaded(path_a)
         pending = list(recorder.pending_uploads())
         assert path_a not in pending

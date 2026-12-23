@@ -29,6 +29,10 @@
 # records time, program version, schema revision, sizes, SHA-256 of the dump and of the list, the
 # number of laps and files.
 #
+# V1.0.9: the result is noted in the telemetry volume (.garage16-backup-ok / .garage16-backup-failed), where
+# the server's alarm reads it (server/ops/alerts.py) — it cannot see the backup folder. Noting it never
+# decides about the backup: if it fails, there is only a warning.
+#
 # Suggested schedule (Synology Task Scheduler / cron, daily 3:00):
 #   0 3 * * * /path/to/project/scripts/ops/backup.sh /volumeUSB2/usbshare/garage16-backups
 #
@@ -58,8 +62,18 @@ LOCKFILE="/data/.garage16-write.lock"
 MARKER="/data/.garage16-maintenance"
 STATE="/data/.garage16-backup-${TIMESTAMP}-$$"
 
+FAIL_REASON=""
+PUBLISHED=0
 log() { echo "[backup] $*"; }
-fail() { echo "[backup] ERROR: $*" >&2; exit 1; }
+fail() { FAIL_REASON="$*"; echo "[backup] ERROR: $*" >&2; exit 1; }
+note_result() {  # $1 = ok | failed, $2 = text: "<unix time> <text>" for the server's alarm
+    docker run --rm -v "${TELEMETRY_VOLUME}:/data" alpine sh -c '
+        f="/data/.garage16-backup-$1"
+        printf "%s %s\n" "$(date +%s)" "$2" > "$f.tmp" && chown "$(stat -c %u:%g /data)" "$f.tmp" \
+            && chmod 664 "$f.tmp" && mv "$f.tmp" "$f" || exit 1
+        [ "$1" != ok ] || rm -f /data/.garage16-backup-failed
+    ' sh "$1" "$2" >/dev/null 2>&1
+}
 
 # V1.0.2: without root (no sudo) docker answers "permission denied", which used to look like a
 # missing volume — say what is really wrong.
@@ -75,21 +89,24 @@ if ! docker volume inspect "${TELEMETRY_VOLUME}" >/dev/null 2>&1; then
     exit 1
 fi
 
-mkdir -p "${WORK_DIR}"
-
 cleanup() {
     local code=$?
     # always: let go of the lock and the maintenance marker, never leave uploads blocked
     docker rm -f "${HELPER}" >/dev/null 2>&1 || true
     docker run --rm -v "${TELEMETRY_VOLUME}:/data" alpine \
         sh -c "rm -f '${MARKER}' '${STATE}.locked' '${STATE}.release' '${STATE}.expired'" >/dev/null 2>&1 || true
-    if [ "$code" -ne 0 ]; then
+    if [ "$code" -ne 0 ] && [ "$PUBLISHED" -eq 1 ]; then
+        echo "[backup] The backup itself is complete (${FINAL_DIR}); cleaning up old ones failed (exit ${code})." >&2
+    elif [ "$code" -ne 0 ]; then
         rm -rf "${WORK_DIR}"
+        note_result failed "${FAIL_REASON:-step failed, exit ${code}}" || true
         echo "[backup] FAILED — nothing was published (exit ${code})." >&2
     fi
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'FAIL_REASON="interrupted"; exit 130' INT TERM
+
+mkdir -p "${WORK_DIR}" || fail "the backup folder ${BACKUP_DIR} cannot be written (disk connected?)"
 
 # --- 1. announce maintenance, wait for running writes, hold the lock --------------------------
 log "Taking the write lock (running uploads finish first, new ones are asked to retry)..."
@@ -124,7 +141,11 @@ log "Write lock held — database and files are frozen together."
 
 # --- 2. database dump + telemetry archive, inside the locked window ----------------------------
 log "Dumping PostgreSQL..."
-docker compose exec -T db pg_dump -U "${PG_USER}" "${PG_DB}" | gzip > "${WORK_DIR}/db.sql.gz"
+# --no-privileges: the rights of the bot's own database role (server/ops/bot_role.py) are not part of the
+# backup. A new machine does not know that role and the restore would stop there; the server grants
+# them again at its next start.
+docker compose exec -T db pg_dump --no-privileges -U "${PG_USER}" "${PG_DB}" | gzip > "${WORK_DIR}/db.sql.gz" \
+    || fail "the database dump failed (is the 'db' container running, is there space?)"
 SCHEMA_REVISION=$(docker compose exec -T db psql -U "${PG_USER}" -d "${PG_DB}" -Atc "select version_num from alembic_version" | tr -d '[:space:]')
 LAP_COUNT=$(docker compose exec -T db psql -U "${PG_USER}" -d "${PG_DB}" -Atc "select count(*) from laps" | tr -d '[:space:]')
 # The head of the audit chain (server/ops/audit.py) — a copy of it outside the server is what
@@ -201,6 +222,9 @@ mv "${WORK_DIR}/manifest.json.tmp" "${WORK_DIR}/manifest.json"
 
 # --- 5. publish: one rename — the folder is complete or not there --------------------------------
 mv "${WORK_DIR}" "${FINAL_DIR}"
+PUBLISHED=1
+note_result ok "${SCHEMA_REVISION}" \
+    || log "WARNING: the result could not be noted for the server's alarm (the backup itself is complete)"
 log "Done: ${FINAL_DIR}  (schema ${SCHEMA_REVISION}, ${LAP_COUNT} laps, ${FILE_COUNT} files, ${NEW_FILES} of them new)"
 
 log "Pruning complete backups older than ${RETENTION_DAYS} days and leftovers of interrupted runs..."

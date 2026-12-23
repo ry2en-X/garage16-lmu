@@ -87,7 +87,11 @@ def test_without_credentials_everything_but_the_public_endpoints_is_refused(clie
     assert not leaks, f"reachable without signing in: {leaks}"
 
 
-def test_admin_endpoints_refuse_drivers_and_wrong_tokens(client):
+def test_admin_endpoints_refuse_drivers_and_wrong_tokens(client, monkeypatch):
+    from server.core.config import settings
+
+    # V1.0.9 limits wrong tokens per address (tests/security/test_v109_admin_token.py); here every endpoint is asked
+    monkeypatch.setitem(settings.rate_limits, "admin_token", (10_000, 900.0))
     driver = register(client, "Perm Driver")
     for method, path in _operations():
         if not path.startswith("/api/v1/admin"):

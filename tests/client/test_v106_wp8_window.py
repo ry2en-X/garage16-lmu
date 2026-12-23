@@ -254,8 +254,8 @@ def test_the_settings_window_changes_things_at_once(tmp_path):
         app = GarageApp(on_reconnect=lambda: choice.append("reconnect"), on_open_analysis=lambda *a, **k: None, analysis_choice=(False, choice.append))
         app.debug_recording = Debug(); settle(app)
         app.open_settings(); window = Dialog.last.window; settle(app, 100)
-        boxes = find(window, ttk.Combobox); assert len(boxes) == 3, len(boxes)
-        theme_box, language_box, keep_box = boxes
+        boxes = find(window, ttk.Combobox); assert len(boxes) == 4, len(boxes)
+        theme_box, language_box, record_box, keep_box = boxes
         assert theme_box.get() == "Like Windows" and keep_box.get() == "14 days (standard)"
         theme_box.current(2); theme_box.event_generate("<<ComboboxSelected>>"); settle(app, 100)
         assert app.theme.palette is DARK and read_setting("theme") == "dark"
@@ -264,7 +264,7 @@ def test_the_settings_window_changes_things_at_once(tmp_path):
         keep_box.current(5); keep_box.event_generate("<<ComboboxSelected>>")
         assert read_setting("local_retention_days") == 0
         check = find(window, ttk.Checkbutton)
-        assert [c.cget("text") for c in check][:2] == ["Start Garage16 when I log in to Windows", "Start minimized (only in the taskbar)"]
+        assert [c.cget("text") for c in check][:2] == ["Start Garage16 when I log in to Windows", "Start minimized"]
         assert str(check[0]["state"]) == "disabled", "not on Windows: it says so instead of pretending"
         assert any("Autostart works on Windows" in str(w.cget("text")) for w in find(window, ttk.Label))
         browser = [c for c in check if "browser" in str(c.cget("text"))][0]; browser.invoke(); assert choice == [True]

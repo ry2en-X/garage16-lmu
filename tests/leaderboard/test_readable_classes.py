@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
     [
         ("Hyper", "Hypercar"), ("hyper", "Hypercar"), ("HYPERCAR", "Hypercar"), ("  Hyper ", "Hypercar"),
         ("LMP2_ELMS", "LMP2 ELMS"), ("LMP2ELMS", "LMP2 ELMS"), ("lmp2 elms", "LMP2 ELMS"),
+        ("LMP2", "LMP2 ELMS"), ("lmp2", "LMP2 ELMS"),   # V1.0.9
         ("LMP2_WEC", "LMP2 WEC"), ("LMP2WEC", "LMP2 WEC"),
         ("LMP3", "LMP3"), ("GTE", "GTE"), ("LMGTE", "GTE"),
         ("GT3", "GT3"), ("LMGT3", "GT3"), ("lmgt3", "GT3"),
@@ -35,7 +36,7 @@ def test_lmu_class_strings_map_to_readable_names(raw, expected):
     assert catalog.canonical_class(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["SomeNewClass", "LMP2", "Cup 911", "GT4"])
+@pytest.mark.parametrize("raw", ["SomeNewClass", "Cup 911", "GT4"])
 def test_unknown_classes_are_kept_exactly_as_sent_so_they_are_learned_not_lost(raw):
     assert catalog.canonical_class(raw) == raw
 
@@ -152,7 +153,8 @@ def test_the_migrations_alias_copy_matches_server_catalog():
     working even if application code changes) — this pins it to the app's."""
     migration = _load_migration()
     app_aliases = {alias: display for display, aliases in catalog.CLASSES for alias in aliases}
-    assert migration._ALIASES == app_aliases
+    later = {"LMP2": "LMP2 ELMS"}   # V1.0.9: added by migration 0026, not part of what 0012 did
+    assert {**migration._ALIASES, **later} == app_aliases
     for raw in ("Hyper", "lmp2_elms", "LMGT3", "GTE", "Unknown", "  gt3 "):
         assert migration._canonical(raw) == catalog.canonical_class(raw)
 

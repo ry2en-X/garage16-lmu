@@ -274,7 +274,7 @@ def recompute_figures(db: Session, lap_ids: Optional[List[int]] = None, limit: O
                 track_grip_level=None, fixed_setup=None, track_limits_steps_per_point=None,
                 track_limits_steps_per_penalty=None)
             result = check_lap(db, path, metadata, client_valid=lap.client_claimed_valid,
-                               exclude_lap_id=lap.id, inputs=inputs_for_lap(lap))
+                               exclude_lap_id=lap.id, inputs=inputs_for_lap(lap), compare=False)
             new = dict(result.stats or {})
             if not new.get("version"):
                 failed += 1

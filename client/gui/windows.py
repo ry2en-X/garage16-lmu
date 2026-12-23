@@ -30,6 +30,11 @@ _FR_PRIVATE = 0x10
 _SPI_GETCLIENTAREAANIMATION = 0x1042
 _WM_NCACTIVATE = 0x0086
 
+_MONITOR_DEFAULTTOPRIMARY = 1
+_GWL_EXSTYLE, _HWND_TOPMOST = -20, -1
+_WS_EX_TOOLWINDOW, _WS_EX_APPWINDOW, _WS_EX_NOACTIVATE = 0x00000080, 0x00040000, 0x08000000
+_SWP_NOSIZE, _SWP_NOMOVE, _SWP_NOACTIVATE, _SWP_FRAMECHANGED, _SWP_SHOWWINDOW = 0x01, 0x02, 0x10, 0x20, 0x40
+
 _PERSONALIZE = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 
 
@@ -101,6 +106,45 @@ def mouse_button_is_down() -> bool:
         return any(ctypes.windll.user32.GetAsyncKeyState(button) & 0x8000 for button in (1, 2))
     except Exception:  # noqa: BLE001
         return False
+
+
+def bring_to_front(window) -> bool:
+    """Asks Windows to make this window the active one. False when it stayed behind (Windows protects the program the
+    user is working in). Elsewhere Tk's own lift() is all there is: True."""
+    if not is_windows():
+        return True
+    handle = window_handle(window)
+    if handle is None:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.SetForegroundWindow(ctypes.c_void_p(handle))
+        return user32.GetForegroundWindow() == handle
+    except Exception:  # noqa: BLE001
+        logger.debug("Window not brought to the front", exc_info=True)
+        return False
+
+
+def flash_taskbar(window) -> None:
+    """The button in the taskbar flashes until the window is opened (FlashWindowEx)."""
+    if not is_windows():
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class FlashInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("hwnd", ctypes.c_void_p), ("dwFlags", wintypes.DWORD),
+                        ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+
+        tray_until_foreground = 0x2 | 0xC
+        info = FlashInfo(ctypes.sizeof(FlashInfo), window_handle(window), tray_until_foreground, 5, 0)
+        ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+    except Exception:  # noqa: BLE001
+        logger.debug("Taskbar button not flashed", exc_info=True)
 
 
 def prefers_light() -> Optional[bool]:
@@ -191,6 +235,66 @@ def load_private_fonts(paths: Iterable[Path]) -> int:
         except Exception:  # noqa: BLE001
             logger.debug("Font %s not loaded", path, exc_info=True)
     return len(_loaded_fonts)
+
+
+def scale_of_main_screen() -> Optional[float]:
+    """The scaling of the main screen (1.0 = 100 %) — for the record window, which opens there wherever the main window is.
+    None when it cannot be told."""
+    if not is_windows():
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        from_point = ctypes.windll.user32.MonitorFromPoint
+        from_point.argtypes, from_point.restype = [wintypes.POINT, wintypes.DWORD], ctypes.c_void_p
+        ask = ctypes.windll.shcore.GetDpiForMonitor
+        ask.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT)]
+        across, down = wintypes.UINT(), wintypes.UINT()
+        if ask(from_point(wintypes.POINT(0, 0), _MONITOR_DEFAULTTOPRIMARY), 0, ctypes.byref(across), ctypes.byref(down)) == 0:
+            return across.value / BASE_DPI if 48 <= across.value <= 960 else None
+    except Exception:  # noqa: BLE001 — before Windows 8.1
+        logger.debug("Scaling of the main screen not known", exc_info=True)
+    return None
+
+
+def show_without_focus(window) -> bool:
+    """Shows a finished, still withdrawn window without a title bar (overrideredirect) in front of everything, but never lets
+    it become the active one: the game keeps the keyboard, also when the driver clicks on the window (WS_EX_NOACTIVATE).
+    True when Windows confirmed that; elsewhere the window is simply shown."""
+    if not is_windows():
+        window.deiconify()
+        window.lift()
+        return False
+    import ctypes
+
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)     # an instance of our own: these signatures concern nobody else
+        handle_type, number = ctypes.c_void_p, ctypes.c_ssize_t
+        user32.GetForegroundWindow.restype = handle_type
+        user32.SetForegroundWindow.argtypes = [handle_type]
+        user32.GetWindowLongPtrW.argtypes, user32.GetWindowLongPtrW.restype = [handle_type, ctypes.c_int], number
+        user32.SetWindowLongPtrW.argtypes, user32.SetWindowLongPtrW.restype = [handle_type, ctypes.c_int, number], number
+        user32.SetWindowPos.argtypes = [handle_type, handle_type] + [ctypes.c_int] * 4 + [ctypes.c_uint]
+        active = user32.GetForegroundWindow()
+    except Exception:  # noqa: BLE001
+        logger.debug("Window shown the plain way", exc_info=True)
+        user32 = active = None
+    window.deiconify()                            # Tk shows a window without a title bar with SW_SHOWNOACTIVATE …
+    window.update_idletasks()                     # … now; only then does it have the frame whose style is set here
+    handle = window_handle(window)
+    if user32 is None or handle is None:
+        return False
+    try:
+        style = user32.GetWindowLongPtrW(handle, _GWL_EXSTYLE)
+        user32.SetWindowLongPtrW(handle, _GWL_EXSTYLE, (style | _WS_EX_NOACTIVATE | _WS_EX_TOOLWINDOW) & ~_WS_EX_APPWINDOW)
+        user32.SetWindowPos(handle, _HWND_TOPMOST, 0, 0, 0, 0, _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE | _SWP_FRAMECHANGED | _SWP_SHOWWINDOW)
+        if active and active != handle and user32.GetForegroundWindow() == handle:
+            user32.SetForegroundWindow(active)    # must not happen; if it does, the game gets the keyboard back at once
+        return bool(user32.GetWindowLongPtrW(handle, _GWL_EXSTYLE) & _WS_EX_NOACTIVATE)
+    except Exception:  # noqa: BLE001
+        logger.debug("Window not kept from becoming active", exc_info=True)
+        return False
 
 
 def monitors() -> List[Tuple[int, int, int, int]]:

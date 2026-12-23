@@ -7,7 +7,7 @@ track and car, and a web app shows leaderboards, teams, the **LapTime Analyzer**
 every channel, racing lines on the track) and the **Stint Analyzer** (pace, tyres, fuel, strategy).
 A Discord bot announces records.
 
-**Current version: server 1.0.6 / desktop client 1.0.6.** What changed: [`CHANGELOG.md`](CHANGELOG.md).
+**Current version: server 1.0.9 / desktop client 1.0.9.** What changed: [`CHANGELOG.md`](CHANGELOG.md).
 
 Deutsch: Anleitungen für Fahrer und Betreiber stehen auf Deutsch in [`docs/`](docs/README.md) —
 [Fahrer-Leitfaden](docs/FRIENDS_GUIDE.md) · [Admin-Leitfaden](docs/ADMIN_GUIDE.md).
@@ -38,7 +38,7 @@ Deutsch: Anleitungen für Fahrer und Betreiber stehen auf Deutsch in [`docs/`](d
 | `docker/` | Dockerfiles, entrypoints, Caddy configuration | see `docs/DEPLOYMENT.md` |
 | `packaging/` | Windows installer (PyInstaller + Inno Setup) | see `docs/CLIENT_BUILD.md` |
 | `scripts/` | `ops/` backup, restore, checks · `dev/` benchmarks, probes · `release/` gate, website build | see each script's header |
-| `tests/` | ~1780 tests by topic (pytest + jsdom), run by the release gate | quick: `python -m pytest -m "not slow"`; all: `python -m scripts.release.release_check` |
+| `tests/` | about 2970 tests by topic (pytest + jsdom), run by the release gate; `tests_windows/` runs on a real Windows in CI | quick: `python -m pytest -m "not slow"`; all: `python -m scripts.release.release_check` |
 
 ## Develop
 
@@ -48,7 +48,7 @@ bash scripts/dev/setup_test_env.sh          # .venv with the exact versions of c
 uvicorn server.main:app --reload        # creates lmu_garage_server.db on first run (development)
 python -m scripts.dev.serve_web         # the website on http://localhost:5173 (API proxied to :8000)
 python -m client.main                   # connect window: http://localhost:8000, email + password
-python -m pytest -m "not slow"          # the quick run (about 1.5 minutes)
+python -m pytest -m "not slow"          # the quick run (a few minutes)
 python -m scripts.release.release_check         # the whole suite, strict: a skipped test counts as a failure
 ```
 

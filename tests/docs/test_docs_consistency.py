@@ -103,8 +103,8 @@ def test_server_settings_named_in_the_docs_exist():
 def test_discord_link_ui_texts_quoted_in_the_friends_guide_exist_in_the_web_code():
     web = " ".join((ROOT / "web" / "js" / "pages" / "account.js").read_text(encoding="utf-8").split())
     guide = " ".join(FRIENDS.split())
-    for phrase in ("Account → Link Discord", "Generate link code", "Copy command", "Unlink Discord", "linked"):
-        assert phrase.replace("Account → ", "") in web or phrase in web, phrase
+    for phrase in ("Link Discord", "Generate link code", "Copy command", "Unlink Discord", "linked"):
+        assert phrase in web, phrase
         assert phrase in guide, phrase
     assert "/unlink" in guide
 

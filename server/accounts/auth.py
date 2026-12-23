@@ -49,6 +49,7 @@ def get_current_driver(
         driver = db.query(Driver).filter(Driver.token_hash == token_hash).one_or_none()
         if driver is not None:
             if driver.token_revoked_at is not None:
+                request.state.refused_driver_id = driver.id      # a real account's PC (server/api/upload_gate.py)
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This token has been revoked.")
         else:
             # One token per connected PC (desktop-login) — see models.DeviceToken
@@ -56,6 +57,7 @@ def get_current_driver(
             if device is None:
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid auth token.")
             if device.revoked_at is not None:
+                request.state.refused_driver_id = device.driver_id
                 raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This token has been revoked.")
             driver = device.driver
             if driver is None:
@@ -63,6 +65,7 @@ def get_current_driver(
             request.state.device_token_id = device.id
             _touch(db, device)
         if driver.is_locked:
+            request.state.refused_driver_id = driver.id
             raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been locked.")
         # Lets rate_limit(per_driver=True) key on driver_id without re-running
         # auth as a second dependency (see server/core/rate_limit.py).

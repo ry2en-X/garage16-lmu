@@ -25,14 +25,9 @@ globalThis.fetch = async (url) => {
   return json({});
 };
 
-// ---- the invitation link: exactly one place in the code, only the three needed permissions
+// ---- the invitation link: exactly one place in the code (V1.0.9: the bot's invite page on top.gg)
 const { DISCORD_BOT_INVITE_URL } = await import("../../web/js/core/discord_bot.js");
-const url = new URL(DISCORD_BOT_INVITE_URL);
-assert.equal(url.origin + url.pathname, "https://discord.com/oauth2/authorize");
-assert.equal(url.searchParams.get("client_id"), "1553075955101208596");
-assert.equal(url.searchParams.get("permissions"), "19456");
-assert.equal(19456, 1024 + 2048 + 16384, "View Channel + Send Messages + Embed Links");
-assert.equal(url.searchParams.get("scope"), "bot applications.commands");
+assert.equal(DISCORD_BOT_INVITE_URL, "https://top.gg/px/projects/913123616393928704/invite");
 const files = [];
 (function walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -41,7 +36,7 @@ const files = [];
     else if (name.endsWith(".js")) files.push(full);
   }
 })(root);
-const holders = files.filter((f) => /oauth2\/authorize/.test(readFileSync(f, "utf-8")));
+const holders = files.filter((f) => /top\.gg\/px\/|oauth2\/authorize/.test(readFileSync(f, "utf-8")));
 assert.deepEqual(holders.map((f) => f.slice(root.length)), ["core/discord_bot.js"], "the invitation link is written down in one file");
 
 // ---- the page
@@ -51,6 +46,7 @@ await renderDiscord(app);
 const invite = app.querySelector('a[data-discord="invite"]');
 assert.equal(invite.getAttribute("href"), DISCORD_BOT_INVITE_URL);
 assert.equal(invite.getAttribute("target"), "_blank");
+assert.equal(invite.getAttribute("rel"), "noopener noreferrer");
 const body = app.textContent;
 for (const phrase of ["Garage16 in your Discord", "View Channel", "Send Messages", "Embed Links", "/link_team", "/link_global", "/channels",
   "/unlink_channel", "/link", "/unlink", "/pb", "/wr", "/teambest", "/leaderboard", "invite_code", "Share in team Discord", "If something does not work"]) {

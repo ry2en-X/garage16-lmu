@@ -1,4 +1,4 @@
-# Quality — what is checked, how, and what is not yet proven (V1.0.6)
+# Quality — what is checked, how, and what is not yet proven (V1.0.9)
 
 ## The release gate
 
@@ -55,7 +55,7 @@ Results change only together with `ANALYSIS_CACHE_VERSION` / `INSIGHTS_VERSION`
 
 Every upload is judged by one pipeline (`server/laps/lap_check.py`), each step a module of its own:
 input (`schemas.LapMetadata`, `server/laps/validation.py`) → time axis and position (`validation.py`,
-`server/laps/lap_decision.py`) → track limits (`server/laps/track_limits.py`) → decision
+`server/laps/lap_decision.py`) → comparison with stored laps (V1.0.9, `server/laps/lap_compare.py`) → track limits (`server/laps/track_limits.py`) → decision
 (`server/laps/lap_decision.py`) → record (laps.validation + audit log).
 
 | Status | Meaning | Effect |
@@ -90,6 +90,7 @@ here is calibrated.
 | implausible_acceleration | > 8 G over 0.1 s | physics, wide margin (also the data-quality check's limit) |
 | frozen_samples | ≥ 0.5 s of new frames with identical speed, revs, inputs and distance at > 5 m/s | a real car's speed changes every physics frame |
 | edge_exceeded (V0.9.3) | car centre ≥ 2.0 m beyond LMU's edge for ≥ 0.3 s | half a car width + LMU's path being approximate |
+| lap_time_mismatch (V1.0.9) | telemetry vs reported lap time off by > 0.5 s (`GARAGE16_LAP_TIME_TOLERANCE_S`; 0.7 s for a time on whole seconds) | three real laps: at most 0.13 s; model laps: at most 0.1 s. `server/ops/check_lap_integrity.py` measures a server's own laps |
 | four_wheels_off (V0.9.3) | all four on grass/dirt/gravel, ≥ 3 samples and ≥ 0.05 s | LMU's surface types |
 
 **None of these limits has been checked against labelled REAL laps yet** — the empirical basis is
@@ -105,11 +106,11 @@ Positive = violation; "flagged" = REVIEW or INVALID; measured on laps that were 
 
 | Set | n | TP | FP | TN | FN | Precision | Recall | FPR | FNR |
 |---|---|---|---|---|---|---|---|---|---|
-| curated | 38 | 10 | 0 | 26 | 2 | 100 % | 83.3 % | 0 % | 16.7 % |
+| curated | 39 | 10 | 0 | 27 | 2 | 100 % | 83.3 % | 0 % | 16.7 % |
 | generated grid | 480 | 180 | 0 | 240 | 60 | 100 % | 75.0 % | 0 % | 25.0 % |
 
 Automatic invalidation (INVALID only): precision 100 %, recall 33.3 % (curated) / 25.0 % (grid) —
-by design only LMU's own verdict invalidates. Manipulated or insufficient recordings: 13 of 14
+by design only LMU's own verdict invalidates. Manipulated or insufficient recordings: 15 of 16
 not passed as VALID; the one passing is a forgery consistent in every signal.
 
 What the rates mean: they depend on the mix of situations in the set. Every false negative is of
@@ -118,11 +119,53 @@ it), with LMU reporting nothing**: no wheel on grass, the car's centre less than
 approximate edge. Without LMU's verdict such a lap cannot be told from legal kerb use. Pinned in
 `tests/reference/trackcheck_metrics.json`; `python -m scripts.ops.trackcheck_eval` reproduces both tables.
 
+### Forged lap times and copies (V1.0.9)
+
+Until V1.0.8 a lap was rejected only when its telemetry and its reported time were more than 3 % apart: 90.0 s
+of telemetry reported as 87.5 s became the Garage16 Best (reproduced through the upload endpoint,
+`tests/laps/test_v109_lap_time.py`). The rules below close that gap as far as the server can. All of them lead
+to **REVIEW**, none to INVALID, and the automatic release never lets such a lap through.
+
+| Rule | What is compared | Silent when |
+|---|---|---|
+| `lap_time_mismatch` | the time from the line to the last sample of the lap (the metres before the first sample are added, the samples after the line do not count, at most 0.6 s of them are believed) against the reported time | the file does not show the duration |
+| `track_length_mismatch` | where the lap ends against the known laps: ≥ 50 m apart. Less than 50 m is turned into seconds and counts in `lap_time_mismatch` | fewer than 3 known laps, or they disagree |
+| `track_path_mismatch` | world position every 100 m: > 40 m away on ≥ 10 % of the lap | as above, or no position |
+| `sector_times_mismatch` | the time at which the car passes the end of sector 1 and 2: off by > 1.0 s (twice the lap-time limit). The file has no sector channel; the boundaries are learned from the known laps | as above, or LMU gave no sector times |
+| `car_signals_mismatch` | engine speed (> 5 % above / > 25 % below every known lap), a gear nobody as fast uses, tank size (> 3 %), hybrid system | fewer than 6 laps or 2 drivers of this car model |
+| `telemetry_near_copy` | line (6 cm), speed (0.3 km/h, one common factor taken out) and steering every 100 m, each averaged over 40 m: ≥ 65 % of the lap identical to one stored lap | the lap has no position or one constant speed |
+
+Known laps are laps that count (never a held one), at most 5 per driver, and 75 % of them must agree. After an
+LMU update a changed track or car is accepted as soon as another driver's new lap counts or an admin has cleared
+one; the lap of the driver himself is no proof. The world position is now also expected in the file (clients
+1.0.6+), so that removing it does not switch the comparison off.
+
+How far apart are honest laps and copies? Measured on the driving **model** in `tests/helpers/driven_laps.py`
+(3 layouts, 2 cars, 3 drivers; no real laps are available to the tests), share of identical marks:
+
+| Pair | pairs | typical | extreme |
+|---|---|---|---|
+| two laps of a consistent driver (line ± 35 cm, corner speed ± 0.8 %) | 504 | 1 % | 11 % (highest) |
+| three times as consistent (± 10 cm, ± 0.25 %) | 504 | 19 % | 36 % (highest) |
+| six times as consistent (± 5 cm, ± 0.12 %: not a person) | 504 | 49 % | 69 % (highest, would be reported) |
+| copy with noise on every sample, scaled 1.5 % faster, start cut, every second sample dropped, a corner or the last quarter changed | 72 | 80–100 % | 72 % (lowest) |
+
+**Real laps have not been measured.** `python -m server.ops.check_lap_integrity --compare` shows both
+distributions for the laps of a server (read only); it should be run before the limits are taken as final.
+
 ### Limits of the detection
 
-* A file forged consistently in every signal (flags, surfaces, position, timestamps) cannot be told
-  from a real lap. The upload signature proves who sent a lap, not that the game produced it.
-* Timestamps squeezed by less than 5 % (with the lap time claimed to match) are not detected.
+* **A completely consistent invented lap cannot be detected.** The driver controls the computer the client runs on
+  and can make every signal agree: time, distance, speed, line, inputs, sectors, car. The upload signature
+  proves who sent a lap, not that the game produced it. The rules above make a forgery laborious, not impossible.
+* A lap may still be reported up to the limit (0.5 s by default) faster than its telemetry, and up to about 1.1 s
+  when the client also names samples before the line as "after the line" on a track without known laps.
+* Timestamps squeezed by less than 5 % (with the lap time claimed to match) are not detected by the file
+  alone; with known laps the driven metres (`short_distance`, 1.5 %) or `telemetry_near_copy` notice most of it.
+* A copy is missed when its lap distance is shifted by metres, when noise is far larger than recording precision,
+  or when the original is neither among the 200 newest nor the 50 fastest laps of the track.
+* A track or car without enough known laps is not compared at all.
+* Two drivers sharing one car in a race whose PCs both record it send the same lap: the second one is held.
 * Cutting a corner while LMU stays silent is seen only through wheels off / the edge, or as a
   shorter lap once the layout has ≥ 3 earlier laps (`short_distance`).
 * LMU's track edge is approximate; tracks where LMU reports no usable edge lose that signal.
@@ -216,17 +259,20 @@ Run it after changing one of these functions (~40 minutes on 2 vCPU; not part of
 
 | Item | State |
 |---|---|
-| Clean-room install + full CI run | done locally in a fresh Python 3.12 environment; the GitHub pipeline runs on the next push |
+| Clean-room install + full CI run | done locally in a fresh Python 3.12 environment, also as an ordinary user from the unpacked archive; the GitHub pipeline runs on the next push |
 | Mutation tests for critical calculations | done for the listed targets (`scripts/dev/mutation_check.py`), V0.9.9 including the track-limit decision, integrity, quarantine, upload limits, record release; `server/laps/track_limits.py`'s rule functions and `server/laps/validation.py` are not yet targets |
 | False positives / negatives of the track-limit check on labelled data | done on **synthetic** labelled laps (truth from geometry); **open on real laps** — `docs/NAS_MESSUNGEN.md` Teil D, `scripts/ops/trackcheck_eval.py --labels` |
 | Real LMU laps as versioned regression corpus | **open** — needs recorded laps from the NAS (reference values must not come from the same algorithm) |
 | Load test with fixed data volume on the target hardware | **open** — `scripts/dev/load_test.py` exists; to be run on the NAS with a defined data set; p95/p99 to be recorded per release |
-| Monitoring with alerting | partial — readiness endpoint, Docker health, operations view; **no alert channel yet** |
+| Monitoring with alerting | V1.0.9: faults go to a Discord webhook (`server/ops/alerts.py`), tested against a stand-in; **open** against the real Discord and on the NAS. Total failure of the NAS: only an outside monitor (Admin guide, chapter 13) |
 | Migration and rollback in staging | partial — every migration on filled databases (SQLite) and on PostgreSQL; no staging instance |
 | External penetration test | **open** |
 | Shared rate limiter for several workers | not needed with one worker (ADR-1); required before scaling out |
 | Accessibility audit (screen reader, contrast measurement) | partial — keyboard focus styles, labels, tables scroll; no audit |
 | DPAPI on a real Windows PC (V1.0.1) | **open** — the Windows calls are exercised only by the GitHub Windows build and by the first real start; the storage logic around them is tested with a stand-in |
+| Limits of the comparisons with known laps (V1.0.9) | **open on real laps** — measured on model laps only; `python -m server.ops.check_lap_integrity --compare` on the NAS shows the real distribution |
+| Tray icon and record window (V1.0.9) | **open** on a real PC with LMU: focus, exclusive fullscreen, Explorer restart, scaling (`docs/CLIENT_BUILD.md`); the Windows calls run in the workflow `client-windows` |
+| Early answers of the upload gate through Cloudflare (V1.0.9) | **open** — tested over real sockets and through a real Caddy on Linux; an answer that gets lost only means "try again" for the client |
 | Fair-play rule on real data (V1.0.1) | **open** — how often real new drivers are held, and whether 10 laps is the right threshold |
-| CSP in every real browser / the WebView2 analysis window (V1.0.1) | partial — no inline scripts or handlers (tested); check the browser console once after the update |
-| Code-signed installers | **open** — needs a code-signing certificate; releases carry `SHA256SUMS.txt` meanwhile |
+| CSP in every real browser / the WebView2 analysis window (V1.0.1) | partial — no inline scripts or handlers, every page opened in Chromium by `browser_check`; WebView2 open |
+| Code-signed installers | **open** — free signing asks for an open-source licence, the request is prepared (`docs/SIGNPATH_ANFRAGE.md`); releases carry `SHA256SUMS.txt` meanwhile |

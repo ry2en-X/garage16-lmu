@@ -19,17 +19,19 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from tkinter import ttk
 from typing import Callable, Dict, List, Optional, Tuple
 
 from client import i18n
-from client.gui import placement, windows
+from client.config import RECORDS_ALL, RECORDS_OFF, record_level
+from client.gui import placement, tray, windows
 from client.gui.compact import CompactWindow
 from client.gui.feed import ActivityFeed, FeedEntry
+from client.gui.record_popup import RecordPopup
 from client.gui.status import (
-    LMU_DRIVING, LMU_HINTS, LMU_NO_DATA, LMU_STARTING, LMU_STATES, LMU_WAITING, MAX_BANNERS, SERVER_STATES, UPLOAD_DONE, UPLOAD_RUNNING,
-    UPLOAD_STATES, UPLOAD_WAITING,
+    LMU_DRIVING, LMU_HINTS, LMU_NO_DATA, LMU_STARTING, LMU_STATES, LMU_WAITING, MAX_BANNERS,
+    REVIEW_APPROVED, REVIEW_OPEN, REVIEW_REFUSED, SERVER_STATES, UPLOAD_DONE, UPLOAD_RUNNING, UPLOAD_STATES, UPLOAD_WAITING,
     LapResult, Notice, ServerStatus, ServerVerdict, StatusUpdate, best_hint, format_time, invalid_reason, ordered_notices, session_label,
     should_update_last_lap, should_update_telemetry_fields,
 )
@@ -58,12 +60,21 @@ FEED_HINT_S = 4
 SAVE_WINDOW_MS = 700              # size and place are written this long after the last change
 WINDOW_SETTING = "window"
 
-NOTICE_BUTTONS = {"download": N_("Open download page"), "setup": N_("Open the setup guide"), "reconnect": N_("Reconnect account…")}
+NOTICE_BUTTONS = {"download": N_("Open download page"), "setup": N_("Open the setup guide"), "reconnect": N_("Reconnect account…"),
+                  "log": N_("Open log file")}
 LMU_HELP_WAITING = N_("Garage16 is still waiting for Le Mans Ultimate. Start the game — nothing else is needed. "
                       "If it is already running, the setup guide shows what to check.")
 LMU_HELP_NO_DATA = N_("LMU is running, but Garage16 does not find its shared memory (the interface LMU uses to hand out live data). It appears once a session is loaded; "
                       "if it never does, shared memory may be switched off in LMU. The setup guide shows where.")
 LAPS_REMEMBERED = 200             # laps whose result is kept to match later upload news (the activity list holds as many)
+
+
+_SHOW = object()                  # in the window's queue instead of a StatusUpdate: come to the front
+
+
+@dataclass(frozen=True)
+class _TrayEvent:                 # … and this one: something happened at the icon in the notification area
+    name: str
 
 
 @dataclass
@@ -86,7 +97,9 @@ class _State:
     best_rank: Optional[Tuple[int, float]] = None                             # of the hint shown: a better lap replaces it, a worse one not
     laps: Dict[str, LapResult] = field(default_factory=dict)                  # the finished laps by key (last LAPS_REMEMBERED)
     verdicts: Dict[str, ServerVerdict] = field(default_factory=dict)          # what the server said per uploaded lap
+    reviews: Dict[str, str] = field(default_factory=dict)                     # V1.0.8: REVIEW_… of the laps an admin looks at
     judged: set = field(default_factory=set)                                  # keys whose best hint was decided
+    in_tray: str = ""                                                         # V1.0.9: "main" or "compact" while only the icon shows that window
 
 
 class GarageApp:
@@ -94,7 +107,7 @@ class GarageApp:
     threads and push StatusUpdate objects through a thread-safe queue."""
 
     def __init__(self, on_reconnect=None, on_open_analysis=None, analysis_choice=None, start_minimized=False,
-                 setup_url: Optional[Callable[[], Optional[str]]] = None, debug_recording=None):
+                 setup_url: Optional[Callable[[], Optional[str]]] = None, debug_recording=None, make_diagnostics=None):
         """on_open_analysis(lap_id or None): opens the analysis (V0.9.2, see
         client/main.py open_analysis). analysis_choice: None in the standard
         edition; in the "Client + analysis app" edition a pair
@@ -102,10 +115,12 @@ class GarageApp:
         start_minimized (V1.0.2, `Garage16.exe --minimized`, the installer's "start minimized"
         autostart): the window starts as a button in the taskbar instead of opening.
         setup_url() -> the website's setup page (the hint while LMU is not found links to it); debug_recording: the
-        client/telemetry/debug_recording.py switch that the settings window shows (V1.0.6)."""
+        client/telemetry/debug_recording.py switch that the settings window shows (V1.0.6); make_diagnostics() -> path of a new
+        diagnostics file (client/diagnostics.py, V1.0.7)."""
         self.browser_var = None             # the analysis choice (Client + analysis app); its checkbox is in the settings
         self._setup_url = setup_url
         self.debug_recording = debug_recording
+        self.make_diagnostics = make_diagnostics
         self._on_reconnect = on_reconnect
         self._on_open_analysis = on_open_analysis
         self._analysis_choice = analysis_choice
@@ -125,6 +140,9 @@ class GarageApp:
         self._dpi_timer = self._room_timer = self._fit_timer = self._save_timer = None
         self._feed_hint_timer = self._best_timer = None
         self.compact = CompactWindow(self)
+        self.record_popup = RecordPopup(self.root, on_open_analysis)
+        self.tray: Optional[tray.TrayIcon] = None                 # start_tray()
+        self._maximized = False
         self._tight = False
         self._own_height = 0              # the height the window gave itself; any other one is the driver's choice
         self._with_activity = True        # the driver's window is tall enough for the activity list
@@ -138,6 +156,7 @@ class GarageApp:
         self._remembered_place()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.bind("<Configure>", self._on_configure, add="+")
+        self.root.bind("<Unmap>", lambda e: self._minimized_soon() if e.widget is self.root else None, add="+")
         self.root.after(POLL_MS, self._poll_queue)
         self.root.after(FOLLOW_WINDOWS_MS, self._follow_windows)
 
@@ -454,9 +473,95 @@ class GarageApp:
         """The window's close button: remember size and place, then end."""
         try:
             self._save_window()
+            self.record_popup.destroy()
             self.compact.destroy()
+            self.stop_tray()
         finally:
             self.root.destroy()
+
+    # ------------------------------------------------------------------ the icon in the notification area (V1.0.9)
+
+    def start_tray(self, make=tray.TrayIcon) -> bool:
+        """Puts the icon next to the clock (client/main.py calls this once). False where there is none: nothing changes then."""
+        from client.icon import asset
+
+        icon = make(asset("garage16.ico"), lambda event: self._queue.put(_TrayEvent(event)))      # called on the icon's thread
+        if not icon.start():
+            return False
+        self.tray = icon
+        self._draw_tray()
+        return True
+
+    def stop_tray(self) -> None:
+        """Takes it away; also called when the program ends through an error. Any number of times."""
+        if self.tray is not None:
+            icon, self.tray = self.tray, None
+            icon.stop()
+
+    def _draw_tray(self) -> None:
+        """Tooltip and menu in the window's language, from what the window shows."""
+        if self.tray is None:
+            return
+        state = self._state
+        self.tray.show(f"Garage16\nLMU: {t(LMU_STATES[state.live.lmu][1])}\nServer: {t(SERVER_STATES[state.server.state][1])}",
+                       ((tray.OPEN, t("Open")), (tray.COMPACT, t("Compact view")), (tray.SETTINGS, t("Settings")), ("", ""), (tray.QUIT, t("Quit"))))
+
+    def _tray_event(self, event: str) -> None:
+        if event == tray.READY:
+            self.to_tray_if_minimized()                       # "start minimized": the window may go now that there is a way back
+        elif event == tray.LOST:
+            self._back_to_taskbar()
+        elif event == tray.OPEN:
+            self.show_in_front()
+        elif event == tray.QUIT:
+            self.root.after(0, self.close)
+        elif self._dialog_is_open():                          # the question on screen comes first
+            self.show_in_front()
+        elif event == tray.COMPACT:
+            if self._state.in_tray != "compact" and not self.compact.visible:
+                self.enter_compact()
+            self.show_in_front()
+        elif event == tray.SETTINGS:
+            if self._state.in_tray == "compact" or self.compact.visible:
+                self.leave_compact()                          # a dialog belongs to the main window and is as invisible as that
+            self.show_in_front()
+            # not from here: the dialog waits for its own end, and the queue must go on meanwhile
+            self.root.after(50, lambda: None if self._dialog_is_open() else self.open_settings())
+
+    def _dialog_is_open(self) -> bool:
+        return bool(self.root.tk.eval("grab current"))
+
+    def _minimized_soon(self) -> None:
+        self.root.after_idle(self.to_tray_if_minimized)                  # once Tk has finished with it
+
+    def to_tray_if_minimized(self) -> None:
+        """The main window or the compact view is a button in the taskbar now: with the setting on it moves to the icon — only
+        while that icon is really there."""
+        from client.config import minimize_to_tray
+
+        if self.tray is None or not self.tray.present or not minimize_to_tray():
+            return
+        if self.compact.minimized:
+            self.compact.hide()
+            self._state.in_tray = "compact"
+        elif self.root.state() == "iconic":
+            self.root.withdraw()
+            self._state.in_tray = "main"
+
+    def _back_to_taskbar(self) -> None:
+        """The icon is gone and could not be made again: a window that only it could open comes back, without taking the focus."""
+        hidden, self._state.in_tray = self._state.in_tray, ""
+        if hidden == "compact":
+            self.compact.show()
+        elif hidden:
+            self.root.iconify()
+
+    def _show_main(self) -> None:
+        self._state.in_tray = ""
+        if self.root.state() != "normal":
+            self.root.deiconify()
+        if self._maximized and self.root.state() != "zoomed":
+            self.root.state("zoomed")
 
     # ------------------------------------------------------------------ settings and the compact view
 
@@ -473,12 +578,13 @@ class GarageApp:
 
     def enter_compact(self) -> None:
         self._save_window()
+        self._state.in_tray = ""
         self.root.withdraw()
         self.compact.show()
 
     def leave_compact(self) -> None:
         self.compact.hide()
-        self.root.deiconify()
+        self._show_main()
         self.root.lift()
 
     def set_theme(self, mode: str) -> None:
@@ -501,6 +607,7 @@ class GarageApp:
     def _on_configure(self, event) -> None:
         if event.widget is not self.root:
             return
+        self._remember_maximized()
         if event.height != self._own_height:
             self._own_height = event.height
             self._with_activity = event.height >= self._heights()[1]
@@ -508,6 +615,11 @@ class GarageApp:
         self._save_window_soon()
         if self._dpi_timer is None and windows.is_windows():        # it may be on a screen with another scaling now
             self._dpi_timer = self.root.after(250, self._check_scaling)
+
+    def _remember_maximized(self) -> None:
+        state = self.root.state()
+        if state in ("normal", "zoomed"):
+            self._maximized = state == "zoomed"               # Tk forgets it once the window was hidden
 
     def _check_scaling(self) -> None:
         self._dpi_timer = None
@@ -526,16 +638,54 @@ class GarageApp:
             self._set_window_size(round(width * factor), round(height * factor))
             self.root.geometry(f"+{x}+{y}")         # around its middle, so that it stays on this screen
 
+    def rescale_for_compact(self, scale: float) -> bool:
+        """V1.0.7: the compact view is on a screen with another scaling. Everything is drawn anew for that one; the hidden main
+        window's size goes along, so that it is as large as before when it comes back. True when something changed."""
+        before = self.theme.scale
+        width, height = self.root.winfo_width(), self.root.winfo_height()
+        if not self.theme.rescale(scale):
+            return False
+        factor = self.theme.scale / before
+        self.rebuild()
+        self._set_window_size(round(width * factor), round(height * factor))
+        return True
+
     # ------------------------------------------------------------------ news from the threads
 
     def push(self, update: StatusUpdate) -> None:
         """Thread-safe: call this from the telemetry/uploader threads."""
         self._queue.put(update)
 
+    def request_show(self) -> None:
+        """Thread-safe: somebody started Garage16 a second time — this window comes to the front (V1.0.7)."""
+        self._queue.put(_SHOW)
+
+    def show_in_front(self) -> None:
+        """Out of the taskbar and in front of the other windows. Windows may refuse the focus while another program
+        has it (the game): the button in the taskbar then flashes."""
+        if self._state.in_tray == "compact" or self.compact.visible:
+            self._state.in_tray = ""
+            if not self.compact.visible or self.compact.minimized:
+                self.compact.show()
+            window = self.compact.window
+        else:
+            self._show_main()
+            window = self.root
+        window.lift()
+        window.focus_force()
+        if not windows.bring_to_front(window):
+            windows.flash_taskbar(window)
+
     def _poll_queue(self) -> None:
         try:
             while True:
                 update = self._queue.get_nowait()
+                if update is _SHOW:
+                    self.show_in_front()
+                    continue
+                if isinstance(update, _TrayEvent):
+                    self._tray_event(update.name)
+                    continue
                 try:
                     self._apply(update)
                 except Exception:  # noqa: BLE001 — one odd update must not stop the window for good
@@ -575,27 +725,37 @@ class GarageApp:
                 state.laps[state.lap.key] = state.lap
                 while len(state.laps) > LAPS_REMEMBERED:
                     state.laps.pop(next(iter(state.laps)))
-            state.upload = UPLOAD_DONE if state.lap.key in state.verdicts else None
+            state.upload = self._step(state.lap.key, UPLOAD_DONE) if state.lap.key in state.verdicts else None
             self._draw_last_lap()
             if update.lap is not None and update.log_kind == "lap":
-                self._add_lap_line(update.lap, UPLOAD_DONE if update.lap.key in state.verdicts else UPLOAD_WAITING)
+                self._add_lap_line(update.lap, self._step(update.lap.key, UPLOAD_DONE) if update.lap.key in state.verdicts else UPLOAD_WAITING)
         if key is not None:
             if update.server_lap_id is not None:
                 state.lap_ids[key] = update.server_lap_id
+            if update.in_review and step == UPLOAD_DONE:
+                state.reviews.setdefault(key, REVIEW_OPEN)
+                while len(state.reviews) > LAPS_REMEMBERED:
+                    state.reviews.pop(next(iter(state.reviews)))
             if step is not None:
-                self.log_box.set_state(key, step)
+                self.log_box.set_state(key, self._step(key, step))
             if step == UPLOAD_DONE and update.upload_state == UPLOAD_DONE and key not in state.verdicts:
                 state.verdicts[key] = ServerVerdict(update.server_valid, update.personal_best, update.garage16_best)
                 while len(state.verdicts) > LAPS_REMEMBERED:
                     state.verdicts.pop(next(iter(state.verdicts)))
             if state.lap is not None and key == state.lap.key and step is not None:
-                state.upload = step
+                state.upload = self._step(key, step)
                 self._draw_upload()
                 self.compact.refresh()
             if step == UPLOAD_DONE and self._announce_best(key):
                 hints_changed = True
         if should_update_last_lap(update) and state.lap.key in state.verdicts and self._announce_best(state.lap.key):
             hints_changed = True       # the lap came after the news of its upload
+        if update.reviewed:
+            self._show_decisions(update.reviewed)
+        if update.best is not None and self._show_best(*update.best):
+            hints_changed = True
+        if update.records and record_level() == RECORDS_ALL:
+            self.record_popup.show_others(update.records, update.records_total)
         if key is not None or should_update_last_lap(update):
             self._draw_actions()
         if update.server is not None:
@@ -633,6 +793,27 @@ class GarageApp:
         return Notice("lmu_help", LMU_HELP_NO_DATA if state.live.lmu == LMU_NO_DATA else LMU_HELP_WAITING,
                       action="setup" if url else "", url=url or "", closable=True)
 
+    def _step(self, key: str, step: str) -> str:
+        """What the window says about the upload of a lap: "uploaded" gives way to where its review stands (V1.0.8)."""
+        return self._state.reviews.get(key, step) if step == UPLOAD_DONE else step
+
+    def _show_decisions(self, reviewed) -> None:
+        """V1.0.8: an admin decided about laps this window still shows — their lines and the card "Last lap" follow."""
+        state, keys = self._state, {}
+        for key, lap_id in state.lap_ids.items():
+            if not key.startswith(("review-", "record-")):   # those are lines about a decision or a record, not laps
+                keys[lap_id] = key
+        for lap_id, approved in reviewed:
+            key = keys.get(lap_id)
+            if key is None:
+                continue
+            state.reviews[key] = REVIEW_APPROVED if approved else REVIEW_REFUSED
+            self.log_box.set_state(key, state.reviews[key])
+            if state.lap is not None and key == state.lap.key:
+                state.upload = state.reviews[key]
+                self._draw_upload()
+                self.compact.refresh()
+
     def _announce_best(self, key: str) -> bool:
         """The hint for an uploaded lap that is a best — once the window knows both the lap and what the server said
         about it, in whatever order that news came (best_hint() decides). At most ONE hint is shown: of several laps
@@ -650,9 +831,15 @@ class GarageApp:
             return False
         notice, rank = earned
         self.log_box.add(t(notice.text, *notice.args), "best", lap.key)
+        return self._show_best(notice, rank, state.lap_ids.get(key))
+
+    def _show_best(self, notice: Notice, rank, lap_id: Optional[int] = None) -> bool:
+        state = self._state
         if state.best is not None and state.best_rank is not None and rank <= state.best_rank:
             return False                       # the hint on screen is for a better lap
         state.best, state.best_rank = notice, rank
+        if notice.record is not None and record_level() != RECORDS_OFF:
+            self.record_popup.show_own(notice.record if lap_id is None else replace(notice.record, lap_id=lap_id))
         if self._best_timer is not None:
             self.root.after_cancel(self._best_timer)
         self._best_timer = self.root.after(BEST_HINT_S * 1000, self._clear_best)
@@ -720,6 +907,8 @@ class GarageApp:
     def _notice_action(self, notice: Notice) -> Optional[Callable[[], None]]:
         if notice.action == "reconnect":
             return self._on_reconnect
+        if notice.action == "log":
+            return self._open_log_file
         if notice.action in ("download", "setup"):
             # Re-validated at click time, not just when it was received: plain http(s) only
             return lambda: self._open_url(notice.url)
@@ -731,6 +920,8 @@ class GarageApp:
                 self._state.lmu_help_closed = True
             elif notice.id == "best":
                 self._state.best = None
+            elif notice.id == "save_failed":
+                self._state.notices.pop("save", None)
             self._draw_hints()
         return closed
 
@@ -789,6 +980,7 @@ class GarageApp:
         lamp, text, tooltip = LMU_STATES[live.lmu]
         self.lmu_led.set(lamp, t(text), t(tooltip))
         self.compact.refresh()
+        self._draw_tray()
         if live.lmu != LMU_DRIVING:
             self._now_hint.configure(text=t(LMU_HINTS[live.lmu]))
             self._now_empty.lift()
@@ -849,6 +1041,7 @@ class GarageApp:
         lamp, text, _ = SERVER_STATES[self._state.server.state]
         self.server_led.set(lamp, t(text), self._state.server.tooltip())
         self.compact.refresh()
+        self._draw_tray()
 
     def _draw_actions(self) -> None:
         if self._on_open_analysis is not None:

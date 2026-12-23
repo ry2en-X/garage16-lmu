@@ -53,15 +53,15 @@ export async function renderDiscord(container) {
   container.appendChild(step(1, t("Add the bot to your server"), [
     p(t("Click the button, choose your Discord server in the list and confirm. You need the permission \"Manage Server\" there.")),
     el("div", { class: "inline-form setup-downloads" }, [
-      el("a", { class: "btn", href: DISCORD_BOT_INVITE_URL, rel: "noopener", target: "_blank", "data-discord": "invite" }, t("Add the bot to Discord")),
+      el("a", { class: "btn", href: DISCORD_BOT_INVITE_URL, rel: "noopener noreferrer", target: "_blank", "data-discord": "invite" }, t("Add the bot to Discord")),
     ]),
-    p(t("The bot asks for only three permissions:")),
+    p(t("The bot needs three permissions. Check that it has them on your server:")),
     bullets([
       [el("strong", {}, t("View Channel")), " — ", t("it must see a channel to post in it.")],
       [el("strong", {}, t("Send Messages")), " — ", t("it posts the announcements and session reports.")],
       [el("strong", {}, t("Embed Links")), " — ", t("its posts are embeds (a card with title and lap time).")],
     ]),
-    p(t("It does not read your messages and cannot manage anything on your server. The slash commands work in every channel of the server; announcements are only posted where the bot may view and send messages. For a private channel, add the bot to that channel (Edit channel → Permissions → add the Garage16 bot and allow View Channel, Send Messages and Embed Links).")),
+    p(t("It does not read your messages and does not need to manage anything on your server. The slash commands work in every channel of the server; announcements are only posted where the bot may view and send messages. For a private channel, add the bot to that channel (Edit channel → Permissions → add the Garage16 bot and allow View Channel, Send Messages and Embed Links).")),
     p(t("Use a normal text channel, not a thread: in a thread the bot would also need the permission Send Messages in Threads.")),
     p(t("Type / in a channel: the Garage16 commands should appear in the list. If not, wait a minute and restart Discord.")),
   ]));

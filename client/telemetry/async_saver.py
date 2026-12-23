@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -31,6 +32,9 @@ from .recorder import LapRecorder
 logger = logging.getLogger("garage16.async_saver")
 
 _STOP = object()
+# V1.0.7: a virus scanner or a sync tool may hold a new file for a moment — a lap is not given up at the first error
+SAVE_TRIES = 3
+RETRY_AFTER_S = 2.0
 
 
 class AsyncLapSaver:
@@ -38,9 +42,12 @@ class AsyncLapSaver:
         self,
         recorder: LapRecorder,
         on_saved: Optional[Callable[[Lap, Optional[Path]], None]] = None,
+        on_failed: Optional[Callable[[Lap, Exception], None]] = None,
     ):
+        """on_failed(lap, error): the lap could not be written and is lost — the driver must hear of it."""
         self._recorder = recorder
         self._on_saved = on_saved
+        self._on_failed = on_failed
         self._queue: "queue.Queue[object]" = queue.Queue()
         self._thread = threading.Thread(target=self._run, name="lap-saver", daemon=True)
         self._thread.start()
@@ -56,10 +63,15 @@ class AsyncLapSaver:
                     return
                 lap: Lap = item  # type: ignore[assignment]
                 try:
-                    meta_path = self._recorder.save(lap)
-                except Exception:  # noqa: BLE001 — one bad lap must never kill the saver
+                    meta_path = self._save(lap)
+                except Exception as exc:  # noqa: BLE001 — one bad lap must never kill the saver
                     logger.exception("Saving lap %s failed", getattr(lap, "lap_number", "?"))
                     meta_path = None
+                    if self._on_failed is not None:
+                        try:
+                            self._on_failed(lap, exc)
+                        except Exception:  # noqa: BLE001
+                            logger.exception("on_failed callback failed")
                 if self._on_saved is not None:
                     try:
                         self._on_saved(lap, meta_path)
@@ -67,6 +79,15 @@ class AsyncLapSaver:
                         logger.exception("on_saved callback failed")
             finally:
                 self._queue.task_done()
+
+    def _save(self, lap: Lap) -> Optional[Path]:
+        for attempt in range(1, SAVE_TRIES):
+            try:
+                return self._recorder.save(lap)
+            except OSError as exc:
+                logger.warning("Saving lap %s failed (%s), trying again (%d/%d)", getattr(lap, "lap_number", "?"), exc, attempt, SAVE_TRIES)
+                time.sleep(RETRY_AFTER_S)
+        return self._recorder.save(lap)
 
     def flush(self, timeout: float = 15.0) -> bool:
         """Waits until every queued lap is written. True if the queue drained

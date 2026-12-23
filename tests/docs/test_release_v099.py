@@ -63,7 +63,8 @@ def test_the_new_documents_exist_and_point_at_real_things():
     guide = (ROOT / "docs/NAS_MESSUNGEN.md").read_text(encoding="utf-8")
     for part in ("Teil A", "Teil B", "Teil C", "Teil D", "Teil E", "Teil F", "Wenn es nicht klappt", "Zurückschicken"):
         assert part in guide, part
-    assert (ROOT / "docs/trackcheck_labels_vorlage.csv").read_text(encoding="utf-8").startswith("lap_id,label,note")
+    # V1.0.9: the list Excel opens in columns; lap_id,label,note still works (tests/laps/test_v109_track_labels.py)
+    assert (ROOT / "docs/trackcheck_labels_vorlage.csv").read_text(encoding="utf-8-sig").startswith("Runde;Einstufung;Bemerkung")
     runbooks = (ROOT / "docs/RUNBOOKS.md").read_text(encoding="utf-8")
     for topic in ("Quarantäne", "aus dem Backup zurückholen", "abgebrochenen Datei-Operationen",
                   "verdächtigen Upload", "Sicherer Rückweg", "Integritäts-Schlüssel", "Audit-Kette"):

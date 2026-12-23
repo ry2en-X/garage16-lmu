@@ -1,8 +1,8 @@
 // legal/de.js — Impressum, Datenschutzerklärung, Nutzungsbedingungen, Lizenzen (V1.0), deutsch.
 //
 // Beschreibt den Betrieb unter garage16.de: Server auf einem privaten NAS in Deutschland,
-// Cloudflare Tunnel, Webspace bei ALL-INKL.COM, Downloads über GitHub, optional Discord,
-// E-Mail-Versand über Gmail. Wer Garage16 anders betreibt, muss diese Texte anpassen.
+// Website über Cloudflare Pages, API über den Cloudflare Tunnel, Downloads über GitHub, optional
+// Discord, E-Mail-Versand über Gmail. Wer Garage16 anders betreibt, muss diese Texte anpassen.
 // Name, Anschrift und E-Mail des Betreibers stehen NICHT hier, sondern in der .env des Servers
 // (GARAGE16_OPERATOR_*) und kommen über GET /legal — das Repository ist öffentlich.
 //
@@ -12,7 +12,7 @@
 // läuft nicht durch t() — die Sprache wird als Ganzes gewählt (pages/legal.js).
 // Bei inhaltlichen Änderungen: TERMS_VERSION in server/api/v1/legal.py und {date} anpassen.
 
-export const DATE = "26. Oktober 2026";
+export const DATE = "23. Dezember 2026";
 
 export const LABELS = {
   title: "Rechtliches",
@@ -44,7 +44,7 @@ export const IMPRINT = [
   {
     h: "Links auf andere Seiten",
     blocks: [
-      "Für die Inhalte verlinkter fremder Seiten (z. B. GitHub, Discord) sind ausschließlich deren Betreiber verantwortlich. Zum Zeitpunkt der Verlinkung waren keine Rechtsverstöße erkennbar; bei Bekanntwerden entfernen wir solche Links.",
+      "Für die Inhalte verlinkter fremder Seiten (z. B. GitHub, Discord, top.gg) sind ausschließlich deren Betreiber verantwortlich. Zum Zeitpunkt der Verlinkung waren keine Rechtsverstöße erkennbar; bei Bekanntwerden entfernen wir solche Links.",
     ],
   },
   {
@@ -75,11 +75,11 @@ export const PRIVACY = [
     blocks: [
       {
         ul: [
-          "Wir speichern nur, was Garage16 zum Funktionieren braucht: dein Konto, deine Runden und deren Telemetrie.",
-          "Keine Werbung, kein Tracking, keine Analyse-Dienste, keine Weitergabe oder gar Verkauf von Daten.",
-          "Es wird nur ein technisch notwendiges Anmelde-Cookie gesetzt. Schriften und alle Skripte kommen vom eigenen Server.",
-          "Dein Anzeigename und deine gültigen Rundenzeiten sind öffentlich in den Bestenlisten zu sehen — das ist der Kern von Garage16.",
-          "Du kannst alle deine Daten jederzeit selbst herunterladen und dein Konto mit allen Runden selbst löschen (Konto → Daten & Datenschutz).",
+          "Wir speichern nur, was Garage16 zum Funktionieren braucht: dein Konto, deine Runden und deren Telemetrie sowie das, was du selbst einträgst (z. B. Setup-Notizen und Ziele).",
+          "Keine Werbung, kein Tracking, keine Analyse-Dienste, kein Verkauf von Daten. An andere Dienste gehen Daten nur, soweit es in Abschnitt 9 steht.",
+          "Es wird nur ein technisch notwendiges Anmelde-Cookie gesetzt. Schriften und alle Skripte kommen von der Adresse der Website selbst.",
+          "Dein Anzeigename, deine gültigen Rundenzeiten und die Zahlen in deinem Fahrerprofil sind öffentlich zu sehen — das ist der Kern von Garage16.",
+          "Du kannst deine Daten jederzeit selbst herunterladen und dein Konto mit allen Runden selbst löschen (Konto → Daten und Datenschutz).",
         ],
       },
     ],
@@ -87,7 +87,7 @@ export const PRIVACY = [
   {
     h: "3. Wo die Daten liegen",
     blocks: [
-      "Der Garage16-Server (Datenbank, Telemetriedateien, Sicherungen) läuft auf einem privat betriebenen Speichergerät (NAS) in Deutschland. Es gibt keinen externen Hosting-Anbieter, der Zugriff auf die Datenbank hat. Die Verbindung zwischen deinem Browser bzw. dem Desktop-Client und dem Server ist immer per HTTPS verschlüsselt.",
+      "Der Garage16-Server (Datenbank, Telemetriedateien, Sicherungen) läuft auf einem privat betriebenen Speichergerät (NAS) in Deutschland. Es gibt keinen externen Hosting-Anbieter, der Zugriff auf die Datenbank hat. Die Seiten der Website selbst (ohne deine Daten) liefert Cloudflare aus, siehe Abschnitt 9. Die Verbindung zwischen deinem Browser bzw. dem Desktop-Client und dem Server ist immer per HTTPS verschlüsselt.",
     ],
   },
   {
@@ -101,16 +101,16 @@ export const PRIVACY = [
               "Konto anlegen und anmelden, Passwort zurücksetzen, Bestenlisten, Nachweis der Zustimmung",
               "Art. 6 Abs. 1 lit. b DSGVO (Nutzungsvertrag); Zustimmungsnachweis: lit. c und f",
               "bis du dein Konto löschst; eine Anmeldung, deren E-Mail nie bestätigt wird (ohne Runden und Team), nach 7 Tagen"],
-            ["Zugangsdaten des Desktop-Clients je verbundenem PC: Token (nur als Hash), Name des PCs (Computername), Zeitpunkt der Verbindung und der letzten Nutzung; Client-Geheimnis verschlüsselt",
-              "Runden sicher hochladen und signieren; du siehst und trennst deine PCs unter Konto → Verbundene PCs",
+            ["Zugangsdaten des Desktop-Clients je verbundenem PC: Token (nur als Hash), Name des PCs (Computername), Zeitpunkt der Verbindung und der letzten Nutzung, Client-Version und Zeitpunkt des letzten Uploads; Client-Geheimnis verschlüsselt",
+              "Runden sicher hochladen und signieren, auf veraltete Clients hinweisen; du siehst und trennst deine PCs unter Konto → Meine PCs",
               "Art. 6 Abs. 1 lit. b DSGVO",
-              "bis du den PC trennst, die Zugangsdaten erneuerst oder dein Konto löschst"],
+              "das Token gilt, bis du den PC trennst oder die Zugangsdaten erneuerst; der Eintrag zum PC (Name, Zeitpunkte, Version) bleibt, bis du dein Konto löschst"],
             ["Web-Sitzungen: Sitzungskennung (als Hash), Ablaufzeit, Browser-Kennung (User-Agent)",
-              "angemeldet bleiben; du siehst und beendest deine Sitzungen unter Konto → Sitzungen",
+              "angemeldet bleiben; du siehst und beendest deine Anmeldungen unter Konto → Sicherheit",
               "Art. 6 Abs. 1 lit. b DSGVO",
-              "bis Ablauf (30 Tage), Abmeldung oder Löschung"],
+              "gültig bis Ablauf (30 Tage), Abmeldung oder Änderung des Passworts; der abgelaufene Eintrag bleibt, bis du dein Konto löschst"],
             ["Runden: Strecke, Fahrzeug, Klasse, Runden- und Sektorzeiten, Gültigkeit mit Begründung, Temperaturen, Kennzahlen, Client-Version",
-              "Bestenlisten, Rekorde, Analyse, Prüfung auf Gültigkeit",
+              "Bestenlisten, Rekorde, Analyse, Fahrerprofil, Prüfung auf Gültigkeit und Manipulation (auch im Vergleich mit anderen Runden derselben Strecke und desselben Fahrzeugs)",
               "Art. 6 Abs. 1 lit. b DSGVO",
               "bis du dein Konto löschst"],
             ["Telemetrie jeder Runde (Eingaben wie Gas, Bremse, Lenkung; Geschwindigkeit; Position auf der Strecke; Fahrzeugdaten wie Reifen, Fahrwerk, Temperaturen) als unveränderte Originaldatei mit Prüfsumme und Server-Signatur",
@@ -121,23 +121,31 @@ export const PRIVACY = [
               "Teamfunktionen, Moderation, Rekord-Ankündigungen",
               "Art. 6 Abs. 1 lit. b DSGVO",
               "bis Austritt bzw. Löschung des Kontos"],
+            ["Setup-Notizen und Ziele, die du selbst einträgst (Setup-Name, Text, Zielzeiten)",
+              "Trainings-Verlauf und Stint-Analyse; Notizen sehen auch deine Teamkollegen",
+              "Art. 6 Abs. 1 lit. b DSGVO",
+              "bis du sie oder dein Konto löschst"],
+            ["Schlüssel der KI-Schnittstelle (nur wenn du einen erstellst): Schlüssel (nur als Hash) und seine ersten Zeichen, Name, Zeitpunkt der Erstellung und der letzten Nutzung",
+              "ein KI-Assistent deiner Wahl liest in deinem Auftrag, was du auf der Website siehst (nur lesend, siehe Abschnitt 9)",
+              "Art. 6 Abs. 1 lit. b DSGVO",
+              "der Schlüssel gilt, bis du ihn löschst; der Eintrag (Name, Zeitpunkte) bleibt, bis du dein Konto löschst"],
             ["Discord-Nutzer-ID (nur wenn du Discord selbst verknüpfst)",
-              "dich in Rekord-Ankündigungen erwähnen, Bot-Befehle wie /pb",
+              "dich in Rekord-Ankündigungen erwähnen, Bot-Befehle wie /pb und /teambest",
               "Art. 6 Abs. 1 lit. b DSGVO",
               "bis du die Verknüpfung löst oder das Konto löschst"],
-            ["Upload-Protokoll: Zeit, Ergebnis, Grund, Client-Version, Dateigröße, Dauer (keine IP-Adresse, kein Inhalt)",
+            ["Upload-Protokoll: Zeit, Ergebnis, Grund, Client-Version, Dateigröße, Dauer, interne Nummern von Fahrer, Runde und Anfrage (keine IP-Adresse, kein Inhalt)",
               "Fehlersuche, stabiler Betrieb",
               "Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse am sicheren Betrieb)",
               "30 Tage, dann automatisch gelöscht"],
-            ["Prüfprotokoll (Audit): Zeit, Ereignis, Runden-ID, Prüfsumme und Prüfergebnis — keine Namen, E-Mails oder IP-Adressen",
+            ["Prüfprotokoll (Audit): Zeit, Ereignis, interne Nummern von Fahrer und Runde, Prüfsumme und Prüfergebnis — keine Namen, E-Mails oder IP-Adressen",
               "Nachvollziehbarkeit von Prüf- und Moderationsentscheidungen, Erkennen von Manipulation",
               "Art. 6 Abs. 1 lit. f DSGVO (faire, überprüfbare Bestenlisten)",
               "365 Tage"],
             ["IP-Adresse; bei Anmeldeversuchen und E-Mails zusätzlich ein Prüfwert (Hash) der E-Mail-Adresse",
-              "Schutz vor Missbrauch (Begrenzung der Anfragen und Anmeldeversuche pro Zeitraum); Zugriffsprotokoll des Webservers (IP-Adresse, Zeit, aufgerufene Adresse, Statuscode, Browser-Kennung)",
+              "Schutz vor Missbrauch (Begrenzung der Anfragen und Anmeldeversuche pro Zeitraum); Zugriffsprotokoll des Webservers (IP-Adresse, Zeit, aufgerufene Adresse einschließlich Suchbegriffen, Statuscode, Browser-Kennung); Betriebsprotokoll des Servers (bei falschen Zugangsversuchen zum Admin-Bereich mit IP-Adresse)",
               "Art. 6 Abs. 1 lit. f DSGVO (Sicherheit, Abwehr von Angriffen)",
-              "Anfragebegrenzung: nur im Arbeitsspeicher für die Dauer des Zeitfensters (höchstens 1 Stunde); Zugriffsprotokoll: 7 Tage"],
-            ["Sicherungskopien (alle Daten oben außer Protokollen)",
+              "Anfragebegrenzung: nur im Arbeitsspeicher für die Dauer des Zeitfensters (höchstens 1 Stunde); Zugriffsprotokoll: 7 Tage; Betriebsprotokoll: bis zum nächsten Update des Servers"],
+            ["Sicherungskopien (alle Daten oben einschließlich Upload- und Prüfprotokoll, ohne Zugriffsprotokoll und Anfragebegrenzung)",
               "Wiederherstellung nach Defekt oder Fehler",
               "Art. 6 Abs. 1 lit. f DSGVO",
               "14 Tage"],
@@ -152,10 +160,10 @@ export const PRIVACY = [
     blocks: [
       {
         ul: [
-          "Öffentlich, ohne Anmeldung: Bestenlisten (Anzeigename, Rundenzeit, Strecke, Fahrzeug, Datum), dein öffentliches Fahrerprofil (Anzahl Runden, Strecken, Rekorde, Teams), die letzten Aktivitäten und die Streckenbibliothek.",
-          "Angemeldete Nutzer: zusätzlich die Telemetrie gültiger Runden, damit man sich im LapTime Analyzer mit anderen vergleichen kann.",
-          "Teammitglieder: die Team-Seite mit Mitgliedern und Team-Bestzeiten.",
-          "Nur du (und die Administratoren): deine E-Mail-Adresse, ungültige oder zurückgestellte Runden, Sitzungen, Upload-Protokoll.",
+          "Öffentlich, ohne Anmeldung: Bestenlisten (Anzeigename, Rundenzeit, Strecke, Fahrzeug, Datum), dein öffentliches Fahrerprofil (Zahl der hochgeladenen, gültigen und ungültigen Runden und der Runden in Prüfung, Strecken, Rekorde, Teams, beste Zeit je Tag), die letzten Aktivitäten und die Streckenbibliothek.",
+          "Angemeldete Nutzer: zusätzlich die Telemetrie gültiger Runden, damit man sich im LapTime Analyzer mit anderen vergleichen kann, und die Fahrersuche. Über die Suche findet man dich mit Anzeigename, Team und zuletzt gefahrener Strecke, sobald mindestens eine deiner Runden in den Bestenlisten zählt; vorher nur, wer deinen genauen Anzeigenamen eingibt. Deine E-Mail-Adresse ist nie zu finden.",
+          "Teammitglieder: die Team-Seite mit Mitgliedern und Team-Bestzeiten, dazu die Sessions und Setup-Notizen der Teamkollegen (nur gültige Runden).",
+          "Nur du (und die Administratoren): deine E-Mail-Adresse, die einzelnen ungültigen oder zurückgestellten Runden (öffentlich ist nur ihre Zahl), deine PCs und Anmeldungen, Upload-Protokoll.",
           "Administratoren: alles, was für Betrieb und Moderation nötig ist — aber nie dein Passwort.",
         ],
       },
@@ -165,13 +173,13 @@ export const PRIVACY = [
   {
     h: "6. Automatische Prüfung der Runden",
     blocks: [
-      "Jede hochgeladene Runde wird automatisch auf Plausibilität geprüft (u. a. Streckenbegrenzungen, Datenqualität, Urteil des Spiels). Das Ergebnis — gültig, ungültig oder zur Prüfung zurückgestellt — steht mit Begründung bei der Runde. Es entscheidet nur darüber, ob eine Runde in den Bestenlisten zählt, und hat keine rechtliche oder ähnlich erhebliche Wirkung im Sinne von Art. 22 DSGVO. Zurückgestellte Runden sieht sich ein Administrator an — ebenso die Runde eines neuen Fahrers (mit noch wenigen gewerteten Runden), die die bisherige Bestzeit anderer schlägt, bevor sie zählt. Du kannst eine Entscheidung jederzeit per E-Mail beanstanden.",
+      "Jede hochgeladene Runde wird automatisch auf Plausibilität und Anzeichen von Manipulation geprüft (u. a. Streckenbegrenzungen, Datenqualität, Urteil des Spiels, ob Runden- und Sektorzeiten zur Telemetrie passen, ob Strecke und Fahrzeugwerte zu den bekannten Runden passen und ob die Telemetrie schon einmal hochgeladen wurde). Dafür wird sie auch mit gespeicherten Runden anderer Fahrer verglichen. Eine Auffälligkeit bei diesen Vergleichen macht eine Runde nie von allein ungültig, sondern stellt sie zur Prüfung zurück; sie ist kein Vorwurf. Das Ergebnis — gültig, ungültig oder zur Prüfung zurückgestellt — steht mit Begründung bei der Runde. Es entscheidet nur darüber, ob eine Runde in den Bestenlisten zählt, und hat keine rechtliche oder ähnlich erhebliche Wirkung im Sinne von Art. 22 DSGVO. Zurückgestellte Runden sieht sich ein Administrator an — ebenso die Runde eines neuen Fahrers (mit noch wenigen gewerteten Runden), die die bisherige Bestzeit anderer schlägt, bevor sie zählt. Du kannst eine Entscheidung jederzeit per E-Mail beanstanden.",
     ],
   },
   {
     h: "7. Der Desktop-Client",
     blocks: [
-      "Der Windows-Client liest während des Fahrens die Telemetrie aus dem gemeinsamen Speicher (Shared Memory) von Le Mans Ultimate — sonst nichts von deinem PC. Fertige Runden speichert er in deinem Benutzerordner (%LOCALAPPDATA%\\Garage16), bis sie hochgeladen sind, und schreibt dort ein Protokoll zur Fehlersuche. Diese Dateien verlassen deinen PC nur als Runden-Upload; das Protokoll nur, wenn du es selbst jemandem schickst. Beim Start fragt der Client den Server nach der aktuellen Version. Deine Zugangsdaten speichert er unter Windows verschlüsselt (Windows-Datenschutz-API, nur für deinen Windows-Benutzer lesbar). Beim Verbinden mit deinem Konto übermittelt er den Namen deines PCs, damit du deine PCs auf der Website unterscheiden kannst.",
+      "Der Windows-Client liest während des Fahrens die Telemetrie aus dem gemeinsamen Speicher (Shared Memory) von Le Mans Ultimate. Außerdem sieht er in der Liste der laufenden Programme nach, ob das Spiel läuft, und wie viel Platz auf dem Laufwerk frei ist; beides bleibt auf deinem PC. Fertige Runden speichert er in deinem Benutzerordner (%LOCALAPPDATA%\\Garage16) und schreibt dort ein Protokoll zur Fehlersuche. Hochgeladene Runden löscht er dort nach der Frist, die du in den Einstellungen wählst (Standard: 14 Tage). Diese Dateien verlassen deinen PC nur als Runden-Upload. Auf Wunsch erstellt der Client eine Diagnose-Datei (Versionen, Einstellungen, Zahl der Runden, Protokoll) oder zeichnet die Rohwerte der Zeiten einer Runde auf. Beide Dateien bleiben auf deinem PC, bis du sie selbst jemandem schickst; aus der Diagnose-Datei entfernt der Client vorher Anmeldung, E-Mail- und IP-Adressen, deinen Windows-Benutzernamen und den Namen des PCs. Der Client fragt den Server nach der aktuellen Version, nach Entscheidungen über deine Runden in Prüfung und, wenn du es einstellst, nach neuen Rekorden anderer Fahrer. Deine Zugangsdaten speichert er unter Windows verschlüsselt (Windows-Datenschutz-API, nur für deinen Windows-Benutzer lesbar). Beim Verbinden mit deinem Konto übermittelt er den Namen deines PCs, damit du deine PCs auf der Website unterscheiden kannst, und bei jedem Upload seine Version.",
     ],
   },
   {
@@ -185,12 +193,14 @@ export const PRIVACY = [
             ["garage16_session", "Cookie (HttpOnly, Secure)", "hält dich angemeldet", "30 Tage oder bis zur Abmeldung"],
             ["lmu_garage_session", "Local Storage", "zeigt deinen Namen im Menü (keine Zugangsdaten)", "bis zur Abmeldung"],
             ["garage16_language", "Local Storage", "gewählte Sprache", "bis du sie löschst"],
+            ["garage16_theme", "Local Storage", "gewähltes Design (dunkel, hell)", "bis du sie löschst"],
             ["garage16_analysis_layout", "Local Storage", "deine Anordnung im LapTime Analyzer", "bis du sie löschst"],
+            ["garage16_analysis_view", "Local Storage", "gewählte Ansicht im LapTime Analyzer", "bis du sie löschst"],
             ["lmu_garage_admin_token", "Session Storage", "nur für Administratoren: Admin-Zugang in diesem Tab", "bis der Tab geschlossen wird"],
           ],
         },
       },
-      "Es gibt keine Tracking-, Werbe- oder Analyse-Cookies und keine eingebundenen Inhalte fremder Anbieter (Schriftarten werden vom eigenen Server geladen).",
+      "Es gibt keine Tracking-, Werbe- oder Analyse-Cookies und keine eingebundenen Inhalte fremder Anbieter (auch die Schriftarten liegen bei der Website selbst).",
     ],
   },
   {
@@ -202,36 +212,34 @@ export const PRIVACY = [
           head: ["Dienst", "Wofür", "Welche Daten", "Rechtsgrundlage"],
           rows: [
             ["Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA",
-              "macht den Server aus dem Internet erreichbar (Cloudflare Tunnel), ohne dass das Heimnetz geöffnet werden muss; schützt vor Angriffen. Der verschlüsselte Datenverkehr läuft über Cloudflare.",
-              "alle Anfragen an den Server, inkl. IP-Adresse und Browser-Kennung",
+              "liefert die Seiten der Website aus (Cloudflare Pages), verwaltet die Adresse garage16.de (DNS) und macht den Server aus dem Internet erreichbar (Cloudflare Tunnel), ohne dass das Heimnetz geöffnet werden muss; schützt vor Angriffen. Der gesamte Datenverkehr läuft über Cloudflare und wird dort entschlüsselt und wieder verschlüsselt.",
+              "alle Anfragen an die Website und den Server mit ihrem Inhalt, inkl. IP-Adresse und Browser-Kennung",
               "Art. 6 Abs. 1 lit. f DSGVO (sichere Erreichbarkeit)"],
-            ["ALL-INKL.COM – Neue Medien Münnich, Hauptstraße 68, 02742 Friedersdorf, Deutschland",
-              "Domain garage16.de und Webspace für die Website",
-              "beim Aufruf der Website: IP-Adresse, Zeit, aufgerufene Seite, Browser-Kennung (Server-Protokolle des Anbieters)",
-              "Art. 6 Abs. 1 lit. f DSGVO"],
             ["GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA",
               "Bereitstellung der Installationsdateien des Desktop-Clients",
               "beim Download: IP-Adresse und Browser-Kennung (Garage16 selbst erfährt davon nichts)",
               "Art. 6 Abs. 1 lit. f DSGVO"],
             ["Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland (Gmail)",
-              "Versand der E-Mails zur Bestätigung der Adresse und zum Zurücksetzen des Passworts",
+              "Versand der E-Mails zu deinem Konto: Bestätigung der Adresse, Zurücksetzen des Passworts, Hinweis nach einer Passwortänderung",
               "deine E-Mail-Adresse und der Inhalt dieser E-Mails",
               "Art. 6 Abs. 1 lit. b DSGVO"],
             ["Discord Inc., 444 De Haro Street, Suite 200, San Francisco, CA 94107, USA",
-              "Rekord-Ankündigungen in Discord-Kanälen, in denen der Garage16-Bot eingerichtet ist; Bot-Befehle",
-              "Anzeigename, Strecke, Fahrzeug, Rundenzeit, Art des Rekords; deine Discord-ID nur, wenn du verknüpft hast",
+              "Rekord-Ankündigungen in Discord-Kanälen, in denen der Garage16-Bot eingerichtet ist; Bestenlisten und Bestzeiten als Antwort auf Bot-Befehle; Session-Berichte, wenn du sie selbst teilst; Störungsmeldungen des Servers an den Betreiber (ohne Namen von Fahrern)",
+              "Anzeigename, Strecke, Fahrzeug, Rundenzeit, Art des Rekords; bei einem geteilten Bericht dessen Zahlen; deine Discord-ID nur, wenn du verknüpft hast",
               "Art. 6 Abs. 1 lit. b und f DSGVO"],
           ],
         },
       },
       "Bei Cloudflare, GitHub, Google und Discord kann eine Übermittlung in die USA stattfinden. Sie stützt sich auf den Angemessenheitsbeschluss der EU-Kommission zum EU-US Data Privacy Framework vom 10. Juli 2023, soweit der jeweilige Anbieter danach zertifiziert ist, und im Übrigen auf die Standardvertragsklauseln der EU-Kommission, die diese Anbieter verwenden.",
+      "KI-Assistenten: Verbindest du selbst einen Assistenten (z. B. Claude oder ChatGPT) mit einem Schlüssel aus deinem Konto, ruft er in deinem Auftrag Runden, Telemetrie, Bestenlisten und deine Notizen ab, so wie du sie auf der Website siehst. Damit gibst du diese Daten selbst an den Anbieter des Assistenten weiter; für ihn gelten dessen Bedingungen. Garage16 schickt von sich aus nichts an KI-Anbieter. Ist deine Runde in den Bestenlisten, kann auf diesem Weg auch ein anderer angemeldeter Fahrer sie auswerten lassen.",
+      "Links nach außen: Der Knopf zum Hinzufügen des Discord-Bots führt zu top.gg, die Downloads führen zu GitHub. Erst wenn du einen solchen Link anklickst, erfährt die andere Seite deine IP-Adresse; es gelten deren Datenschutzbestimmungen.",
       "Bereits in Discord gepostete Nachrichten liegen bei Discord und werden durch die Löschung deines Garage16-Kontos nicht automatisch entfernt — Team-Ankündigungen kann ein Team-Owner abschalten.",
     ],
   },
   {
     h: "10. Löschen und Herunterladen",
     blocks: [
-      "Unter Konto → Daten & Datenschutz lädst du alle Daten, die die Datenbank über dich enthält, als JSON-Datei herunter, und löschst dein Konto. Die Löschung entfernt sofort und unwiderruflich dein Konto, alle Runden mit ihren Telemetriedateien, Rekorde, Meldungen, Teammitgliedschaften, Einladungen, Sitzungen und dein Upload-Protokoll. Im Prüfprotokoll wird der Bezug zu dir entfernt. Grenzen: Sicherungskopien enthalten die Daten noch bis zu 14 Tage; Server-Protokolle verschwinden mit ihrer Rotation; Discord-Nachrichten siehe oben.",
+      "Unter Konto → Daten und Datenschutz lädst du die zu deinem Konto gespeicherten Daten als JSON-Datei herunter (Konto, Runden, PCs, Anmeldungen, Teams, Rekorde, Protokolle, Notizen, Ziele; ohne Telemetriedateien, Passwort und Schlüssel) und löschst dein Konto. Die Löschung entfernt sofort und unwiderruflich dein Konto, alle Runden mit ihren Telemetriedateien, Rekorde, Meldungen, Teammitgliedschaften, Einladungen, verbundene PCs, Anmeldungen, Schlüssel, Notizen, Ziele und dein Upload-Protokoll. Gehört dir ein Team mit weiteren Mitgliedern, übergib es vorher oder lösche es. Im Prüfprotokoll wird der Bezug zu dir entfernt. Grenzen: Sicherungskopien enthalten die Daten noch bis zu 14 Tage; Server-Protokolle verschwinden nach den Fristen in Abschnitt 4; Discord-Nachrichten siehe oben.",
     ],
   },
   {
@@ -275,7 +283,7 @@ export const TERMS = [
         ul: [
           "Du musst mindestens {min_age} Jahre alt sein.",
           "Pro Person ein Konto. Deine Angaben müssen stimmen, insbesondere deine E-Mail-Adresse.",
-          "Halte Passwort und Zugangsdaten des Clients geheim. Wenn du vermutest, dass jemand sie kennt, ändere das Passwort bzw. erneuere die Zugangsdaten im Konto.",
+          "Halte Passwort und Zugangsdaten des Clients geheim. Wenn du vermutest, dass jemand sie kennt, ändere das Passwort (das meldet alle anderen Browser ab) bzw. erneuere die Zugangsdaten im Konto. Dasselbe gilt für Schlüssel der KI-Schnittstelle: lösche sie dort.",
           "Mit der Registrierung akzeptierst du diese Bedingungen und bestätigst, die Datenschutzerklärung gelesen zu haben.",
         ],
       },
@@ -285,7 +293,7 @@ export const TERMS = [
     h: "3. Anzeigename und Inhalte",
     blocks: [
       "Dein Anzeigename und deine Teamnamen dürfen nicht beleidigend, diskriminierend, sexuell anstößig oder sonst rechtswidrig sein und keine andere Person, kein Team und keine Marke vortäuschen. Solche Namen dürfen wir ändern oder das Konto sperren.",
-      "Du räumst dem Betreiber das einfache, unentgeltliche Recht ein, deinen Anzeigenamen, deine Rundenzeiten und die Telemetrie deiner Runden innerhalb von Garage16 zu speichern und anzuzeigen — in Bestenlisten, Profilen, Team-Seiten, in der Analyse anderer angemeldeter Nutzer und in Rekord-Ankündigungen auf Discord. Das Recht endet mit der Löschung deines Kontos (Ausnahmen: Sicherungskopien bis 14 Tage, bereits gepostete Discord-Nachrichten).",
+      "Du räumst dem Betreiber das einfache, unentgeltliche Recht ein, deinen Anzeigenamen, deine Rundenzeiten und die Telemetrie deiner Runden innerhalb von Garage16 zu speichern und anzuzeigen — in Bestenlisten, Profilen, der Fahrersuche, Team-Seiten, in der Analyse anderer angemeldeter Nutzer (auch wenn sie dafür die KI-Schnittstelle nutzen) und in Rekord-Ankündigungen auf Discord. Das Recht endet mit der Löschung deines Kontos (Ausnahmen: Sicherungskopien bis 14 Tage, bereits gepostete Discord-Nachrichten).",
     ],
   },
   {
@@ -297,11 +305,11 @@ export const TERMS = [
           "manipulierte, erfundene oder fremde Runden und Telemetriedaten hochzuladen oder den Client bzw. seine Daten zu verändern,",
           "Cheats, Hilfsprogramme oder Spielfehler zu nutzen, um sich Rundenzeiten zu verschaffen,",
           "mehrere Konten zu führen, Konten zu teilen oder für andere zu fahren,",
-          "den Server anzugreifen, zu überlasten, Sicherheitsmechanismen zu umgehen oder ihn automatisiert abzufragen (Ausnahme: der offizielle Client),",
+          "den Server anzugreifen, zu überlasten, Sicherheitsmechanismen zu umgehen oder ihn automatisiert abzufragen (Ausnahmen: der offizielle Client und die KI-Schnittstelle mit deinem eigenen Schlüssel),",
           "andere Nutzer zu belästigen.",
         ],
       },
-      "Runden werden automatisch geprüft (siehe Datenschutzerklärung, Abschnitt 6). Administratoren können Runden für ungültig erklären oder zurückstellen und Konten bei Verstößen sperren oder löschen. Ein Anspruch auf eine bestimmte Wertung besteht nicht; Beanstandungen bitte per E-Mail.",
+      "Runden werden automatisch geprüft, auch auf Anzeichen von Manipulation (siehe Datenschutzerklärung, Abschnitt 6). Auffällige Runden zählen erst, wenn ein Administrator sie freigibt. Administratoren können Runden für ungültig erklären oder zurückstellen und Konten bei Verstößen sperren oder löschen. Ein Anspruch auf eine bestimmte Wertung besteht nicht; Beanstandungen bitte per E-Mail.",
     ],
   },
   {
@@ -313,7 +321,7 @@ export const TERMS = [
   {
     h: "6. Haftung",
     blocks: [
-      "Garage16 wird unentgeltlich bereitgestellt. Der Betreiber haftet deshalb nur für Vorsatz und grobe Fahrlässigkeit. Unberührt bleibt die Haftung für Schäden aus der Verletzung des Lebens, des Körpers oder der Gesundheit, nach dem Produkthaftungsgesetz und für arglistig verschwiegene Mängel. Der Desktop-Client wird so bereitgestellt, wie er ist; er liest nur Daten des Spiels und verändert es nicht.",
+      "Garage16 wird unentgeltlich bereitgestellt. Der Betreiber haftet deshalb nur für Vorsatz und grobe Fahrlässigkeit. Unberührt bleibt die Haftung für Schäden aus der Verletzung des Lebens, des Körpers oder der Gesundheit, nach dem Produkthaftungsgesetz und für arglistig verschwiegene Mängel. Der Desktop-Client wird so bereitgestellt, wie er ist; er liest nur und verändert weder das Spiel noch seine Dateien.",
     ],
   },
   {
@@ -325,7 +333,7 @@ export const TERMS = [
   {
     h: "8. Ende der Nutzung",
     blocks: [
-      "Du kannst dein Konto jederzeit selbst löschen (Konto → Daten & Datenschutz). Der Betreiber kann Konten bei Verstößen gegen diese Bedingungen sperren oder löschen und die Nutzung im Übrigen mit angemessener Frist beenden.",
+      "Du kannst dein Konto jederzeit selbst löschen (Konto → Daten und Datenschutz). Der Betreiber kann Konten bei Verstößen gegen diese Bedingungen sperren oder löschen und die Nutzung im Übrigen mit angemessener Frist beenden.",
     ],
   },
   {
@@ -346,14 +354,14 @@ export const LICENSES = [
   {
     h: "Garage16",
     blocks: [
-      "Der Quellcode von Garage16 ist auf GitHub veröffentlicht. Dort stehen auch die vollständigen Hinweise zu Drittanbietern (THIRD_PARTY_NOTICES.md).",
+      "Der Quellcode von Garage16 ist auf GitHub veröffentlicht, damit jeder nachsehen kann, was auf seinem PC und auf dem Server läuft. Er steht nicht unter einer Open-Source-Lizenz: Alle Rechte vorbehalten. Dort stehen auch die vollständigen Hinweise zu Drittanbietern (THIRD_PARTY_NOTICES.md).",
       { links: [["Garage16 auf GitHub", "https://github.com/ry2en-X/garage16-lmu"], ["THIRD_PARTY_NOTICES.md", "https://github.com/ry2en-X/garage16-lmu/blob/HEAD/THIRD_PARTY_NOTICES.md"]] },
     ],
   },
   {
     h: "Schriftarten",
     blocks: [
-      "Oswald (Copyright 2016 The Oswald Project Authors) und IBM Plex Mono (Copyright 2017 IBM Corp.), beide unter der SIL Open Font License 1.1, unverändert und vom eigenen Server ausgeliefert.",
+      "Oswald (Copyright 2016 The Oswald Project Authors) und IBM Plex Mono (Copyright 2017 IBM Corp.), beide unter der SIL Open Font License 1.1, auf der Website unverändert. Der Desktop-Client enthält abgeänderte Fassungen unter den Namen „Garage16 Display“ (aus Oswald) und „Garage16 Mono“ (aus IBM Plex Mono), ebenfalls unter der SIL Open Font License 1.1; die Lizenztexte liegen dem Client bei.",
       { links: [["Lizenztext Oswald", "fonts/OFL-Oswald.txt"], ["Lizenztext IBM Plex Mono", "fonts/OFL-IBM-Plex-Mono.txt"]] },
     ],
   },

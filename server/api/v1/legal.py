@@ -21,9 +21,10 @@ from server.accounts.schemas import LegalInfoOut, OperatorOut
 from server.core.config import Settings, settings
 
 # The date the current legal texts took effect. Change it together with web/js/legal/*.js.
-# Privacy policy — the PC's name per connected PC, the deletion of unconfirmed
-# sign-ups, the hashed email in the sign-in limits, the fair-play review; everybody accepts once more.
-TERMS_VERSION = "2026-10-26"
+# V1.0.9: compared with the software sentence by sentence — client version and last upload per PC, driver
+# search, public lap figures, checks against tampering, AI interface, Cloudflare Pages; everybody accepts
+# once more. Uploads of connected clients go on meanwhile (only signing in asks for the acceptance).
+TERMS_VERSION = "2026-12-23"
 
 router = APIRouter(tags=["legal"])
 

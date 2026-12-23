@@ -3,6 +3,7 @@
 // line for the personal best so far (the server sends only the best per day — no lap counts).
 // Data: GET /api/v1/public/drivers/{id}/progress (one row per day).
 
+import { ink } from "../core/theme.js";
 import { api } from "../core/api.js";
 import { el, formatLapTime } from "../core/format.js";
 import { locale, t } from "../core/i18n.js";
@@ -80,8 +81,8 @@ export function progressSection(driverId, initial) {
     const { chart } = await import("../stints/chart.js");
     if (mine !== token) return;
     body.appendChild(chart([
-      { kind: "line", color: "#4C9BE8", width: 2, label: t("Personal best so far"), format: formatLapTime, points: model.pb, tooltip: false },
-      { kind: "dots", color: "#D8A83E", radius: 4, label: t("Best lap of the day"), format: formatLapTime, points: model.dots },
+      { kind: "line", color: ink("#4C9BE8"), width: 2, label: t("Personal best so far"), format: formatLapTime, points: model.pb, tooltip: false },
+      { kind: "dots", color: ink("#D8A83E"), radius: 4, label: t("Best lap of the day"), format: formatLapTime, points: model.dots },
     ], {
       legend: true, integerX: true, height: 260, yFormat: formatLapTime,
       xFormat: (x) => dayLabel(model.base + x), tooltipTitle: (x) => dayLabel(model.base + x),

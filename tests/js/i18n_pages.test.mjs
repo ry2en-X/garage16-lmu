@@ -74,7 +74,7 @@ const WORDS = {
     // V0.9.2: "Download" added to the menu (the two client editions, pages/download.js)
     // V0.9.4: two dashboards — "LapTime Analyzer" (#/analysis) and "Stint Analyzer" (#/stints)
     // V1.0: "Setup guide" and "Legal" at the foot of the menu
-    nav: ["Dashboard", "Teams", "LapTime Analyzer", "Stint Analyzer", "Training history", "Leaderboard", "Circuits", "Account", "Download", "Setup guide", "Legal"], status: "signed in as Mika",
+    nav: ["Dashboard", "Teams", "LapTime Analyzer", "Stint Analyzer", "Training history", "Leaderboard", "Circuits", "Drivers", "Account", "Download", "Setup guide", "Legal"], status: "signed in as Mika",
     pages: {
       "#/": ["Your LMU Data. Your Records. Your Team.", "Recent Activity", "Explore Leaderboards", "What Garage16 Does"],
       "#/teams": ["Your teams", "3 member(s) — admin", "invite: ABCD", "Create a team", "Join a team"],
@@ -94,7 +94,7 @@ const WORDS = {
     },
   },
   de: {
-    nav: ["Dashboard", "Teams", "Rundenanalyse", "Stint-Analyse", "Trainings-Verlauf", "Leaderboard", "Strecken", "Konto", "Download", "Einrichtung", "Rechtliches"], status: "angemeldet als Mika",
+    nav: ["Dashboard", "Teams", "Rundenanalyse", "Stint-Analyse", "Trainings-Verlauf", "Leaderboard", "Strecken", "Fahrer", "Konto", "Download", "Einrichtung", "Rechtliches"], status: "angemeldet als Mika",
     pages: {
       "#/": ["Deine LMU-Daten. Deine Rekorde. Dein Team.", "Letzte Aktivität", "Leaderboards ansehen", "Was Garage16 kann"],
       "#/teams": ["Deine Teams", "3 Mitglied(er) — Admin", "Einladung: ABCD", "Team erstellen", "Einem Team beitreten"],
@@ -126,7 +126,7 @@ assert.deepEqual(nav, words.nav, "menu labels");
 assert.equal(document.getElementById("statusText").textContent, words.status);
 assert.equal(document.documentElement.lang, lang);
 assert.equal(document.querySelector(".mobile-bar__toggle").getAttribute("aria-label"), lang === "de" ? "Menü umschalten" : "Toggle menu");
-const buttons = [...document.querySelectorAll(".lang-switch button")];
+const buttons = [...document.querySelectorAll(".lang-switch:not(.theme-switch) button")];
 assert.deepEqual(buttons.map((b) => b.textContent), ["EN", "DE"], "the EN | DE switch is in the menu");
 assert.deepEqual(buttons.map((b) => b.getAttribute("aria-pressed")), lang === "de" ? ["false", "true"] : ["true", "false"]);
 

@@ -91,6 +91,14 @@ chown -R garage:garage "$GARAGE16_STORAGE_DIR"
 echo "[entrypoint] Running migrations (alembic upgrade head)..."
 gosu garage alembic upgrade head
 
+# V1.0.9: the Discord bot's own database role (server/ops/bot_role.py), only with GARAGE16_BOT_DB_PASSWORD.
+# Done again at every start, so a migration, a restored backup or a new password never leaves the role with
+# the wrong rights. A failure stops the bot from working, not the server.
+if [ -n "${GARAGE16_BOT_DB_PASSWORD:-}" ]; then
+    gosu garage python -m server.ops.bot_role --apply \
+        || echo "[entrypoint] ERROR: the database role of the Discord bot could not be set up (see above). The bot cannot work until this is fixed, or until GARAGE16_BOT_DB_PASSWORD is removed from .env." >&2
+fi
+
 # V1.0.3: laps whose stored figures an older analysis computed are brought up to date in the
 # background (server/ops/figures_refresh.py: batches, low priority, ends when done; a restart
 # continues). GARAGE16_REFRESH_FIGURES=0 switches it off.

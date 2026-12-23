@@ -30,6 +30,7 @@ import hashlib
 import hmac
 import re
 import secrets
+from typing import Optional
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
@@ -112,6 +113,14 @@ def verify_hmac(secret: bytes, payload: bytes, signature: str) -> bool:
         return False
     expected = compute_hmac(secret, payload)
     return hmac.compare_digest(expected, signature)
+
+
+def secret_matches(given: Optional[str], expected: Optional[str]) -> bool:
+    """Compares a shared secret (admin token, registration secret) in constant time. Both sides are hashed first:
+    compare_digest raises on non-ASCII text and shows the length. False when either side is missing."""
+    if not given or not expected:
+        return False
+    return hmac.compare_digest(*(hashlib.sha256(s.encode("utf-8", "surrogateescape")).digest() for s in (given, expected)))
 
 
 def generate_token() -> str:

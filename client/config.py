@@ -353,6 +353,24 @@ def local_retention_days() -> float:
     return DEFAULT_LOCAL_RETENTION_DAYS if from_file is None else from_file
 
 
+# V1.0.9: the notification area and the record window (client/gui/app.py, client/gui/record_popup.py)
+TRAY_SETTING = "minimize_to_tray"
+RECORD_SETTING = "record_window"
+RECORDS_OFF, RECORDS_OWN, RECORDS_ALL = "off", "own", "all"
+RECORD_LEVELS = (RECORDS_OFF, RECORDS_OWN, RECORDS_ALL)
+
+
+def minimize_to_tray() -> bool:
+    """Off unless the driver switched it on; anything but a real `true` in the file is off."""
+    return read_setting(TRAY_SETTING, False) is True
+
+
+def record_level() -> str:
+    """Which records the small window tells: "off", "own" (standard) or "all" (also new Garage16 Bests of other drivers)."""
+    chosen = read_setting(RECORD_SETTING, RECORDS_OWN)
+    return chosen if chosen in RECORD_LEVELS else RECORDS_OWN
+
+
 def resolve_data_dir() -> Path:
     """Where recorded laps (and pending uploads) live. The
     previous hardcoded `./lmu_garage_data` was relative to the CURRENT

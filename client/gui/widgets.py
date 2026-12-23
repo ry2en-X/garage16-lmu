@@ -7,7 +7,7 @@
     icon_button(parent, text, command, icon)   the same with a picture from raster.ICONS
     make_clickable(widgets, command, enabled)  a click on a card runs command
     Banner(parent)                 message across the window with an optional button; show() / hide()
-    ElidedLabel                    one line that ends in "…" when the window is too narrow
+    ElidedLabel                    one line that ends in "…" when the window is too narrow; elide(font, text, room) is the cut alone
     LogList                        read-only list of lines with the time, newest at the bottom
     SectorStrip                    the three sectors of a lap
     Dialog(parent, title)          modal window: dialog.body, dialog.add_button(), dialog.run()
@@ -152,6 +152,17 @@ class IconLabel(ttk.Label):
         self.configure(image=theme.icon(self._icon, getattr(theme.palette, self._token), self._size) if self._icon else "")
 
 
+def elide(font, text: str, room: int) -> str:
+    """The text, or its longest start that fits into `room` pixels together with "…"."""
+    if font.measure(text) <= room:
+        return text
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if font.measure(text[:middle].rstrip() + "…") <= room else (low, middle - 1)
+    return text[:low].rstrip() + "…"
+
+
 class ElidedLabel(ttk.Label):
     """One line, cut with "…" to the width it gets. Give its grid column a weight and sticky="ew".
     The full text is its tooltip while it is cut (or `hint`, if one was given)."""
@@ -175,12 +186,8 @@ class ElidedLabel(ttk.Label):
         theme = theme_of(self)
         font = theme.font(str(ttk.Style(self).lookup(str(self.cget("style")), "font")))
         room, shown = self.winfo_width() - 2, self._full
-        if room > 1 and font.measure(shown) > room:
-            low, high = 0, len(shown)
-            while low < high:                                  # the longest start that fits with "…"
-                middle = (low + high + 1) // 2
-                low, high = (middle, high) if font.measure(shown[:middle].rstrip() + "…") <= room else (low, middle - 1)
-            shown = shown[:low].rstrip() + "…"
+        if room > 1:
+            shown = elide(font, shown, room)
         if str(self.cget("text")) != shown:
             self.configure(text=shown)
 

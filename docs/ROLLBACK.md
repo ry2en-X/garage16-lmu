@@ -141,13 +141,14 @@ dass am NAS selbst etwas repariert werden müsste.
 
 ## Zurück auf eine ältere Version (Migrationen)
 
-Jede Version mit Migration nennt ihren Rückweg in `docs/ADMIN_GUIDE.md` (aktuell Kapitel 8.2, V1.0.6; davor 8.3, V1.0.5) bzw.
+Jede Version mit Migration nennt ihren Rückweg in `docs/ADMIN_GUIDE.md` (aktuell Kapitel 8.2, V1.0.9; V1.0.6: `docs/archive/UPDATES_V1_0_6.md`; V1.0.7 und V1.0.8 haben keine) bzw.
 für ältere Versionen in `docs/archive/UPDATES_V0_9_BIS_V1_0.md`. Die Reihenfolge ist immer: **im
 neuen Ordner** die Migration zurücknehmen (`alembic downgrade <Revision der alten Version>`, mit der
 Datenbank-URL, weil `exec` sie nicht erbt), dann den neuen Stack stoppen und den alten Ordner starten.
 
 | Zurück auf | `alembic downgrade` | Was dabei verloren geht |
 |---|---|---|
+| V1.0.6 bis V1.0.8 | `0025` | nichts: Runden der Klasse „LMP2“ bekommen ihren alten Klassennamen zurück (Migration 0026) |
 | V1.0.5 | `0023` | Blockier-Stellen je Runde (Migration 0025) und Client-Version/letzter Upload je PC (0024); beides füllt sich nach einem erneuten Update bzw. mit den nächsten Uploads wieder |
 | V1.0.4 | `0021` | Setup-Notizen und Ziele (0023); fehlende Sektorzeiten werden wieder 0 (0022) |
 | V1.0.0 | `0018` | verbundene PCs (Tabelle `device_tokens`; diese PCs verbinden sich neu) und die Namens-Vergleichsspalte |

@@ -14,11 +14,12 @@ either being silently open or silently protected by a guessable default.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -29,10 +30,13 @@ from server.accounts.team_lifecycle import (
     resolve_owned_teams_before_driver_deletion,
 )
 from server.catalog import car_identity
-from server.core.config import settings
+from server.core.client_ip import client_ip
+from server.core.config import MIN_ADMIN_TOKEN_LENGTH, settings
 from server.core.database import get_db
 from server.core.models import CarAlias, Driver, Lap, LapReport, RaceRuleSet
+from server.core.rate_limit import count_key, key_blocked, key_refusal
 from server.core.request_context import current_request_id
+from server.core.security import secret_matches
 from server.laps import integrity, review, track_limits
 from server.laps.official import HELD, QUARANTINED
 from server.laps.schemas import (
@@ -51,16 +55,41 @@ from server.ops import audit
 from server.ops.write_lock import RETRY_AFTER_S, MaintenanceActive, writing
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+logger = logging.getLogger("garage16.admin")
 
 
-def require_admin(x_admin_token: Optional[str] = Header(None)) -> None:
+ADMIN_BUCKET = "admin_token"
+_TOO_MANY_TOKENS = "Too many wrong admin tokens from this address. Try again later."
+
+
+def require_admin(request: Request, x_admin_token: Optional[str] = Header(None)) -> None:
+    """V1.0.9: compared in constant time, and WRONG tokens are limited per address (GARAGE16_RATELIMIT_ADMINTOKEN_MAX
+    in _WINDOW seconds). Right ones never count.
+
+    Once an address used up its attempts it gets 429. A right token of at least MIN_ADMIN_TOKEN_LENGTH characters
+    still gets in: nobody guesses it, and otherwise a stranger behind the same address (or everybody, when the proxy
+    hides the visitors' addresses) could keep the owner out. A shorter token has to wait for the end of the window,
+    because for a guessable one the limit is only worth something if the right guess waits too."""
     if settings.admin_token is None:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "Admin endpoints are disabled — GARAGE16_ADMIN_TOKEN is not set.",
         )
-    if not x_admin_token or x_admin_token != settings.admin_token:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid or missing admin token.")
+    address = client_ip(request)
+    key = f"ip:{address}"
+    right = secret_matches(x_admin_token, settings.admin_token)
+    blocked = key_blocked(ADMIN_BUCKET, key)
+    if right and (not blocked or settings.admin_token_problem() is None):
+        return
+    if blocked:
+        raise key_refusal(ADMIN_BUCKET, key, _TOO_MANY_TOKENS)
+    if x_admin_token:                          # a request without any token is no guess
+        count_key(ADMIN_BUCKET, key)
+        # Never the token itself, not even a part of it: it may be the right one with a typing error
+        logger.warning("Admin access refused: wrong admin token from %s%s", address,
+                       " (last attempt, this address now has to wait)" if key_blocked(ADMIN_BUCKET, key) else "",
+                       extra={"request_id": current_request_id()})
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid or missing admin token.")
 
 
 def _lap_summary(lap: Lap, driver_name: str) -> AdminLapSummary:
@@ -72,6 +101,13 @@ def _lap_summary(lap: Lap, driver_name: str) -> AdminLapSummary:
         validation=lap.validation, review_status=lap.review_status,
         car_model_raw=lap.car_model_raw, car_identity_source=lap.car_identity_source,
     )
+
+
+@router.get("/access", dependencies=[Depends(require_admin)])
+def admin_access() -> dict:
+    """V1.0.9: what is weak about the admin access itself, for the notice on every admin page. "short": the token has
+    fewer than MIN_ADMIN_TOKEN_LENGTH characters. Only for somebody who has the token."""
+    return {"token_problem": settings.admin_token_problem(), "min_length": MIN_ADMIN_TOKEN_LENGTH}
 
 
 @router.get("/reports", response_model=List[AdminLapReportOut], dependencies=[Depends(require_admin)])
@@ -577,6 +613,7 @@ def operations(hours: int = Query(24, ge=1, le=24 * 30),
     from server.analysis.analysis_cache import ANALYSIS_CACHE_VERSION, analysis_cache
     from server.analysis.lap_insights import INSIGHTS_VERSION
     from server.main import VERSION
+    from server.ops import alerts
     from server.ops.upload_log import find, summary
 
     stats = analysis_cache.stats()
@@ -587,6 +624,7 @@ def operations(hours: int = Query(24, ge=1, le=24 * 30),
         "analysis_cache_version": ANALYSIS_CACHE_VERSION,
         "insights_version": INSIGHTS_VERSION,
         "uploads": summary(db, hours=hours, client_version=client_version, outcome=outcome),
+        "alerts": alerts.status(),      # V1.0.9: is the Discord alarm on, what is open (never the address)
         "analysis_cache": {"entries": stats.entries, "bytes": stats.bytes, "hits": stats.hits, "misses": stats.misses},
     }
 

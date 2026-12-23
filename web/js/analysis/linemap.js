@@ -23,6 +23,7 @@
 // (server/laps/track_surface.py; approximate, an edge no lap ever drove along is dashed = estimated),
 // and a faint band of the car's width around EVERY lap.
 
+import { ink } from "../core/theme.js";
 import { el } from "../core/format.js";
 import { cssVar, onResize } from "./charts.js";
 import { clamp, distanceAt, formatMetres, indexForDistance, lapColor, lapName, LAP_DASH } from "./model.js";
@@ -399,9 +400,9 @@ export function createLineMap(state, opts = {}) {
   function drawSurface(ctx) {
     const { left, right, leftEst, rightEst, kerbs } = surface;
     // grass / run-off everywhere, the asphalt on top
-    ctx.fillStyle = "#1b261d";
+    ctx.fillStyle = ink("#1b261d");
     ctx.fillRect(0, 0, cam.width, cam.height);
-    ctx.fillStyle = "#33383d";
+    ctx.fillStyle = ink("#33383d");
     ctx.beginPath();
     for (let i = 0; i + 1 < left.length; i++) {
       const a = left[i]; const b = left[i + 1]; const c = right[i + 1]; const d = right[i];
@@ -429,7 +430,7 @@ export function createLineMap(state, opts = {}) {
       }
     }
     // the edges: white lines; dashed where the edge is estimated (no lap drove along it)
-    ctx.strokeStyle = "#d9dcdf";
+    ctx.strokeStyle = ink("#d9dcdf");
     ctx.lineWidth = cam.scale > 2 ? 2 : 1;
     ctx.globalAlpha = 0.85;
     for (const [points, est] of [[left, leftEst], [right, rightEst]]) {

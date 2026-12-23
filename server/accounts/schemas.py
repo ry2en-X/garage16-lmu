@@ -106,6 +106,9 @@ class DeviceOut(BaseModel):
     created_at: Optional[str] = None
     last_used_at: Optional[str] = None
     is_current: bool = False
+    # V1.0.9: what this PC's client reported with its newest lap (null: no upload recorded)
+    client_version: Optional[str] = None
+    last_upload_at: Optional[str] = None
 
 
 class DesktopLoginResponse(BaseModel):
@@ -252,6 +255,26 @@ class DriverLookupOut(BaseModel):
     display_name: str
 
 
+class DriverSearchTeam(BaseModel):
+    team_id: int
+    name: str
+
+
+class DriverSearchHit(BaseModel):
+    """One row of GET /drivers/search: only what the public profile shows anyway. Never an email address."""
+
+    driver_id: int
+    display_name: str
+    teams: List[DriverSearchTeam]
+    last_track: Optional[str] = None           # of the newest OFFICIAL lap; None: none
+    last_track_display: Optional[str] = None
+
+
+class DriverSearchOut(BaseModel):
+    results: List[DriverSearchHit]
+    has_more: bool = False
+
+
 class DriverPersonalRecordOut(BaseModel):
     """One row in a driver's public personal-bests list — their own best
     *valid* lap for a given (track, car_model), same grouping
@@ -317,6 +340,11 @@ class DriverProfileOut(BaseModel):
     # quarantined — the number the leaderboards and records are built from)
     laps_all: Optional[int] = None
     laps_valid: Optional[int] = None
+    # V1.0.9: what the profile page shows; laps_all = laps_accepted + laps_invalid + laps_review
+    # (review: held or pending; invalid includes quarantined; accepted: valid and in neither)
+    laps_accepted: Optional[int] = None
+    laps_invalid: Optional[int] = None
+    laps_review: Optional[int] = None
     # V1.0.5 WP-E: with ?include=progress: the answer of /drivers/{id}/progress (combos, selected, days)
     progress: Optional[dict] = None
 

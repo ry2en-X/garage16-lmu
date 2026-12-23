@@ -33,7 +33,7 @@ import numpy as np
 from server.analysis.distance_axis import distance_axis
 from server.analysis.telemetry_channels import G, _to_celsius, _to_kpa
 
-INSIGHTS_VERSION = 7   # 7: V1.0.6 the lock-up spots per lap are stored (laps.lock_spots, filled in by the same recomputation); 6: V1.0.5 no corner at the ends of a lap (stored corners); 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
+INSIGHTS_VERSION = 8   # 8: V1.0.9 the figures other laps are compared with ("trace", server/laps/lap_trace.py); 7: V1.0.6 the lock-up spots per lap are stored (laps.lock_spots, filled in by the same recomputation); 6: V1.0.5 no corner at the ends of a lap (stored corners); 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
 #                         sector, energy left, pit lane, traffic, engine map; 4: profile and
 #                         corners on the telemetry-rate distance axis, pedal points interpolated
 #                         5: V0.9.8 — the distance axis spreads a stretch with a long speed gap in time
@@ -63,6 +63,17 @@ REFUEL_STEP_L = 0.05     # a rise of the fuel level per sample above this is ref
 REFUEL_MIN_L = 0.5       # less than this in a whole lap is not reported as a refuel
 TYRE_CHANGE_RISE = 0.02  # remaining tread rising by 2 points or more: a new tyre was fitted
 STATIONARY_MPS = 0.5
+
+
+# Stored figures that are not sent to a browser: the time profile (large) and the comparison
+# figures of server/laps/lap_trace.py (of use to the server only)
+PRIVATE_STATS = ("profile", "trace")
+
+
+def public_stats(stats) -> Optional[dict]:
+    if not isinstance(stats, dict):
+        return None
+    return {key: value for key, value in stats.items() if key not in PRIVATE_STATS}
 
 
 def _round(value: Optional[float], digits: int = 2) -> Optional[float]:

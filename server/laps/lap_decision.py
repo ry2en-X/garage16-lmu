@@ -30,6 +30,13 @@ What this step adds to the track-limits verdict (as findings of tier "quality", 
                          a real car's speed changes every physics frame; repeated frames with new
                          timestamps are how an excursion would be pasted over
   telemetry_reused       the same bytes were uploaded by another driver
+  lap_time_mismatch      V1.0.9: the telemetry of the lap (from the line, without the samples after it,
+                         server/laps/lap_trace.py lap_clock) and the reported time differ by more than
+                         GARAGE16_LAP_TIME_TOLERANCE_S. validation.py rejects only from 3 % on, which let
+                         90.0 s of telemetry pass as a lap of 87.5 s. The lap is held until an admin has
+                         looked at it. Nothing is said when the file does not show how long the lap took.
+  sector_times_mismatch, track_length_mismatch, track_path_mismatch, car_signals_mismatch,
+  telemetry_near_copy    V1.0.9: the lap against the laps stored before (server/laps/lap_compare.py)
   unsupported_inputs     stored check inputs written by a newer server
 
 The final status: INVALID when the plausibility check or a rule of the verdict says so; REVIEW
@@ -45,8 +52,13 @@ Thresholds and where they come from
 GAP_REVIEW_S, RATE_REVIEW_HZ and SPEED_RATIO_REVIEW are the "bad" limits of the data-quality check
 (server/analysis/telemetry_health.py, V0.9.7) — no new numbers. JUMP_MIN_M / JUMP_RATIO and ACCEL_REVIEW
 are physical bounds with a wide margin (50 m in one 0.2 s distance update = 900 km/h; 8 G over
-0.1 s is beyond any braking or traction of an LMU car). None of them has been checked against a
+0.1 s is beyond any braking or traction of an LMU car). LAP_TIME_TOLERANCE_S: three real laps
+were off by at most 0.13 s; `python -m server.ops.check_lap_integrity` shows the distribution over every
+stored lap of a server. None of them has been checked against a
 labelled set of REAL laps yet (docs/QUALITY.md, "Tracklimits").
+
+What none of this can do: a lap invented so that EVERY signal agrees (time, distance, speed, line,
+inputs, sectors, car) is not recognisable. The driver controls the computer the client runs on.
 """
 
 from __future__ import annotations
@@ -57,9 +69,10 @@ import numpy as np
 
 from server.analysis.telemetry_health import GAP_BAD_S, RATE_BAD_HZ, SPEED_RATIO_BAD
 from server.core.versioning import parse_version
+from server.laps import lap_trace
 from server.laps import track_limits as tl
 
-DECISION_VERSION = 1
+DECISION_VERSION = 2      # 2: V1.0.9 the measured lap time, comparison with other laps
 
 VALID, INVALID, REVIEW = tl.STATUS_VALID, tl.STATUS_INVALID, tl.STATUS_REVIEW
 
@@ -74,13 +87,21 @@ FROZEN_MIN_S = 0.5
 FROZEN_MIN_SPEED = 5.0
 FROZEN_COLUMNS = ("speed", "rpm", "throttle", "brake", "steering", "lap_dist")
 MAX_EVENTS = 10
+LAP_TIME_TOLERANCE_S = 0.5       # default of GARAGE16_LAP_TIME_TOLERANCE_S (server/core/config.py)
+# LMU was seen to report whole seconds (Le Mans 3:27.000): such a time is up to half a second off by
+# itself, on top of what the recording is off
+COARSE_TIME_TOLERANCE_S = 0.7
 
 # The signals every recording of a client version contains (client/telemetry/channels.py).
 EXPECTED_SIGNALS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("0.9.0", ("lap_invalidated", "track_limits_steps", "surface_type_fl", "surface_type_fr",
                "surface_type_rl", "surface_type_rr")),
     ("0.9.3", ("count_lap_flag", "num_penalties", "path_lateral", "track_edge")),
+    # V1.0.9: every client writes the world position; asked for from the oldest client that may still
+    # upload. Without it a copied lap or another track could not be recognised (server/laps/lap_compare.py)
+    ("1.0.6", ("pos_x", "pos_z")),
 )
+POSITION_SIGNALS = ("pos_x", "pos_z")
 # A signal the verdict reported as implausible counts as missing only when it carries LMU's own
 # verdict: those must never silently drop out. The geometric ones (surface types, track edge) may
 # legitimately be unusable on a track; they then only lower the evidence.
@@ -120,6 +141,8 @@ def _signal_findings(columns: Dict[str, np.ndarray], verdict: tl.Verdict, client
         return []
     unreliable = {f.source for f in verdict.findings if f.code == "signal_unreliable"}
     missing, empty, unreadable = [], [], []
+    distance = columns.get("lap_dist")
+    driven = float(np.nanmax(distance) - np.nanmin(distance)) if distance is not None and np.isfinite(distance).any() else 0.0
     for column in expected:
         values = columns.get(column)
         if values is None:
@@ -128,6 +151,9 @@ def _signal_findings(columns: Dict[str, np.ndarray], verdict: tl.Verdict, client
             empty.append(column)
         elif column in LMU_VERDICT_SIGNALS and column in unreliable:
             unreadable.append(column)
+    if driven > 1000.0 and not missing and not empty and all(
+            c in columns and float(np.nanmax(columns[c]) - np.nanmin(columns[c])) < 1.0 for c in POSITION_SIGNALS):
+        unreadable.extend(c for c in POSITION_SIGNALS if c in expected)      # the car never moved in the world
     if not (missing or empty or unreadable):
         return []
     return [_finding("signals_missing", detail={
@@ -295,12 +321,43 @@ def _whole_seconds(columns: Dict[str, np.ndarray], tail: int, lap_time, sector_t
     return [_finding("lap_time_whole_seconds", detail=detail)]
 
 
+def is_coarse(lap_time: float) -> bool:
+    """A reported time on whole seconds: LMU's fallback value, not a measured one."""
+    return abs(lap_time - round(lap_time)) < WHOLE_SECOND_TOLERANCE_S
+
+
+def time_limit(lap_time: float, tolerance_s: float) -> float:
+    return max(tolerance_s, COARSE_TIME_TOLERANCE_S) if is_coarse(lap_time) else tolerance_s
+
+
+def time_difference(clock: Optional[lap_trace.LapClock], lap_time, missing_s: float = 0.0) -> Optional[float]:
+    """Telemetry minus reported time in seconds, None when it cannot be told. `missing_s`: how long the
+    car needs from the last sample to where the known laps of this layout end."""
+    if clock is None or not isinstance(lap_time, (int, float)) or isinstance(lap_time, bool) or not lap_time > 0:
+        return None
+    if missing_s > 0:
+        clock = lap_trace.LapClock(clock.measured + missing_s, clock.shortest + missing_s,
+                                   max(clock.longest, clock.measured + missing_s), clock.end, clock.lead)
+    return clock.difference(float(lap_time))
+
+
+def _lap_time(clock, lap_time, tolerance_s: float, missing_s: float) -> List[tl.Finding]:
+    difference = time_difference(clock, lap_time, missing_s) if tolerance_s > 0 else None
+    if difference is None or abs(difference) <= time_limit(lap_time, tolerance_s):
+        return []
+    return [_finding("lap_time_mismatch", detail={
+        "lap_time": round(float(lap_time), 3), "telemetry_s": round(clock.measured + missing_s, 3),
+        "difference_s": round(difference, 3), "limit_s": round(time_limit(lap_time, tolerance_s), 3)})]
+
+
 def assess(columns: Dict[str, np.ndarray], verdict: tl.Verdict, *, client_version: Optional[str] = None,
            tail_samples: int = 0, plausible: bool = True, plausibility_reasons: Iterable[str] = (),
            reused_by_others: int = 0, inputs_version: Optional[int] = None,
-           known_inputs_version: int = 1, lap_time=None, sector_times=None) -> tl.Verdict:
+           known_inputs_version: int = 1, lap_time=None, sector_times=None,
+           time_tolerance_s: float = LAP_TIME_TOLERANCE_S, missing_s: float = 0.0,
+           compared: Iterable[Tuple[str, dict]] = ()) -> tl.Verdict:
     """Adds the decision layer's findings to `verdict` (in place) and its record (`decision`).
-    Returns the verdict."""
+    `compared`: what server/laps/lap_compare.py found, as (code, detail). Returns the verdict."""
     findings: List[tl.Finding] = []
     quality: dict = {}
     findings += _signal_findings(columns, verdict, client_version)
@@ -315,6 +372,11 @@ def assess(columns: Dict[str, np.ndarray], verdict: tl.Verdict, *, client_versio
         findings += _motion(t, d, v, quality)
         findings += _frozen(columns, tail_samples, quality)
     findings += _whole_seconds(columns, tail_samples, lap_time, sector_times)
+    clock = lap_trace.lap_clock(columns, tail_samples) if columns else None
+    if clock is not None:
+        quality["telemetry_s"] = round(clock.measured, 3)
+    findings += _lap_time(clock, lap_time, time_tolerance_s, missing_s)
+    findings += [_finding(code, detail=detail) for code, detail in compared]
     if reused_by_others:
         findings.append(_finding("telemetry_reused", detail={"other_drivers": int(reused_by_others)}))
     if isinstance(inputs_version, int) and inputs_version > known_inputs_version:

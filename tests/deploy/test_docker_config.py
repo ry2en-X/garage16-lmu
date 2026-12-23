@@ -39,15 +39,26 @@ def test_client_update_and_migration_settings_reach_the_server_container():
 def test_every_setting_documented_in_env_example_reaches_a_container():
     """V1.0.6: GARAGE16_DISCORD_INVITE_URL stood in .env.example since V1.0.4, but compose passed it to nobody — the footer
     link was missing whatever .env said. A new setting must arrive, or be listed here with the reason."""
-    tuning = {"GARAGE16_WORKERS",                                            # 1 on purpose: the rate limiter is per process
-              "GARAGE16_DB_POOL_SIZE", "GARAGE16_DB_MAX_OVERFLOW",           # tuning for a bigger server: add to compose then
-              "GARAGE16_RATELIMIT_REGISTER_MAX", "GARAGE16_RATELIMIT_REGISTER_WINDOW",
-              "GARAGE16_RATELIMIT_UPLOAD_MAX", "GARAGE16_RATELIMIT_UPLOAD_WINDOW"}
+    on_purpose = {"GARAGE16_WORKERS"}       # stays 1: the rate limiter and the analysis cache are per process
     passed = set()
     for service in COMPOSE["services"].values():
         passed |= set(service.get("environment") or {})
     documented = set(re.findall(r"^#?\s*(GARAGE16_[A-Z0-9_]+)=", ENV_EXAMPLE, re.MULTILINE))
-    assert documented - passed - tuning == set()
+    assert documented - passed - on_purpose == set()
+
+
+def test_the_defaults_in_compose_are_the_servers_own():
+    """V1.0.7: a limit that nobody set must stay what the code says."""
+    from server.core.config import Settings
+
+    env = COMPOSE["services"]["server"]["environment"]
+    settings = Settings()
+
+    def default(name):
+        return float(re.search(r":-([0-9.]+)\}\}$", env[f"GARAGE16_{name}"]).group(1))
+    assert (default("RATELIMIT_REGISTER_MAX"), default("RATELIMIT_REGISTER_WINDOW")) == settings.rate_limits["register"]
+    assert (default("RATELIMIT_UPLOAD_MAX"), default("RATELIMIT_UPLOAD_WINDOW")) == settings.rate_limits["upload"]
+    assert default("DB_POOL_SIZE") == settings.db_pool_size and default("DB_MAX_OVERFLOW") == settings.db_max_overflow
 
 
 def test_the_discord_invite_and_the_background_switches_reach_the_server():

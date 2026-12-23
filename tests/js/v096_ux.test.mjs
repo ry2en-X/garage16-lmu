@@ -1,7 +1,7 @@
 // V0.9.6 — overview & usability pass: grouped menu, self-hosted fonts, pages loaded on demand,
 // one row per lap in the record feeds, the dashboard cockpit (quick actions, lap filter without a
 // request), the team page order (folded settings, sections loaded in parallel), the account page
-// order (rarely needed parts folded), the lap picker grouped per track.
+// order (V1.0.9: five sections, credentials folded), the lap picker grouped per track.
 import { JSDOM } from "jsdom";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -19,7 +19,7 @@ for (const f of ["oswald-latin-wght.woff2", "ibm-plex-mono-latin-400.woff2", "OF
 assert.ok(html.includes("<title>Garage16 — Le Mans Ultimate telemetry &amp; leaderboards</title>"));   // V1.0.1: a descriptive title
 const shell = new JSDOM(html);
 const groups = [...shell.window.document.querySelectorAll("#navLinks .nav-group")].map((g) => [...g.querySelectorAll("a")].map((a) => a.dataset.route));
-assert.deepEqual(groups, [["dashboard", "teams"], ["analysis", "stints", "training"], ["leaderboard", "circuits"], ["account", "download", "setup", "legal"]], "the menu in groups (V1.0: + setup guide, legal)");
+assert.deepEqual(groups, [["dashboard", "teams"], ["analysis", "stints", "training"], ["leaderboard", "circuits", "drivers"], ["account", "download", "setup", "legal"]], "the menu in groups (V1.0: + setup guide, legal)");
 const router = readFileSync(new URL("../../web/js/core/router.js", import.meta.url), "utf-8");
 const routes = readFileSync(new URL("../../web/js/core/routes.js", import.meta.url), "utf-8");
 assert.ok(!/^import .*\.\/pages\//m.test(router) && !/^import .*pages\//m.test(routes), "no page module is imported up front");
@@ -136,12 +136,14 @@ app.innerHTML = "";
 const { renderAccount } = await import("../../web/js/pages/account.js");
 await renderAccount(app);
 await settle();
-const top = [...app.children].map((n) => n.tagName.toLowerCase() + (n.id ? `#${n.id}` : ""));
+const top = [...app.querySelector(".account").children].map((n) => n.tagName.toLowerCase() + (n.id ? `#${n.id}` : ""));
 assert.ok(app.querySelector(".account-profile").textContent.includes("Sign out"), "sign out at the top");
 assert.equal(app.querySelector("#accountAdvanced").open, false, "desktop-client credentials folded");
 assert.ok(app.querySelector("#accountAdvanced").textContent.includes("Desktop Client Credentials"));
-assert.ok(app.querySelector("#accountData").textContent.includes("Data & Privacy"));
-assert.ok(top.indexOf("details#accountAdvanced") > top.indexOf("div"), top.join(","));
+assert.ok(app.querySelector("#accountData").textContent.includes("Data and privacy"));
+// V1.0.9: five sections in a fixed order; the credentials are folded inside "My PCs"
+assert.deepEqual([...app.querySelectorAll(".account > section")].map((n) => n.id), ["accountProfile", "accountPcs", "accountConnections", "accountSecurity", "accountData"], top.join(","));
+assert.ok(app.querySelector("#accountPcs #accountAdvanced"));
 
 // ---------------------------------------------------------------- lap picker: per track, best marked
 app.innerHTML = "";

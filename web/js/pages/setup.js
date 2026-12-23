@@ -1,5 +1,5 @@
-// pages/setup.js — the step-by-step guide from "no account" to "first lap on the leaderboard"
-//. Public. The sign-up form sends new drivers here (#/setup?welcome=1), the download page
+// pages/setup.js — the step-by-step guide from "no account" to "first lap on the leaderboard".
+// Public. The sign-up form sends new drivers here (/setup?welcome=1), the download page
 // links here, and the desktop client's connect window opens it ("How do I set this up?").
 
 import { api } from "../core/api.js";
@@ -91,14 +91,14 @@ export async function renderSetup(container) {
       t("Enter the email and password of your Garage16 account and click \"Connect\"."),
     ]),
     el("div", { class: "notice" },
-      t("Several PCs (for example the sim rig and a laptop) can be connected at the same time. You see them under Account → Desktop client & sign-ins → Connected PCs, where you can also disconnect one.")),
+      t("Several PCs (for example the sim rig and a laptop) can be connected at the same time. You see them under Account → My PCs, where you can also disconnect one.")),
   ]));
 
   container.appendChild(step(5, t("Start Le Mans Ultimate and drive"), [
     list([
       t("Start Le Mans Ultimate as usual — the order does not matter, Garage16 waits for it."),
       t("The Garage16 window shows \"Connected to LMU shared memory\" as soon as you are on track."),
-      t("Drive. Every completed lap is uploaded automatically: green = valid, red = invalid (for example track limits)."),
+      t("Drive. Every completed lap is uploaded automatically. The window shows whether it is valid, invalid (for example track limits) or in review."),
       t("No internet for a moment? Your laps are kept on your PC and uploaded later."),
     ]),
   ]));
@@ -124,7 +124,8 @@ export async function renderSetup(container) {
     [t("\"Couldn't reach that server\""), t("Check your internet connection and that the server address is {0}.", [serverAddress()])],
     [t("The window stays at \"Waiting for LMU to start...\""), t("Le Mans Ultimate is not running yet, or its shared memory is switched off in the game settings.")],
     [t("No confirmation email"), t("Look in the spam folder. On the Account page you can send it again.")],
-    [t("A lap is red / invalid"), t("Garage16 checks every lap (track limits, data quality). Only valid laps count in the leaderboards; the reason is shown next to the lap.")],
+    [t("A lap is invalid"), t("Garage16 checks every lap (track limits, data quality). Only valid laps count in the leaderboards; the reason is shown next to the lap.")],
+    [t("A lap is \"in review\""), t("The automatic check was not certain, so an admin takes a look. The lap counts once it is approved. You do not need to do anything.")],
   ];
   container.appendChild(el("div", { class: "card setup-faq" }, problems.map(([q, a]) =>
     el("div", { class: "card-row setup-faq__row" }, [el("strong", {}, q), el("span", {}, a)]))));

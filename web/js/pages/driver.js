@@ -8,9 +8,11 @@ import { el, formatLapTime, formatDate, recordTypeLabel, roleLabel } from "../co
 import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { link } from "../core/link.js";
+import { classDot } from "../core/class_mark.js";
 import { copyLinkButton } from "../core/copy_link.js";
 import { setTitle } from "../core/router.js";
 import { progressSection } from "./driver_progress.js";
+import { helpNote } from "../analysis/help.js";
 export async function renderDriverProfile(container, driverId) {
   let profile;
   try {
@@ -30,12 +32,21 @@ export async function renderDriverProfile(container, driverId) {
 
   // --- Statistics ---
   // V1.0.5 WP-E: "Laps" was the number of OFFICIAL laps — the API shows all uploaded ones. Say which is which.
+  // V1.0.9: uploaded = valid + invalid + in review, for everyone to see; an older server (no laps_review) keeps the
+  // official laps with "uploaded · valid"
+  const figures = lapFigures(profile);
   container.appendChild(
-    el("div", { class: "card", style: "display:flex; gap:24px; flex-wrap:wrap;" }, [
-      _stat(profile.total_laps, t("Official laps"), officialLapsHelp(profile), lapsDetail(profile)),
-      _stat(profile.tracks_driven, t("Tracks")),
-      _stat(profile.cars_driven, t("Cars")),
-      _stat(profile.personal_records.length, t("Personal Records")),
+    el("div", { class: "card driver-stats" }, [
+      figures
+        ? el("div", { class: "driver-stats__row driver-stats__laps" }, figures.map(([key, value, label]) => _stat(value, label, null, null, key)))
+        : null,
+      figures ? helpNote(lapFiguresHelp(), { className: "driver-stats__help" }) : null,
+      el("div", { class: "driver-stats__row" }, [
+        figures ? null : _stat(profile.total_laps, t("Official laps"), officialLapsHelp(), lapsDetail(profile)),
+        _stat(profile.tracks_driven, t("Tracks")),
+        _stat(profile.cars_driven, t("Cars")),
+        _stat(profile.personal_records.length, t("Personal Records")),
+      ]),
     ])
   );
 
@@ -71,8 +82,8 @@ export async function renderDriverProfile(container, driverId) {
   container.appendChild(renderActivityList(profile.recent_activity, { limit: 15 }));
 }
 
-function _stat(value, label, help, detail) {
-  return el("div", { style: "min-width:90px;" }, [
+function _stat(value, label, help, detail, key) {
+  return el("div", { style: "min-width:90px;", ...(key ? { "data-stat": key } : {}) }, [
     el("div", { style: "font-size:1.6em; font-weight:700;" }, String(value)),
     el("div", { class: "subtitle", title: help || null }, help ? `${label} ?` : label),
     detail ? el("div", { class: "subtitle", style: "font-size:0.85em;" }, detail) : null,
@@ -82,6 +93,20 @@ function _stat(value, label, help, detail) {
 // V1.0.5 WP-E: what "official" means, and (where the profile says so) how many laps were uploaded / valid
 export function officialLapsHelp() {
   return t("Official laps are valid laps that LMU and the server accepted and that no admin is holding back. Only they count for leaderboards and records.");
+}
+
+export function lapFigures(profile) {
+  if (!Number.isFinite(profile.laps_review)) return null;
+  return [
+    ["uploaded", profile.laps_all, t("Uploaded")],
+    ["valid", profile.laps_accepted, t("Valid")],
+    ["invalid", profile.laps_invalid, t("Invalid")],
+    ["review", profile.laps_review, t("In review")],
+  ];
+}
+
+export function lapFiguresHelp() {
+  return t("Valid laps count for leaderboards and records, invalid laps do not. A lap in review waits for an admin's decision and is in neither number. A few older laps in review still count on the leaderboards until then.");
 }
 
 export function lapsDetail(profile) {
@@ -136,7 +161,7 @@ export function recordRow(r) {
   const livery = r.car_name && r.car_name !== model ? r.car_name : null;
   return el("tr", {}, [
     el("td", {}, [el("div", {}, model), livery ? el("div", { class: "subtitle", style: "font-size:0.8em; margin:0;" }, livery) : null]),
-    el("td", {}, r.car_class || "—"),
+    el("td", {}, classDot(r.car_class)),
     el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time))),
     gapCell(r),
     el("td", {}, formatDate(r.set_at)),

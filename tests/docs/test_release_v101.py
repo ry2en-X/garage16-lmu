@@ -81,7 +81,7 @@ def test_the_legal_texts_are_dated_like_the_terms_version():
     assert f'export const DATE = "{day}. {german_months[month - 1]} {year}";' in _read("web/js/legal/de.js")
     assert f'export const DATE = "{day} {english_months[month - 1]} {year}";' in _read("web/js/legal/en.js")
     for text in (_read("web/js/legal/de.js"), _read("web/js/legal/en.js")):
-        assert "Verbundene PCs" in text or "Connected PCs" in text
+        assert "Meine PCs" in text or "My PCs" in text   # V1.0.9: the account page's new names
 
 
 def test_the_pages_are_served_with_security_headers_and_without_inline_scripts():

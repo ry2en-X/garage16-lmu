@@ -53,7 +53,16 @@ TARGETS = {
     # The lap decision, integrity, quarantine, upload limits, which laps count
     "lap_decision": ("server/laps/lap_decision.py",
                      ["expected_signals", "evidence_level", "_signal_findings", "_fresh", "_quality", "_motion", "_frozen", "assess"],
-                     ["tests/laps/test_decision_units.py", "tests/laps/test_trackcheck_reference.py", "tests/laps/test_decision.py"]),
+                     ["tests/laps/test_decision_units.py", "tests/laps/test_trackcheck_reference.py", "tests/laps/test_decision.py",
+                      "tests/laps/test_v109_lap_time.py"]),
+    # V1.0.9: how long a lap really took, and the comparison with stored laps
+    "lap_time": ("server/laps/lap_decision.py", ["is_coarse", "time_limit", "time_difference", "_lap_time"],
+                 ["tests/laps/test_v109_exact.py"]),
+    "lap_clock": ("server/laps/lap_trace.py", ["difference", "_hidden_seconds", "lap_clock"],
+                  ["tests/laps/test_v109_exact.py"]),
+    "lap_compare": ("server/laps/lap_compare.py", ["usual", "_basis", "_witness", "missing_seconds", "_length", "_path", "_sectors", "_car",
+                                                   "similarity", "_copy"],
+                    ["tests/laps/test_v109_exact.py", "tests/laps/test_v109_compare.py"]),
     "decision_status": ("server/laps/lap_check.py", ["is_valid", "review_status", "status", "_link"],
                         ["tests/laps/test_decision.py", "tests/laps/test_track_limits.py", "tests/laps/test_revalidation.py"]),
     "integrity": ("server/laps/integrity.py", ["check_mac", "verify", "resolve_inside_storage", "quarantine", "release"],
@@ -67,14 +76,24 @@ TARGETS = {
 # (target, function, mutation description) -> why the change cannot alter behaviour
 EQUIVALENT = {
     # lap_decision: float tolerances, and guards that the frames before them make unreachable
-    ("lap_decision", "_fresh", "line 156: > -> >="): "with one finite frame idx[1:] is empty: the assignment is a no-op either way",
-    ("lap_decision", "_fresh", "line 157: > -> >="): "two frames exactly 1e-9 s apart do not occur",
-    ("lap_decision", "_quality", "line 168: > -> >="): "fresh frames strictly increase, so with >= 2 of them the duration is > 0",
-    ("lap_decision", "_quality", "line 168: 0.0 -> 1.0"): "unreachable for the same reason (duration > 0)",
-    ("lap_decision", "_motion", "line 191: > -> >="): "a distance update of exactly 1e-6 m does not occur",
-    ("lap_decision", "_motion", "line 193: 0.0 -> 1.0"): "rows with an unknown speed are excluded from every compared segment (`known`)",
-    ("lap_decision", "_motion", "line 194: 0.0 -> 1.0"): "a constant offset of the running sum cancels in cum[b] - cum[a]",
-    ("lap_decision", "_motion", "line 212: > -> >="): "|ratio - 1| is a multiple of 2^-53 and never exactly the float 0.05",
+    # V1.0.9: float limits that are never met exactly, and zeros that add nothing
+    ("lap_time", "is_coarse", "line 326: < -> <="): "a time exactly 0.0005 s off a whole second does not occur as a float",
+    ("lap_time", "time_difference", "line 338: > -> >="): "0 missing seconds move nothing",
+    ("lap_time", "time_difference", "line 339: + -> -"): "the moved clock's `measured` is not read, only its range",
+    ("lap_clock", "difference", "line 73: < -> <="): "at the edge of the range the difference is 0 either way",
+    ("lap_clock", "difference", "line 75: > -> >="): "at the edge of the range the difference is 0 either way",
+    ("lap_clock", "_hidden_seconds", "line 83: >= -> >"): "without samples after the lap `after` is empty: 0 either way",
+    ("lap_clock", "lap_clock", "line 98: 0 -> 1"): "an end of 1 instead of 0 is below the 3 samples as well",
+    ("lap_clock", "lap_clock", "line 111: > -> >="): "0 metres are 0 seconds",
+    ("lap_clock", "lap_clock", "line 113: < -> <="): "at exactly the standing speed the first sample already moves: 0 s standing",
+    ("lap_decision", "_fresh", "line 182: > -> >="): "with one finite frame idx[1:] is empty: the assignment is a no-op either way",
+    ("lap_decision", "_fresh", "line 183: > -> >="): "two frames exactly 1e-9 s apart do not occur",
+    ("lap_decision", "_quality", "line 194: > -> >="): "fresh frames strictly increase, so with >= 2 of them the duration is > 0",
+    ("lap_decision", "_quality", "line 194: 0.0 -> 1.0"): "unreachable for the same reason (duration > 0)",
+    ("lap_decision", "_motion", "line 217: > -> >="): "a distance update of exactly 1e-6 m does not occur",
+    ("lap_decision", "_motion", "line 219: 0.0 -> 1.0"): "rows with an unknown speed are excluded from every compared segment (`known`)",
+    ("lap_decision", "_motion", "line 220: 0.0 -> 1.0"): "a constant offset of the running sum cancels in cum[b] - cum[a]",
+    ("lap_decision", "_motion", "line 238: > -> >="): "|ratio - 1| is a multiple of 2^-53 and never exactly the float 0.05",
     # _crossing: the caller passes i = the first sample at/above the threshold, so values[i-1] is
     # below it and values[i] above it — these guards only protect against a broken call
     ("crossings", "_crossing", "line 143: >= -> >"): "values[i-1] == threshold cannot happen (i is the FIRST sample at/above it)",

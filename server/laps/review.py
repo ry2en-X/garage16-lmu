@@ -84,7 +84,7 @@ def apply_review(db: Session, lap: Lap, decision: str, note: str = "", *, actor:
         lap.invalid_reason = [f"admin review: {note}" if note else "admin review: track limits"]
     verdict = dict(lap.validation or {})
     verdict["review"] = {"decision": decision, "note": note or None, "at": datetime.now(timezone.utc).isoformat(),
-                         **(review_extra or {})}
+                         "records": [e.record_type for e in records], **(review_extra or {})}
     lap.validation = verdict
     db.add(lap)
     audit.append(db, "lap.reviewed", actor=actor, lap_id=lap.id, driver_id=lap.driver_id,
@@ -117,6 +117,43 @@ def decide_many(db: Session, lap_ids: Sequence[int], decision: str, note: str = 
             except ReviewError as exc:
                 skipped.append({"lap_id": lap_id, "reason": exc.code.lower()})
     return {"done": done, "skipped": skipped, "records": records}
+
+
+# ---------------------------------------------------------------- the driver's own news (desktop client)
+
+NEWS_LAG_S = 60          # a decision gets its time shortly before its commit: only what is older than this is told
+NEWS_LAPS = 1000         # decided laps looked at, newest first
+
+
+def _moment(text) -> Optional[datetime]:
+    try:
+        at = datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def review_news(db: Session, driver_id: int, since: Optional[str], now: Optional[datetime] = None) -> dict:
+    """V1.0.7: the driver's open laps (their number) and the decisions in (since, until]. Without a usable `since`
+    only the starting point `until` is given, so that a new client is not told months of old decisions."""
+    until = (now or datetime.now(timezone.utc)) - timedelta(seconds=NEWS_LAG_S)
+    waiting = db.query(sa.func.count(Lap.id)).filter(Lap.driver_id == driver_id, Lap.review_status.in_(OPEN_STATES)).scalar() or 0
+    start = _moment(since) if since else None
+    decisions = []
+    if start is not None:
+        rows = (db.query(Lap.id, Lap.lap_number, Lap.track_name, Lap.lap_time, Lap.validation)
+                .filter(Lap.driver_id == driver_id, Lap.review_status.in_(("cleared", "invalidated")))
+                .order_by(Lap.id.desc()).limit(NEWS_LAPS).all())
+        for row in rows:
+            entry = row.validation.get("review") if isinstance(row.validation, dict) else None
+            at = _moment(entry.get("at")) if isinstance(entry, dict) else None
+            if at is not None and start < at <= until:
+                records = entry.get("records") if isinstance(entry.get("records"), list) else []
+                decisions.append((at, {"lap_id": row.id, "decision": entry.get("decision"), "at": at.isoformat(),
+                                       "lap_number": row.lap_number, "track_name": row.track_name, "lap_time": row.lap_time,
+                                       "garage16_best": "WR" in records, "personal_best": "PR" in records}))
+        until = max(until, start)        # never backwards
+    return {"waiting": waiting, "until": until.isoformat(), "decisions": [d for _, d in sorted(decisions, key=lambda x: (x[0], x[1]["lap_id"]))]}
 
 
 # ---------------------------------------------------------------- groups

@@ -67,10 +67,10 @@ def test_line_offset_is_zero_for_the_same_line_and_signed_inside_positive():
 
 def test_compare_returns_the_offset_and_the_pair_channel(client):
     me = register(client, "Line")
-    a = upload_df(client, me, clean_lap(seed=3), lap_number=1, recorded_at=1_700_000_000)["lap_id"]
+    a = upload_df(client, me, clean_lap(seed=3), lap_number=1, recorded_at=1_700_000_000, driven=False)["lap_id"]
     shifted = clean_lap(seed=3)
     shifted["pos_x"] = shifted["pos_x"] + 1.5   # 1.5 m toward the loop's centre on the first straight
-    b = upload_df(client, me, shifted, lap_number=2, recorded_at=1_700_000_100)["lap_id"]
+    b = upload_df(client, me, shifted, lap_number=2, recorded_at=1_700_000_100, driven=False)["lap_id"]
     body = client.get(COMPARE, params={"lap_a": a, "lap_b": b, "channels": "speed,line_offset"},
                       headers=headers(me)).json()
     offset = np.array([np.nan if v is None else v for v in body["map"]["offset_b"]], dtype=float)
@@ -169,7 +169,7 @@ def test_insights_measure_pit_lane_refuelling_and_tyre_change():
     wear[970:] = 1.0                               # new tyre fitted
     cols = _columns(n, speed=speed, in_pits=in_pits, fuel=fuel, wear_fl=wear, wear_fr=wear, wear_rl=wear, wear_rr=wear)
     stats = lap_insights.compute(cols, lap_time=100.0)
-    assert stats["version"] == lap_insights.INSIGHTS_VERSION == 7   # 4; 5 (speed gaps on the distance axis); 6 (V1.0.5 no corner at the lap ends); 7 (V1.0.6 lock-up spots per lap)
+    assert stats["version"] == lap_insights.INSIGHTS_VERSION == 8   # 8: V1.0.9 comparison figures; 4; 5 (speed gaps on the distance axis); 6 (V1.0.5 no corner at the lap ends); 7 (V1.0.6 lock-up spots per lap)
     assert stats["pit"]["ends_in_pits"] is True and stats["pit"]["starts_in_pits"] is False
     assert stats["pit"]["stationary_s"] == pytest.approx(4.0, abs=0.3)
     assert stats["fuel_added_l"] == pytest.approx(40.0, abs=0.6)

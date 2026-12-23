@@ -37,6 +37,10 @@ nutzbar (503 sonst) · `warnings` darin: `MAINTENANCE` (Backup läuft), `DISK_LO
    * `401 Signature verification failed` — Client-Geheimnis passt nicht (nach Schlüsselwechsel ohne
      Punkt 8, oder Konto zurückgesetzt) → Fahrer: Client einmal mit `--reconfigure` starten und neu anmelden (holt ein neues Geheimnis).
    * `413` — Datei zu groß (`GARAGE16_MAX_UPLOAD_BYTES`).
+   * `503 UPLOADS_BUSY` / `429 TOO_MANY_UPLOADS` (V1.0.9) — zu viele Uploads gleichzeitig, insgesamt / von einem
+     Fahrer; der Client wiederholt von selbst. Kommt es ständig vor: `GARAGE16_UPLOAD_MAX_CONCURRENT` /
+     `GARAGE16_UPLOAD_MAX_PER_DRIVER` anheben. Je Fahrer und Grund steht höchstens eine Zeile pro Minute in der Liste.
+   * `408` (V1.0.9) — der Upload blieb stehen oder dauerte länger als `GARAGE16_UPLOAD_TIMEOUT_S`; der Client wiederholt.
    * `500` — Serverfehler: die Request-ID im Log zeigt den Stacktrace.
 
 **Sicher:** nichts löschen; der Client hält jede nicht angenommene Runde.
@@ -140,6 +144,11 @@ und pro Fahrer. Teilen sich viele Fahrer eine Adresse (LAN-Party), die passende 
 anheben (`GARAGE16_RATELIMIT_<BUCKET>_MAX`, Liste in `docs/DEPLOYMENT.md`) und `up -d server`. Hinter dem Tunnel
 zählt die Adresse, die Cloudflare gesehen hat — nicht die des Tunnels.
 
+**„Too many wrong admin tokens" im Admin-Bereich (V1.0.9):** Von deiner Adresse kamen zu viele falsche Admin-Token. Nach
+höchstens 15 Minuten geht es weiter (sofort: `sudo docker compose restart server`). Ein Token ab 32 Zeichen ist davon nie
+betroffen. Im Server-Log steht zu jedem Fehlversuch die Adresse, nie das Token:
+`sudo docker compose logs server | grep "wrong admin token"`.
+
 ## 10. Daten eines Fahrers löschen (DSGVO)
 
 Selbst: Konto → Daten & Datenschutz → Konto löschen. Admin: Admin → Fahrer → Löschen (gehört er einem
@@ -208,6 +217,16 @@ Befunden: was, wo in der Runde, aus welchem Signal.
 * **Analysieren** öffnen und die Stelle ansehen (Tempo, Position, Linie, Datenqualität-Kachel).
 * „Datei von einem anderen Fahrer hochgeladen“ (`telemetry_reused`): fast immer eine kopierte Runde.
   Im Audit (`kind lap.accepted`, gleiche sha256) steht, wer sie zuerst hatte.
+* „Rundenzeit passt nicht zur Telemetrie“ (`lap_time_mismatch`, V1.0.9): Die Aufzeichnung dauert spürbar länger
+  oder kürzer als die gemeldete Zeit. Ist sie länger, wurde die Zeit fast immer verändert. Passiert es bei vielen
+  Fahrern, ist die Grenze zu eng: `python -m server.ops.check_lap_integrity` zeigt die Verteilung (liest nur), dann
+  `GARAGE16_LAP_TIME_TOLERANCE_S` anpassen.
+* „Fast identisch mit einer gespeicherten Runde“ (`telemetry_near_copy`, V1.0.9): die genannte Runde daneben öffnen
+  (Vergleichen). Liegen Linie und Tempo aufeinander, ist es eine Kopie. Ehrliche Ausnahme: Zwei Fahrer teilen sich
+  im Rennen ein Auto und beide PCs zeichnen dieselbe Runde auf. Sie gehört dem, der gefahren ist.
+* Länge, Position, Sektorzeiten oder Auto passen nicht (`track_length_mismatch`, `track_path_mismatch`,
+  `sector_times_mismatch`, `car_signals_mismatch`, V1.0.9): **nach einem LMU-Update** kann sich Strecke oder Auto wirklich
+  geändert haben. Dann genügt es, eine ehrliche Runde mit „Runde zählt“ freizugeben: ab da gilt der neue Wert als bekannt.
 * Datenqualität (Lücke, Frames/s, Sprung, wiederholte Samples): Aufzeichnungsproblem ODER
   Manipulation — bei einem Fahrer, dem das öfter passiert, mit ihm reden (Client-Log, PC-Last).
 * Fehlende Signale bei Client 0.9.4: die Datei wurde verändert (der Client schreibt sie immer).
@@ -306,3 +325,28 @@ Verdacht auf Manipulation zusätzlich Runbook 14. Abschalten: `GARAGE16_NEW_DRIV
   Laptop): `sudo docker compose exec -T db psql -U garage16 -d garage16 -c "UPDATE device_tokens SET revoked_at = now() WHERE driver_id = <ID> AND revoked_at IS NULL;"` — trennt alle PCs dieses
   Fahrers; er verbindet sich danach mit E-Mail und Passwort neu (Passwort dabei ändern lassen).
 
+## 22. Der Alarm meldet ein Backup-Problem (V1.0.9)
+
+**Erkennen:** Discord-Meldung „Backup fehlgeschlagen“, „Das letzte Backup ist zu alt“ oder „kein Backup gemeldet“ (`docs/ADMIN_GUIDE.md`,
+Kapitel 13).
+
+1. **Ist die USB-Platte da und frei?** `df -h /volumeUSB2/usbshare`
+2. **Zeigt die Aufgabe auf den richtigen Ordner?** DSM → Systemsteuerung → Aufgabenplaner → Garage16-Backup → Befehl: Es muss der Ordner der
+   laufenden Version sein. Skripte vor V1.0.9 hinterlegen kein Ergebnis; das Backup ist dann vielleicht in Ordnung, der Alarm weiß es nur nicht.
+3. **Von Hand starten** und die Ausgabe lesen: `sudo ./scripts/ops/backup.sh /volumeUSB2/usbshare/garage16-backups`. Endet es mit „Done: …“, kommt
+   nach spätestens zwei Minuten die Entwarnung.
+4. Was zuletzt hinterlegt wurde (Zeit in Sekunden seit 1970, dahinter der Grund):
+   ```
+   sudo docker compose exec -T server sh -c 'cat /data/telemetry/.garage16-backup-ok /data/telemetry/.garage16-backup-failed'
+   ```
+
+## 23. Der eigene Datenbank-Zugang des Bots (V1.0.9)
+
+Nur mit `GARAGE16_BOT_DB_PASSWORD` in der `.env` (`docs/ADMIN_GUIDE.md`, Kapitel 6). Der Server richtet die Rolle `garage16_bot` bei jedem Start ein,
+auch nach einer Migration oder einem Restore.
+
+- **Neu einrichten von Hand** (macht dasselbe wie der Start):
+  `RUN_IN_SERVER python -m server.ops.bot_role --apply`
+- **Meldet das einen Fehler**, bleibt die Datenbank, wie sie war. Schnellster Weg zurück: die Zeile aus der `.env` löschen und
+  `sudo docker compose --profile tunnel up -d`. Der Bot nutzt dann wieder den Zugang des Servers.
+- **Rolle ganz entfernen**, nachdem die Zeile gelöscht ist: `RUN_IN_SERVER python -m server.ops.bot_role --remove`

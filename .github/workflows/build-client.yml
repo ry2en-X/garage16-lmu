@@ -37,8 +37,13 @@ jobs:
     needs: version
     uses: ./.github/workflows/ci.yml
 
+  # V1.0.7: the client on a real Windows (shared memory, one start only, encrypted login, window)
+  client-windows:
+    needs: version
+    uses: ./.github/workflows/client-windows.yml
+
   windows:
-    needs: tests
+    needs: [tests, client-windows]
     runs-on: windows-latest
     strategy:
       fail-fast: false

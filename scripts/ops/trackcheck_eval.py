@@ -11,9 +11,11 @@ Precision, recall, false-positive and false-negative rate of the lap decision
         --json FILE / --markdown FILE write the results; --quick runs the curated cases only.
 
     python -m scripts.ops.trackcheck_eval --labels labels.csv
-        REAL laps from the database, labelled by a person (docs/NAS_MESSUNGEN.md):
-        CSV with the columns lap_id,label[,note] — label "clean" or "violation" (anything else is
-        skipped and listed). Every lap is judged again with the current rules from its stored file
+        REAL laps from the database, labelled by a person (docs/NAS_MESSUNGEN.md, Teil D; the list to
+        fill in is docs/trackcheck_labels_vorlage.csv). "-" reads the list from stdin. V1.0.9: columns
+        Runde;Einstufung;Bemerkung with "sauber" or "über der Linie" as Excel saves them, or as before
+        lap_id,label[,note] with "clean" or "violation" (read_labels). Whatever cannot be used is
+        skipped and listed. Every lap is judged again with the current rules from its stored file
         and check inputs (nothing is changed), and its stored verdict is reported next to it.
 
 Definitions (positive = the label says "violation"):
@@ -34,7 +36,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -87,7 +91,8 @@ def judge_synthetic(scenarios):
         check, lap, _df = judge(sc)
         manipulated = bool(sc.manipulations) or sc.frame_hz < 10 or (sc.drop is not None and sc.drop[1] > 1.0)
         rows.append({"name": sc.name, "label": lap.label, "status": check.status, "expected": sc.expected,
-                     "manipulated": manipulated and "duplicate_rows" not in sc.manipulations and "drop_093" not in sc.manipulations,
+                     "manipulated": manipulated and "duplicate_rows" not in sc.manipulations and "drop_093" not in sc.manipulations
+                     and "late_start" not in sc.manipulations,
                      "codes": [f.code for f in check.verdict.findings if f.severity != "info"]})
     return rows
 
@@ -130,6 +135,76 @@ def markdown(title: str, summary: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+# What a person may write (folded: lower case, umlauts and ß spelled out, single spaces)
+LABELS = {"clean": "clean", "sauber": "clean", "violation": "violation", "ueber der linie": "violation", "uber der linie": "violation",
+          "ueber linie": "violation", "verstoss": "violation"}
+COLUMNS = {"lap_id": "lap", "runde": "lap", "runden-id": "lap", "label": "label", "einstufung": "label", "note": "note", "bemerkung": "note"}
+
+
+def _fold(text) -> str:
+    text = re.sub(r"\s+", " ", (text or "").strip().lower())
+    for a, b in (("a\u0308", "ä"), ("o\u0308", "ö"), ("u\u0308", "ü"), ("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        text = text.replace(a, b)
+    return text.strip(" .\"'")
+
+
+def read_labels(data: bytes):
+    """([(lap id, "clean" | "violation", note)], [(what was written, why it is skipped)]). Excel saves a German
+    list with semicolons and either as UTF-8 with a BOM or in the Windows code page; both are read, commas and tabs too.
+    A lap may be written as its number or as the address of its analysis page. ValueError: not such a list at all."""
+    for encoding in ("utf-16",) if data[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1252"):
+        try:
+            text = data.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise ValueError("die Datei ist keine Textdatei (in Excel als CSV speichern)")
+    lines = text.splitlines(keepends=True)
+    while lines and (not lines[0].strip(" ;,\t\r\n") or lines[0].lower().startswith("sep=")):
+        lines.pop(0)
+    head = lines[0] if lines else ""
+    delimiter = max(";,\t", key=head.count)
+    table = csv.reader(io.StringIO("".join(lines), newline=""), delimiter=delimiter)
+    names = [COLUMNS.get(_fold(name)) for name in next(table, [])]
+    if "lap" not in names or "label" not in names:
+        raise ValueError("die erste Zeile muss Runde;Einstufung;Bemerkung heißen (Vorlage: docs/trackcheck_labels_vorlage.csv)")
+    found, skipped = {}, []
+    for cells in table:
+        row = {name: cell.strip() for name, cell in zip(names, cells) if name}
+        lap, label, note = row.get("lap", ""), row.get("label", ""), row.get("note", "")
+        if not (lap or label) or lap.lower().startswith("beispiel"):
+            continue
+        number = re.fullmatch(r"#?(\d{1,9})|.*/analysis/(\d{1,9})(?:[/?#].*)?", lap)
+        if number is None:
+            skipped.append((lap or "(leer)", "keine Runden-Nummer"))
+            continue
+        lap_id = int(number.group(1) or number.group(2))
+        verdict = LABELS.get(_fold(label))
+        if verdict is None:
+            skipped.append((lap_id, f"Einstufung {label!r}: nur 'sauber' oder 'über der Linie'" if label else "noch nicht eingestuft"))
+        elif lap_id not in found:
+            found[lap_id] = (lap_id, verdict, note)
+        elif found[lap_id] is not None and found[lap_id][1] != verdict:
+            skipped.append((lap_id, "zweimal mit verschiedener Einstufung"))
+            found[lap_id] = None            # contradicting: neither counts
+    return [r for r in found.values() if r is not None], skipped
+
+
+def in_words(rows, skipped) -> str:
+    """The result for the person who filled in the list (German, like the guide)."""
+    lines = [f"Ausgewertet: {len(rows)} Runden" + (f", ausgelassen: {len(skipped)}" if skipped else "") + "."]
+    for label, wrong, right, name, bad in (("clean", ("review", "invalid"), ("valid",), "Sauber", "trotzdem in die Prüfung oder ungültig"),
+                                           ("violation", ("valid",), ("review", "invalid"), "Über der Linie", "nicht erkannt")):
+        mine = [r for r in rows if r["label"] == label]
+        missed = [r for r in mine if r["status"] in wrong]
+        lines.append(f"{name}: {len(mine)} Runde{'' if len(mine) == 1 else 'n'}, {sum(r['status'] in right for r in mine)} richtig, {len(missed)} {bad}"
+                     + (": " + ", ".join(str(r["lap_id"]) for r in missed) if missed else "") + ".")
+    if len(rows) < 20:
+        lines.append("Weniger als 20 Runden: Die Quoten unten sagen noch wenig.")
+    return "\n".join(lines) + "\n"
+
+
 def real_labels(path: Path):
     from types import SimpleNamespace
 
@@ -138,38 +213,28 @@ def real_labels(path: Path):
     from server.laps.lap_check import check_lap, inputs_for_lap
     from server.core.models import Lap
 
-    rows, skipped = [], []
-    with path.open(encoding="utf-8") as handle:
-        wanted = [r for r in csv.DictReader(handle)]
+    rows = []
+    wanted, skipped = read_labels(sys.stdin.buffer.read() if str(path) == "-" else path.read_bytes())
     with SessionLocal() as db:
-        for r in wanted:
-            label = (r.get("label") or "").strip().lower()
-            try:
-                lap_id = int(r.get("lap_id", ""))
-            except ValueError:
-                skipped.append((r.get("lap_id"), "lap_id is not a number"))
-                continue
-            if label not in ("clean", "violation"):
-                skipped.append((lap_id, f"label {label!r} is neither clean nor violation"))
-                continue
+        for lap_id, label, note in wanted:
             lap = db.get(Lap, lap_id)
             if lap is None:
-                skipped.append((lap_id, "no such lap"))
+                skipped.append((lap_id, "diese Runde gibt es nicht"))
                 continue
             checked = integrity.verify(lap)
             if not checked.ok:
-                skipped.append((lap_id, f"file failed its integrity check: {checked.status}"))
+                skipped.append((lap_id, f"die Telemetrie-Datei fehlt oder ist beschädigt ({checked.status})"))
                 continue
             path_ok, _ = integrity.resolve_inside_storage(lap.telemetry_path)
             inputs = inputs_for_lap(lap)
             meta = SimpleNamespace(track_name=lap.track_name, lap_time=lap.lap_time, sector_times=lap.sector_times or [],
                                    sample_count=lap.sample_count, tail_samples=None, game_lap_state=None, lap_report=None,
                                    track_grip_level=None, fixed_setup=None, track_limits_steps_per_point=None,
-                                   track_limits_steps_per_penalty=None)
+                                   track_limits_steps_per_penalty=None, lap_context=lap.lap_context)
             check = check_lap(db, path_ok, meta, client_valid=bool(inputs.get("client_valid", True)), exclude_lap_id=lap.id,
-                              inputs=inputs, client_version=lap.client_version)
+                              inputs=inputs, client_version=lap.client_version, driver_id=lap.driver_id, car_model=lap.car_model)
             stored = "invalid" if not lap.is_valid else ((lap.validation or {}).get("status") or "valid")
-            rows.append({"name": f"lap {lap_id} {lap.track_name} {r.get('note', '')}".strip(), "lap_id": lap_id,
+            rows.append({"name": f"lap {lap_id} {lap.track_name} {note}".strip(), "lap_id": lap_id,
                          "label": label, "status": check.status, "stored_status": stored,
                          "codes": [f.code for f in check.verdict.findings if f.severity != "info"]})
         db.rollback()          # nothing is ever written
@@ -178,21 +243,28 @@ def real_labels(path: Path):
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--labels")
+    parser.add_argument("--labels", metavar="FILE", help="a filled-in docs/trackcheck_labels_vorlage.csv; - = stdin")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--json")
     parser.add_argument("--markdown")
     args = parser.parse_args(argv)
 
     if args.labels:
-        rows, skipped = real_labels(Path(args.labels))
+        try:
+            rows, skipped = real_labels(Path(args.labels))
+        except (OSError, ValueError) as exc:
+            print(f"Die Liste kann nicht gelesen werden: {exc}", file=sys.stderr)
+            return 2
+        if not rows:
+            print("Keine Runde zum Auswerten. " + "; ".join(f"{a}: {b}" for a, b in skipped), file=sys.stderr)
+            return 1
         result = {"source": "real laps (labelled)", "current_rules": summarize(rows),
                   "stored_verdicts": summarize([{**r, "status": r["stored_status"]} for r in rows]),
                   "rows": rows, "skipped": skipped}
-        text = (markdown(f"Real laps, current rules (n = {len(rows)})", result["current_rules"])
+        text = (in_words(rows, skipped) + "\n" + markdown(f"Real laps, current rules (n = {len(rows)})", result["current_rules"])
                 + "\n" + markdown("Real laps, verdicts stored at upload", result["stored_verdicts"]))
         if skipped:
-            text += "\nSkipped: " + "; ".join(f"{a}: {b}" for a, b in skipped) + "\n"
+            text += "\nAusgelassen: " + "; ".join(f"{a}: {b}" for a, b in skipped) + "\n"
     else:
         from tests.helpers.trackcheck_cases import cases
 

@@ -33,9 +33,10 @@ Limits are configured via settings.rate_limits (see config.py) as
 from __future__ import annotations
 
 import hashlib
+import math
 import threading
 import time
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 from fastapi import HTTPException, Request, status
 
@@ -103,16 +104,38 @@ def count_key(bucket: str, key: str) -> None:
     _check(bucket, _key_digest(key), max_requests, window_seconds)
 
 
+def _refusal(bucket: str, key: str, message: Optional[str] = None) -> HTTPException:
+    """429 with the seconds until `key`'s window ends (V1.0.9: Retry-After, the desktop client waits that long)."""
+    now = time.monotonic()
+    with _lock:
+        start, _count, window = _buckets.get((bucket, key), (now, 0, 1.0))
+    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, message or f"Rate limit exceeded for '{bucket}'. Try again later.",
+                         headers={"Retry-After": str(max(1, math.ceil(start + window - now)))})
+
+
+def key_refusal(bucket: str, key: str, message: str) -> HTTPException:
+    """The 429 for a key that key_blocked() reported."""
+    return _refusal(bucket, _key_digest(key), message)
+
+
 def limit_key(bucket: str, key: str) -> None:
     """Limits by anything else than IP or driver — the email address a sign-in, a password
     reset or a sign-up names. Brute force spread over many IP addresses against ONE account is then
     still capped. Raises 429 like the dependency. `key` is hashed so no address sits in memory."""
     max_requests, window_seconds = settings.rate_limits.get(bucket, (60, 60.0))
     if not _check(bucket, _key_digest(key), max_requests, window_seconds):
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Rate limit exceeded for '{bucket}'. Try again later.",
-        )
+        raise _refusal(bucket, _key_digest(key))
+
+
+def enforce(request: Request, bucket: str, per_driver: bool = False) -> None:
+    """Counts this request in `bucket` by IP (and by driver, once request.state.driver_id is known) and raises 429
+    when one of them is used up. The body of rate_limit(), for callers that are not a FastAPI dependency
+    (server/api/upload_gate.py)."""
+    max_requests, window_seconds = settings.rate_limits.get(bucket, (60, 60.0))
+    driver_id = getattr(request.state, "driver_id", None) if per_driver else None
+    for key in (f"ip:{_client_ip(request)}", *((f"driver:{driver_id}",) if driver_id is not None else ())):
+        if not _check(bucket, key, max_requests, window_seconds):
+            raise _refusal(bucket, key)
 
 
 def rate_limit(bucket: str, per_driver: bool = False):
@@ -129,21 +152,7 @@ def rate_limit(bucket: str, per_driver: bool = False):
     to avoid running auth twice.
     """
     def _dependency(request: Request) -> None:
-        max_requests, window_seconds = settings.rate_limits.get(bucket, (60, 60.0))
-        ip = _client_ip(request)
-        if not _check(bucket, f"ip:{ip}", max_requests, window_seconds):
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                f"Rate limit exceeded for '{bucket}'. Try again later.",
-            )
-        if per_driver:
-            driver_id = getattr(request.state, "driver_id", None)
-            if driver_id is not None:
-                if not _check(bucket, f"driver:{driver_id}", max_requests, window_seconds):
-                    raise HTTPException(
-                        status.HTTP_429_TOO_MANY_REQUESTS,
-                        f"Rate limit exceeded for '{bucket}'. Try again later.",
-                    )
+        enforce(request, bucket, per_driver)
 
     return _dependency
 

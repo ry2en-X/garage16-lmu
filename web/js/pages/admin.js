@@ -4,6 +4,7 @@
 // Deliberately small — "kein riesiges CMS": three tabs (Reports, Drivers,
 // System), each a thin view over existing/newly-added admin endpoints.
 
+import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { api, ApiError } from "../core/api.js";
 import { navigate } from "../core/router.js";
 import { adminStore } from "../core/admin_store.js";
@@ -21,6 +22,7 @@ export async function renderAdmin(container) {
   let token = adminStore.getToken();
 
   container.appendChild(el("h1", {}, t("Admin")));
+  await loadTrackNames();   // V1.0.7: short track names, as everywhere else; the raw LMU name is the tooltip
 
   if (!token) {
     renderTokenGate(container);
@@ -35,13 +37,18 @@ export async function renderAdmin(container) {
   } catch (err) {
     adminStore.clear();
     container.appendChild(
-      el("div", { class: "notice notice--error" }, err instanceof ApiError ? err.message : t("Could not verify the admin token."))
+      el("div", { class: "notice notice--error" }, err instanceof ApiError
+        ? (err.status === 429 ? t("Too many wrong admin tokens from your address. Try again in a few minutes.") : err.message)
+        : t("Could not verify the admin token."))
     );
     renderTokenGate(container);
     return;
   }
 
   container.appendChild(el("p", { class: "subtitle" }, t("Reports, track-limits review, driver moderation, car models, race rules and system status.")));
+
+  const weak = await tokenWarning(token);
+  if (weak) container.appendChild(weak);
 
   const signOutBtn = el("button", { class: "btn btn--ghost", style: "float:right;" }, t("Forget admin token"));
   signOutBtn.addEventListener("click", () => {
@@ -81,6 +88,22 @@ export async function renderAdmin(container) {
 
   tabBar.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
   await showTab(active);
+}
+
+// V1.0.9: a short admin token still works (nobody is locked out by an update), but the owner has to know
+async function tokenWarning(token) {
+  let access;
+  try {
+    access = await api.adminAccess(token);
+  } catch {
+    return null;   // a server before 1.0.9
+  }
+  if (access.token_problem !== "short") return null;
+  return el("div", { class: "notice notice--error", role: "alert", "data-token-warning": "" }, [
+    el("strong", {}, t("Your admin token is too short.")), " ",
+    t("Somebody could guess it. Set GARAGE16_ADMIN_TOKEN in the .env to a random value of at least {0} characters, then run \"docker compose up -d server\". This command makes one:", [access.min_length]), " ",
+    el("code", {}, 'python3 -c "import secrets; print(secrets.token_urlsafe(32))"'),
+  ]);
 }
 
 function renderTokenGate(container) {
@@ -131,7 +154,7 @@ async function renderReportsTab(token) {
       card.appendChild(
         el("div", { class: "card-row" }, [
           el("div", {}, [
-            el("strong", {}, `${r.lap.track_name} — ${r.lap.car_name}`),
+            el("strong", { title: r.lap.track_name }, `${trackLabel(r.lap.track_name)} — ${r.lap.car_name}`),
             el("div", { class: "subtitle", style: "margin:2px 0 0;" }, t("Driver: {0} — {1} — {2}", [r.lap.driver_name, formatLapTime(r.lap.lap_time), r.lap.is_valid ? t("currently valid") : t("already invalid")])),
           ]),
           el("span", { class: "tag" }, formatDate(r.created_at)),
@@ -301,7 +324,19 @@ const CONSISTENCY_LABELS = () => ({
 });
 const SERIOUS = ["missing_files", "outside_storage", "unreadable_files", "hash_mismatch", "dangling_rows", "bad_metadata", "size_mismatch", "mac_invalid", "audit_chain"];
 
-async function renderOperationsTab(token) {
+// V1.0.9: the server's alarm per Discord (server/ops/alerts.py): is it on, does Discord take the messages, what is open.
+// The texts of the faults are the ones sent to Discord (German, the operator's language).
+function alarmRow(alerts, row) {
+  const broken = alerts.state === "invalid" || Boolean(alerts.last_error);
+  const value = alerts.state === "invalid" ? t("address not valid")
+    : alerts.state !== "on" ? t("off")
+      : alerts.last_error ? t("messages are not delivered ({0})", [alerts.last_error])
+        : alerts.open.length ? t("on, open: {0}", [alerts.open.length]) : t("on, nothing open");
+  const tone = broken || alerts.open.length ? "tag--invalid" : alerts.state === "on" ? "tag--valid" : "";
+  return [row(t("Discord alarm"), value, tone), ...alerts.open.map((f) => el("div", { class: "subtitle" }, f.text))];
+}
+
+export async function renderOperationsTab(token) {
   const box = el("div");
   const hoursSelect = el("select", { "aria-label": t("Period") }, [
     el("option", { value: "24" }, t("last 24 hours")), el("option", { value: "168" }, t("last 7 days")), el("option", { value: "720" }, t("last 30 days")),
@@ -362,6 +397,7 @@ async function renderOperationsTab(token) {
         row(t("Failure rate"), u.failure_rate === null ? "—" : `${(u.failure_rate * 100).toFixed(1)} %`),
         row(t("Duration (median / 95 % / max)"), u.duration_ms.p50 === null ? "—" : `${Math.round(u.duration_ms.p50)} / ${Math.round(u.duration_ms.p95)} / ${Math.round(u.duration_ms.max)} ms`),
         row(t("Server / analysis / figures version"), `${data.server_version} / ${data.analysis_cache_version} / ${data.insights_version}`),
+        ...(data.alerts ? alarmRow(data.alerts, row) : []),
       );
       // Uploads per hour (red = failed), the shape of a problem at a glance
       if (u.timeline && u.timeline.length > 1) {
@@ -506,7 +542,7 @@ async function renderReviewTab(token) {
       list.appendChild(el("div", { class: "card", "data-review-lap": String(lap.id) }, [
         el("div", { class: "card-row" }, [
           el("div", {}, [
-            el("strong", {}, `${lap.track_name} — ${lap.car_model || lap.car_name}`),
+            el("strong", { title: lap.track_name }, `${trackLabel(lap.track_name)} — ${lap.car_model || lap.car_name}`),
             el("div", { class: "subtitle", style: "margin:2px 0 0;" }, t("Driver: {0} — {1} — {2}", [lap.driver_name, formatLapTime(lap.lap_time), lap.is_valid ? t("currently valid") : t("already invalid")])),
             el("span", { class: "tag", "data-review-status": lap.review_status }, lap.review_status === "held" ? t("waiting — not counted") : t("counts provisionally")),
           ]),
@@ -578,7 +614,7 @@ export async function renderIntegrityTab(token) {
       };
       quarantine.appendChild(el("div", { class: "card-row", "data-quarantined": String(q.lap_id) }, [
         el("div", {}, [
-          el("strong", {}, `${q.track_name} — ${formatLapTime(q.lap_time)}`),
+          el("strong", { title: q.track_name }, `${trackLabel(q.track_name)} — ${formatLapTime(q.lap_time)}`),
           el("div", { class: "subtitle", style: "margin:2px 0 0;" }, t("Lap {0} · {1} · {2} · request {3}", [q.lap_id, q.driver_name || "?", INTEGRITY_REASON()[reason] || reason, (q.quarantine && q.quarantine.request_id) || "–"])),
         ]),
         el("div", { class: "inline-form" }, [

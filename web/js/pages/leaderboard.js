@@ -22,6 +22,7 @@ import { el, formatLapTime, formatDate } from "../core/format.js";
 
 import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { classDot } from "../core/class_mark.js";
 import { copyLinkButton } from "../core/copy_link.js";
 import { routeQuery, setAddress, setTitle } from "../core/router.js";
 import { store } from "../core/state.js";
@@ -92,7 +93,7 @@ export async function renderLeaderboard(container) {
   // what the address asks for (a shared link), used once
   const wanted = (() => {
     const q = routeQuery();   // /leaderboard/<track>/<class or car> (core/routes.js)
-    return { track: q.get("track"), cls: q.get("class"), car: q.get("car"), days: q.get("days"), team: q.get("team") };
+    return { track: q.get("track"), cls: currentClassName(q.get("class")), car: q.get("car"), days: q.get("days"), team: q.get("team") };
   })();
   let firstLoad = true;
   let days = ["7", "30"].includes(wanted.days) ? Number(wanted.days) : 0;   // 0 = all time
@@ -330,7 +331,7 @@ export async function renderLeaderboard(container) {
       resultsBox.innerHTML = "";
       const boardLink = link.leaderboard(track, key, { days: days || undefined, team: teamId || undefined });
       resultsBox.appendChild(el("div", { class: "board-head" }, [
-        el("h2", { class: "board-title" }, `${boardTrackLabel()} · ${key}`),
+        el("h2", { class: "board-title" }, [`${boardTrackLabel()} · `, mode === "class" ? classDot(key) : key]),
         copyLinkButton(() => boardLink),
       ]));
       resultsBox.appendChild(renderTable(entries, { filtered: Boolean(days || teamId), showCar: mode === "class" }));
@@ -384,6 +385,11 @@ export async function renderLeaderboard(container) {
 const SECTORS = [0, 1, 2];
 
 // V1.0.6 WP-4: only the classes / choices somebody has driven
+// V1.0.9: "?class=LMP2" of an old link is "LMP2 ELMS" today
+function currentClassName(name) {
+  return name && name.toUpperCase() === "LMP2" ? "LMP2 ELMS" : name;
+}
+
 export const withLaps = (options) => (Array.isArray(options) ? options : []).filter((o) => o && o.lap_count > 0);
 
 // a phone-sized screen (the filter box starts closed there); jsdom / old browsers without matchMedia: wide

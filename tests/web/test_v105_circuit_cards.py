@@ -22,7 +22,7 @@ def test_one_request_answers_outline_and_my_best_for_several_layouts(client):
     assert le_mans["outline"]["length_m"] > 0 and len(le_mans["outline"]["x"]) == len(le_mans["outline"]["y"])
     assert len(le_mans["outline"]["x"]) <= 260, "a small outline for a card"
     assert tracks["Monza"]["my_best"] is None and tracks["Monza"]["outline"] is not None, "only MY laps count for my_best"
-    assert tracks["Nowhere"] == {"outline": None, "error": "No valid lap on this track yet.", "status": 404, "my_best": None}
+    assert tracks["Nowhere"] == {"outline": None, "error": "No valid lap on this track yet.", "status": 404, "my_best": None, "my_class_bests": {}}
 
 
 def test_my_best_matches_the_drivers_lap_list(client):

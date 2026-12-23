@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -35,7 +36,7 @@ from server.analysis.telemetry_analysis import (
 )
 from server.analysis.racing_line import map_mirror
 from server.analysis.telemetry_channels import CATALOG, calibrate_orientation
-from tests.helpers.synthetic_lap import make_lap, write_lap
+from tests.helpers.synthetic_lap import as_driven, make_lap, write_lap
 
 
 # ---------------------------------------------------------------------------
@@ -336,6 +337,9 @@ def _upload(client, account, *, lap_time=90.0, track="Le Mans", car_model="Ferra
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         df = write_lap(tmp_dir / "lap.parquet", lap_time=lap_time, **lap_kwargs)
+        # V1.0.9: every upload is a lap of its own, with its own line; the same arguments give the same file
+        df = as_driven(df, lap_time, zlib.crc32(repr((account["driver_id"], track, car_model, lap_number, lap_time)).encode()))
+        df.to_parquet(tmp_dir / "lap.parquet", index=False)
         claimed = claim_lap_time if claim_lap_time is not None else lap_time
         meta = {
             "track_name": track, "car_name": f"{car_model} #7", "car_class": car_class, "car_model": car_model,

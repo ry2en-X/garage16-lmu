@@ -55,6 +55,9 @@ def cases() -> List[Scenario]:
     add(Scenario("client 0.9.0 (no 0.9.3 signals)", client_version="0.9.0", manipulations=("drop_093",), expected="valid",
                  why="every signal a 0.9.0 client records is present; the 0.9.3 ones cannot be expected"))
 
+    add(Scenario("the recording begins 0.2 s after the line", manipulations=("late_start",), expected="valid",
+                 why="LMU refreshes the lap distance about 5 times a second: the client sees the new lap that much later"))
+
     # ---------------------------------------------------------------- 2.2 negative (violations)
     for car in CARS:
         add(Scenario(f"four wheels on the gravel, LMU invalidates / {car.name}", car=car,
@@ -99,6 +102,10 @@ def cases() -> List[Scenario]:
                  why="the distance advances far beyond what the speed allows"))
     add(Scenario("timestamps squeezed by 7 %", manipulations=("time_compress",), expected="review",
                  why="speed trace and lap distance disagree by 7 % over the lap"))
+    add(Scenario("lap time claimed 2.5 % faster than the telemetry", manipulations=("claim_faster",), expected="review",
+                 why="the recording takes longer than the lap it is supposed to show (below the 3 % that reject)"))
+    add(Scenario("start cut off, lap time shortened with it", manipulations=("cut_start",), expected="review",
+                 why="the first sample lies about 100 m after the line: the seconds up to there are missing"))
     add(Scenario("three samples with +40 m/s", manipulations=("speed_spike",), expected="review",
                  why="a speed change of tens of G in 0.1 s is not a car"))
     add(Scenario("two blocks of samples swapped", manipulations=("shuffle",), expected="invalid",

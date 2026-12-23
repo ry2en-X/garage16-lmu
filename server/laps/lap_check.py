@@ -16,6 +16,13 @@ ratios. They are stored per lap (laps.check_inputs, `inputs_from_metadata`), so 
 lap can be judged again with the current rules without a new upload. For laps stored
 before 0.9.3.1, `legacy_inputs` recovers what is still there (alembic 0014 does the same).
 
+Comparison with other laps (V1.0.9)
+-----------------------------------
+The upload is also compared with the laps stored before it (server/laps/lap_compare.py); the figures this
+needs are stored with the lap (lap_stats["trace"], server/laps/lap_trace.py). Only an upload and
+scripts/ops/revalidate_laps.py do that. Recomputing the figures after an update (server/ops/figures_refresh.py)
+fills the comparison figures in and touches no verdict.
+
 Neighbours
 ---------------------
 LMU may report a track-limits offence of the end of a lap only after the finish line.
@@ -38,7 +45,7 @@ from server.analysis import lap_insights
 from server.catalog import car_identity
 from server.core.config import settings
 from server.core.models import Lap
-from server.laps import lap_decision, track_limits
+from server.laps import lap_compare, lap_decision, lap_trace, track_limits
 from server.laps.official import official_filter
 from server.laps.validation import (
     PLAUSIBILITY_REASON_PREFIXES,
@@ -209,17 +216,21 @@ def inputs_for_lap(lap: Lap) -> dict:
 def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_lap_id: Optional[int] = None,
               inputs: Optional[dict] = None, promote: Optional[frozenset] = None,
               client_version: Optional[str] = None, reused_by_others: int = 0,
-              reference: Optional[float] = None) -> LapCheck:
+              reference: Optional[float] = None, driver_id: Optional[int] = None, car_model: Optional[str] = None,
+              compare: bool = True) -> LapCheck:
     """`metadata`: LapMetadata (or anything with the same attributes). `inputs`: stored
     check inputs (re-judging); built from `metadata` when not given. V0.9.9: `client_version`
     decides which signals the file must contain; `reused_by_others`: how many OTHER drivers
     already uploaded exactly this file. `db` may be None (the reference dataset,
-    scripts/ops/trackcheck_eval.py): the layout's usual distance is then `reference`."""
+    scripts/ops/trackcheck_eval.py): the layout's usual distance is then `reference`.
+    V1.0.9: `driver_id` and `car_model` (the model identity) are for the comparison with stored laps
+    (server/laps/lap_compare.py). `compare=False` leaves it out: a recomputation of the figures needs no
+    verdict. `exclude_lap_id`: a stored lap is judged again, against the laps stored before it."""
     if inputs is None:
         inputs = inputs_from_metadata(metadata, client_valid)
     if promote is None:
         promote = promoted_codes()
-    extra = tuple(dict.fromkeys([*track_limits.COLUMNS, *lap_insights.COLUMNS]))
+    extra = tuple(dict.fromkeys([*track_limits.COLUMNS, *lap_insights.COLUMNS, *lap_trace.COLUMNS]))
     try:
         validation, columns = validate_and_read(path, metadata, extra)
     except Exception as exc:  # noqa: BLE001 — a crash in a check must never become a 500
@@ -248,12 +259,26 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
         if not client_ok:
             findings.append(track_limits.Finding("client_invalid", track_limits.INVALID, "client"))
         verdict = track_limits._verdict(findings, ["client"])
+    trace, compared, missing_s = None, [], 0.0
+    sector_times = getattr(metadata, "sector_times", None)
+    tolerance_s = settings.lap_time_tolerance_s
+    try:
+        trace = lap_trace.compute(columns, tail=tail, sector_times=sector_times) if columns else None
+        if trace is not None and db is not None and compare:
+            compared, missing_s = _compare(db, trace, metadata, driver_id, car_model, exclude_lap_id, tolerance_s)
+            if reused_by_others:           # the same bytes: said once
+                compared = [c for c in compared if c[0] != "telemetry_near_copy"]
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Comparing %s with the stored laps crashed: %s", Path(path).name, exc)
+        verdict.add([track_limits.Finding("check_failed", track_limits.severity_of("check_failed"), "decision",
+                                          detail={"error": type(exc).__name__, "step": "compare"})])
     try:
         lap_decision.assess(
             columns, verdict, client_version=client_version, tail_samples=tail, plausible=validation.is_valid,
             plausibility_reasons=validation.reasons, reused_by_others=reused_by_others,
             inputs_version=inputs.get("version"), known_inputs_version=INPUTS_VERSION,
-            lap_time=getattr(metadata, "lap_time", None), sector_times=getattr(metadata, "sector_times", None),
+            lap_time=getattr(metadata, "lap_time", None), sector_times=sector_times,
+            time_tolerance_s=tolerance_s, missing_s=missing_s, compared=compared,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("Lap decision crashed for %s: %s", Path(path).name, exc)
@@ -269,6 +294,8 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
     except Exception as exc:  # noqa: BLE001 — figures are a convenience, never a reason to fail
         logger.warning("Lap figures failed for %s: %s", Path(path).name, exc)
         stats = {}
+    if stats and trace is not None:
+        stats["trace"] = trace.stored
     session = {key: getattr(metadata, key, None) for key in (
         "track_grip_level", "fixed_setup", "track_limits_steps_per_point", "track_limits_steps_per_penalty")}
     session = {k: v for k, v in session.items() if v is not None}
@@ -279,6 +306,17 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
     if session:
         stats["session"] = session
     return LapCheck(validation=validation, verdict=verdict, stats=stats, inputs=inputs)
+
+
+def _compare(db: Session, trace: "lap_trace.LapTrace", metadata, driver_id, car_model, exclude_lap_id, tolerance_s) -> tuple:
+    """(findings of the comparison with stored laps, seconds missing up to where this layout's laps end)."""
+    refs = lap_compare.load(db, metadata.track_name, car_model, before_lap_id=exclude_lap_id)
+    limit = lap_decision.time_limit(float(metadata.lap_time), tolerance_s or lap_decision.LAP_TIME_TOLERANCE_S)
+    found = lap_compare.compare(
+        trace, refs, driver_id=driver_id, sector_times=getattr(metadata, "sector_times", None),
+        sector_tolerance_s=lap_compare.SECTOR_TOLERANCE_FACTOR * limit,
+        tank=lap_compare.tank_of(getattr(metadata, "lap_context", None)))
+    return found, lap_compare.missing_seconds(trace.stored, refs, driver_id)
 
 
 # ---------------------------------------------------------------------------

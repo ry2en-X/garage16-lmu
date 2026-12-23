@@ -3,7 +3,8 @@
 Everything takes effect at once and is saved (client_config.json); there is no "Save". Three tabs, so that the
 window fits a small screen (and anything more scrolls, client/gui/widgets.py Dialog):
   General            Look (theme, language), Start (autostart with Windows — the installer's own Startup shortcut,
-                     client/autostart.py), Analysis (browser or the app's own window, only in the "Client + analysis app" edition)
+                     client/autostart.py), Window and records (V1.0.9: minimise to the notification area, the record window),
+                     Analysis (browser or the app's own window, only in the "Client + analysis app" edition)
   Laps and account   how long the telemetry file of an UPLOADED lap stays on this PC (the lap list and the best times
                      stay); reconnect, open the log folder
   Troubleshooting    record the raw timing values of one lap (client/telemetry/debug_recording.py) — only where it exists
@@ -11,11 +12,14 @@ window fits a small screen (and anything more scrolls, client/gui/widgets.py Dia
 
 from __future__ import annotations
 
+import logging
+import threading
 import tkinter as tk
 from tkinter import ttk
 from typing import TYPE_CHECKING, Tuple
 
 from client import autostart, i18n
+from client.config import RECORDS_ALL, RECORDS_OFF, RECORDS_OWN
 from client.gui import theme as theme_module
 from client.gui.widgets import Dialog, button, icon_button, wrap_to_width
 from client.i18n import N_, t
@@ -23,11 +27,14 @@ from client.i18n import N_, t
 if TYPE_CHECKING:  # pragma: no cover
     from client.gui.app import GarageApp
 
+logger = logging.getLogger("garage16.window")
+
 THEME_CHOICES = (("auto", N_("Like Windows")), ("light", N_("Light")), ("dark", N_("Dark")))
 LANGUAGE_CHOICES = (("auto", N_("Like Windows")), ("de", "Deutsch"), ("en", "English"))
 # (days, label): 14 is what the client did before the setting existed; 0 = never delete
 RETENTION_CHOICES = ((7, N_("7 days")), (14, N_("14 days (standard)")), (30, N_("30 days")), (90, N_("90 days")), (365, N_("1 year")),
                      (0, N_("Never delete")))
+RECORD_CHOICES = ((RECORDS_OFF, N_("Off")), (RECORDS_OWN, N_("Only my own bests")), (RECORDS_ALL, N_("Also new Garage16 Bests by others")))
 DEBUG_TEXTS = {
     "off": N_("Off"),
     "armed": N_("Switched on — waiting for the start of your next lap."),
@@ -85,6 +92,47 @@ def _choice(parent, choices: Tuple[Tuple[object, str], ...], current, on_change,
     return box
 
 
+def _diagnostics(app: "GarageApp", dialog, page: _Page, px) -> None:
+    """The button that writes the diagnostics file. The work is done by a thread (many laps take a moment)."""
+    from client.opener import open_path
+
+    page.heading(t("Diagnostics"))
+    holder = page.row(t("For support"))
+    result: dict = {}
+    status = ttk.Label(holder, style="Small.TLabel", justify="left")
+
+    def work() -> None:
+        try:
+            result["path"] = app.make_diagnostics()
+        except Exception as exc:  # noqa: BLE001 — said in the window, details in the log
+            logger.exception("The diagnostics file could not be written")
+            result["error"] = exc
+
+    def start() -> None:
+        result.clear()
+        make.state(["disabled"])
+        status.configure(text=t("Working …"))
+        threading.Thread(target=work, name="diagnostics", daemon=True).start()
+        app.root.after(150, wait)
+
+    def wait() -> None:
+        if not result:
+            app.root.after(150, wait)
+            return
+        path = result.get("path")
+        if path is not None:
+            open_path(path.parent)
+        if dialog.window.winfo_exists():
+            make.state(["!disabled"])
+            status.configure(text=t("Done: {0}", path.name) if path is not None else t("The file could not be written. The log file says why."))
+
+    make = icon_button(holder, t("Create diagnostics file"), start, "folder")
+    make.pack(anchor="w")
+    status.pack(anchor="w", pady=(px(4), 0))
+    page.note(t("A ZIP file with the log, your settings and the state of the uploads. Your login, e-mail address, IP addresses and your "
+                "Windows user name are removed. The file stays on this PC until you send it yourself."))
+
+
 def open_settings(app: "GarageApp") -> None:
     from client import config
     from client.opener import open_path
@@ -119,7 +167,7 @@ def open_settings(app: "GarageApp") -> None:
     problem = ttk.Label(general.frame, style="Error.TLabel")
     box = ttk.Checkbutton(holder, text=t("Start Garage16 when I log in to Windows"), variable=start_var)
     box.pack(anchor="w")
-    minimized = ttk.Checkbutton(holder, text=t("Start minimized (only in the taskbar)"), variable=minimized_var)
+    minimized = ttk.Checkbutton(holder, text=t("Start minimized"), variable=minimized_var)
     minimized.pack(anchor="w", padx=(px(24), 0))
 
     def apply_autostart() -> None:
@@ -152,6 +200,17 @@ def open_settings(app: "GarageApp") -> None:
     else:
         general.next_row += 1
         problem.grid_remove()
+
+    # ---- window and records
+    general.heading(t("Window and records"))
+    tray_var = tk.BooleanVar(dialog.window, value=config.minimize_to_tray())
+    ttk.Checkbutton(general.row(t("When minimized")), text=t("Only show the icon in the notification area"), variable=tray_var,
+                    command=lambda: config.write_setting(config.TRAY_SETTING, bool(tray_var.get()))).pack(anchor="w")
+    if app.tray is not None and not app.tray.present:
+        general.note(t("The icon is not available at the moment. Garage16 stays in the taskbar."))
+    _choice(general.row(t("Record window")), RECORD_CHOICES, config.record_level(),
+            lambda level: config.write_setting(config.RECORD_SETTING, level), width=34).pack(anchor="w")
+    general.note(t("A small window in the corner of the screen. It never takes the focus from LMU."))
 
     # ---- analysis
     general.heading(t("Analysis"))
@@ -186,9 +245,12 @@ def open_settings(app: "GarageApp") -> None:
 
     # ---- debug
     debug = app.debug_recording
-    if debug is not None:
+    if debug is not None or app.make_diagnostics is not None:
         trouble = _Page(tabs, px)
         tabs.add(trouble.frame, text=t("Troubleshooting"))
+    if app.make_diagnostics is not None:
+        _diagnostics(app, dialog, trouble, px)
+    if debug is not None:
         trouble.heading(t("Debug"))
         holder = trouble.row(t("Lap timing"))
         debug_var = tk.BooleanVar(dialog.window, value=debug.armed)

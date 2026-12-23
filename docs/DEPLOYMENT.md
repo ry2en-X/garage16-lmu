@@ -373,7 +373,10 @@ defaults apply otherwise. Full list with production notes: `.env.example`.
 | `GARAGE16_MAX_UPLOAD_BYTES` | Per-upload size cap | 50 MB |
 | `GARAGE16_SECRET_KEY` | Fernet key encrypting `client_secret` at rest — **REQUIRED in production** | insecure built-in dev key (loudly logged) |
 | `GARAGE16_REGISTRATION_SECRET` | If set (and registration is not open), sign-up needs this secret (`X-Registration-Secret`) — production needs it **or** `GARAGE16_OPEN_REGISTRATION=1` | unset — registration open |
-| `GARAGE16_ADMIN_TOKEN` | Bearer token for `/admin/*` moderation endpoints — unset means those endpoints 503 | unset |
+| `GARAGE16_UPLOAD_MAX_CONCURRENT` / `GARAGE16_UPLOAD_MAX_PER_DRIVER` | V1.0.9: laps received and checked at the same time, in total / per driver (`server/api/upload_gate.py`); more wait up to 8 s, then `503` / `429` with `Retry-After` | 6 / 2 |
+| `GARAGE16_UPLOAD_TIMEOUT_S` | V1.0.9: the longest time one upload may take, then `408` (the client tries again) | 600 |
+| `GARAGE16_ADMIN_TOKEN` | Token for the `/admin/*` moderation endpoints (`X-Admin-Token`) — unset means those endpoints 503. V1.0.9: use at least 32 random characters; a shorter one still works, with a warning at every start and in the admin area | unset |
+| `GARAGE16_RATELIMIT_ADMINTOKEN_MAX` / `_WINDOW` | V1.0.9: WRONG admin tokens per address and window (seconds), then `429`; right ones never count, and a token of 32 characters or more always gets in | 20 / 900 |
 | `GARAGE16_REQUIRE_HTTPS` | If `1`/`true`, rejects requests not forwarded as HTTPS by a reverse proxy | unset — off |
 | `GARAGE16_ENV` | Only the literal string `development` gets dev defaults; anything else (including unset) is treated as production and hard-fails without real secrets | `development` |
 | `GARAGE16_CORS_ORIGINS` | Comma-separated allowed origins for the web frontend — include the Cloudflare Pages domain here if the frontend is deployed separately | `http://localhost:5173` |
@@ -391,11 +394,16 @@ defaults apply otherwise. Full list with production notes: `.env.example`.
 | `GARAGE16_REQUIRE_EMAIL_VERIFICATION` | V1.0.1: the desktop client connects only after the email was confirmed (`0` = off) | `1` |
 | `GARAGE16_UNVERIFIED_ACCOUNT_DAYS` | V1.0.1: sign-ups never confirmed (no laps, no team) are deleted after this many days (`0` = never) | 7 |
 | `GARAGE16_NEW_DRIVER_REVIEW_LAPS` | V1.0.1: a driver with fewer official laps whose lap beats the Garage16 Best of others is held for an admin (`server/laps/fair_play.py`, `0` = off) | 10 |
+| `GARAGE16_LAP_TIME_TOLERANCE_S` | V1.0.9: seconds the telemetry of a lap and its reported time may differ before the lap waits for an admin (`server/laps/lap_decision.py`, `0` = off) | 0.5 |
 | `GARAGE16_MAX_DEVICES` | V1.0.1: PCs one account may have connected at once (the one used longest ago is disconnected) | 5 |
 | `GARAGE16_LATEST_CLIENT_VERSION` | V1.0.1: the newest desktop client; older clients show "a new version is available" | the client released with the server |
 | `GARAGE16_BACKGROUND_TASKS` | V1.0.6: the server's own background tasks (automatic release of held laps when the admin switched it on, warm-up of the circuit outlines); `0` = off | on |
 | `GARAGE16_AUTO_RELEASE_INTERVAL_S` / `GARAGE16_AUTO_RELEASE_FIRST_S` | V1.0.6: seconds between two runs of the automatic release / until the first run after the start | 900 / 60 |
 | `GARAGE16_PREWARM_DELAY_S` | V1.0.6: seconds after the start until the circuit outlines are warmed up | 5 |
+| `GARAGE16_ALERT_WEBHOOK_URL` | V1.0.9: address of a Discord webhook; the server reports its own faults there (`server/ops/alerts.py`, `docs/ADMIN_GUIDE.md` chapter 13). A secret. | empty (off) |
+| `GARAGE16_ALERT_BACKUP_MAX_AGE_H` | V1.0.9: hours after which the last good backup is reported as too old (`0` = never) | 36 |
+| `GARAGE16_DISK_WARN_FREE_MB` | Free space below which `/health/ready` warns and the alarm is raised | 2048 |
+| `GARAGE16_BOT_DB_PASSWORD` | V1.0.9: the Discord bot signs in to PostgreSQL as its own role with only the rights it needs (`server/ops/bot_role.py`); set up at every start of the server | empty (off) |
 | `CADDY_SITE_ADDRESS` | Reverse proxy access variant switch — `:80` (Tunnel) or a real domain (direct/VPS) | `:80` |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Only used with `--profile tunnel` (Variant A) | unset |
 | `BACKUP_HOST_PATH` / `BACKUP_INTERVAL_SECONDS` / `BACKUP_RETENTION_DAYS` | Only used with `--profile backup` | see `.env.example` |
@@ -419,6 +427,17 @@ confirmed). The desktop client connects with the same email and password
   `GARAGE16_MAX_DEVICES`; listed and disconnectable under Account → Connected PCs,
   `GET/DELETE /api/v1/accounts/devices`), and
 - the account's **client secret** (HMAC key for uploads; the same on every PC).
+
+**V1.0.9, changing the password** (`server/accounts/password_security.py`): a reset ends every web session and
+every other open reset link; a change while signed in ends all OTHER web sessions and the open reset links. Open
+Discord link codes end in both cases, and the owner gets an email. Connected PCs and an LLM key stay valid on
+purpose: they are credentials of their own (Account → Connected PCs / LLM).
+
+**V1.0.9, uploads** (`server/api/upload_gate.py`): token, free places, rate limit and size are checked before the body
+is read. Without a valid token the answer comes at once and the connection is closed, so nothing of a large body is
+taken. A client that is still sending may see that as a broken connection; it keeps the lap and tries again.
+A PC that was disconnected in the account, and a lap that is too large, still get their answer after the body was
+received (and thrown away), because the client has to act on it.
 
 The client stores both encrypted with the Windows Data Protection API (V1.0.1,
 `client/secret_store.py`). Further endpoints:

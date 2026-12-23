@@ -2,7 +2,6 @@
 // place it is written down (the /discord page and its button read it here) — to change it (a bot
 // listing such as top.gg, another application), change this line only.
 //
-// permissions=19456 = View Channel (1024) + Send Messages (2048) + Embed Links (16384): what the bot
-// needs to post its embeds. scope bot + applications.commands: the bot and its slash commands.
-export const DISCORD_BOT_INVITE_URL =
-  "https://discord.com/oauth2/authorize?client_id=1553075955101208596&permissions=19456&integration_type=0&scope=bot+applications.commands";
+// V1.0.9: the bot's invite page on top.gg. The link does not say which permissions it asks for; what the bot
+// NEEDS is View Channel, Send Messages and Embed Links (the /discord page and docs/ADMIN_GUIDE.md say so).
+export const DISCORD_BOT_INVITE_URL = "https://top.gg/px/projects/913123616393928704/invite";

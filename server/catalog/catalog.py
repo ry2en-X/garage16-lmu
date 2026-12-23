@@ -43,7 +43,8 @@ from typing import Iterable, List, Optional, Tuple
 CLASSES: List[Tuple[str, Tuple[str, ...]]] = [
     ("Hypercar", ("HYPER", "HYPERCAR")),
     ("LMP2 WEC", ("LMP2WEC",)),
-    ("LMP2 ELMS", ("LMP2ELMS",)),
+    # V1.0.9: LMU's bare "LMP2" is the ELMS car (the WEC one is sent as "LMP2_WEC")
+    ("LMP2 ELMS", ("LMP2ELMS", "LMP2")),
     ("LMP3", ("LMP3",)),
     ("GTE", ("GTE", "LMGTE")),
     ("GT3", ("GT3", "LMGT3")),

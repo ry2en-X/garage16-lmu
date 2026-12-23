@@ -1,6 +1,7 @@
 // stints/section_compare.js — stints compared, the sector heat map, team mates, all laps.
 // (V1.0.3: split out of pages/stints.js.)
 
+import { ink } from "../core/theme.js";
 import { api } from "../core/api.js";
 import { el, formatLapTime } from "../core/format.js";
 import { t } from "../core/i18n.js";
@@ -22,12 +23,12 @@ export function compareSection({ data, clean }) {
     const na = Number(a.value);
     const nb = Number(b.value);
     const series = [na, nb].map((n, k) => ({
-      kind: "line", color: k ? "#4C9BE8" : "#E0472B", label: t("Stint {0}", [n]), format: (v) => formatLapTime(v),
+      kind: "line", color: k ? ink("#4C9BE8") : ink("#E0472B"), label: t("Stint {0}", [n]), format: (v) => formatLapTime(v),
       points: data.laps.filter((l) => l.stint === n).map((l, i) => [i + 1, clean.has(l.id) ? l.lap_time : null]),
     }));
     // the difference lap by lap (B − A), where both have a clean lap
     const diff = series[0].points.map(([x, ya]) => { const q = series[1].points.find((p) => p[0] === x); return [x, fin(ya) && q && fin(q[1]) ? q[1] - ya : null]; });
-    series.push({ kind: "bars", color: "#8B9199", label: t("Stint {0} − Stint {1}", [nb, na]), format: (v) => signed(v, 3), points: diff, legend: false });
+    series.push({ kind: "bars", color: ink("#8B9199"), label: t("Stint {0} − Stint {1}", [nb, na]), format: (v) => signed(v, 3), points: diff, legend: false });
     out.appendChild(chart(series.slice(0, 2), { legend: true, integerX: true, yFormat: (v) => formatLapTime(v), xLabel: t("lap in stint"), yLabel: t("lap time"), title: t("Stints compared"), tooltipTitle: (x) => t("Lap {0} of the stint", [x]) }));
     if (diff.some((p) => fin(p[1]))) {
       out.appendChild(chart([series[2]], { integerX: true, height: 130, yZero: true, yFormat: (v) => signed(v, 1, ""), xLabel: t("lap in stint"), yLabel: t("Stint {0} − Stint {1}", [nb, na]), title: t("Difference per lap"), tooltipTitle: (x) => t("Lap {0} of the stint", [x]) }));

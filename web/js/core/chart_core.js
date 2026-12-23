@@ -4,6 +4,7 @@
 // the Stint Analyzer in SVG (a few dozen laps, web/js/stints/chart.js). Both take their axis
 // ticks, number formatting, colours and the shared cursor/zoom from here, so an axis or a
 // tooltip looks and behaves the same on both pages.
+import { ink } from "./theme.js";
 
 export const finite = (v) => typeof v === "number" && Number.isFinite(v);
 export const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -78,10 +79,10 @@ export function nearestIndex(sorted, value) {
 
 // Colours. Stints / series cycle through SERIES_COLORS; NEUTRAL for what is filtered out;
 // WHEEL_COLORS for the four tyres (front warm, rear cool, left solid, right lighter).
-export const SERIES_COLORS = ["#E0472B", "#4C9BE8", "#4CA771", "#D8A83E", "#B276E0", "#E07AB0", "#5FC9C2", "#C9C25F"];
-export const NEUTRAL = "#5A6068";
-export const TEXT_LINE = "#ECEDEE";
-export const WHEEL_COLORS = Object.freeze({ fl: "#E0472B", fr: "#F2994A", rl: "#4C9BE8", rr: "#5FC9C2" });
+export const SERIES_COLORS = [ink("#E0472B"), ink("#4C9BE8"), ink("#4CA771"), ink("#D8A83E"), ink("#B276E0"), ink("#E07AB0"), ink("#5FC9C2"), ink("#C9C25F")];
+export const NEUTRAL = ink("#5A6068");
+export const TEXT_LINE = ink("#ECEDEE");
+export const WHEEL_COLORS = Object.freeze({ fl: ink("#E0472B"), fr: ink("#F2994A"), rl: ink("#4C9BE8"), rr: ink("#5FC9C2") });
 export const seriesColor = (n) => SERIES_COLORS[((n - 1) % SERIES_COLORS.length + SERIES_COLORS.length) % SERIES_COLORS.length];
 
 export function cssVar(name, fallback) {

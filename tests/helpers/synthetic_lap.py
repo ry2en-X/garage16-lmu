@@ -178,3 +178,26 @@ def write_lap(path, **kwargs) -> pd.DataFrame:
     df = make_lap(**kwargs)
     df.to_parquet(path, index=False)
     return df
+
+
+def as_driven(df: pd.DataFrame, lap_time: float, key: int) -> pd.DataFrame:
+    """The synthetic lap as ONE driven lap (V1.0.9). make_lap always drives the same trajectory in the time it
+    was asked for; a test that uploads it with another lap time, or several times as different laps, would send
+    what the lap check now holds back: telemetry that does not take the reported time, and copies. So the
+    recording is stretched to `lap_time` (the car drives that much slower or faster) and follows a line of its
+    own, some decimetres beside the others (`key`: which lap it is; the same key gives the same file)."""
+    out = df.copy()
+    t = out["t"].to_numpy(dtype=float)
+    seconds = float(t[-1] - t[0]) if len(t) > 1 else 0.0
+    if 0.8 * lap_time < seconds < 1.25 * lap_time and abs(seconds - lap_time) > 1e-6:     # not a lap cut off on purpose
+        factor = lap_time / seconds
+        out["t"] = t[0] + (t - t[0]) * factor
+        out["speed"] = out["speed"] / factor
+    if "pos_x" in out.columns and "pos_z" in out.columns and len(out) > 10:
+        knots = np.random.default_rng(key).normal(0.0, 0.4, 12)
+        side = np.interp(np.linspace(0, 11, len(out)), np.arange(12), knots)
+        x, z = out["pos_x"].to_numpy(dtype=float), out["pos_z"].to_numpy(dtype=float)
+        dx, dz = np.gradient(x), np.gradient(z)
+        length = np.maximum(np.hypot(dx, dz), 1e-9)
+        out["pos_x"], out["pos_z"] = x + side * dz / length, z - side * dx / length
+    return out

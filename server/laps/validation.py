@@ -5,11 +5,15 @@ This is what makes Lap.is_valid an actual server-verified fact instead of
 whatever the client claimed (see routers/telemetry.py: metadata.is_valid
 is stored as client_claimed_valid only, never as is_valid).
 
-Explicitly NOT anti-cheat: this catches corrupted, truncated, or
-obviously-impossible telemetry (missing columns, NaN/Inf, a lap_time that
-doesn't match the recorded duration, physically-impossible speed) — it
-does not and cannot detect a sophisticated forged file with internally
-consistent but fabricated numbers. Combined with the HMAC signature check
+This is the coarse half of the check: it catches corrupted, truncated, or
+obviously-impossible telemetry (missing columns, NaN/Inf, a lap_time more
+than 3 % away from the recorded duration, physically-impossible speed), and
+what it finds makes the lap INVALID. The fine half came with V1.0.9 and only
+ever asks for an admin's REVIEW: the lap time to half a second
+(server/laps/lap_decision.py) and the comparison with the laps already stored
+(server/laps/lap_compare.py: copies, track, sector times, car). Neither half
+can detect a file whose fabricated numbers are consistent in everything: the
+driver controls the computer the client runs on. Combined with the HMAC signature check
 in routers/telemetry.py (which proves the upload came from a driver who
 holds that client_secret, not that the driver's own client didn't lie to
 it), this is "plausible and from an authenticated driver", not "verified

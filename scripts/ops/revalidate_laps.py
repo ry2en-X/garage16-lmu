@@ -35,7 +35,13 @@ A lap whose file fails is never re-judged; with --apply it is quarantined. Every
 --apply is written to the audit log (kind lap.revalidated, actor script) with the old and new state.
 Re-judging is reproducible: the same file, the same stored inputs and the same rules give the same
 verdict (tests/laps/test_decision.py); the one input that depends on other laps — the layout's
-usual distance — is stored in the verdict (decision.reference_distance_m).
+usual distance — is stored in the verdict (decision.reference_distance_m). V1.0.9: the comparison with
+other laps (server/laps/lap_compare.py) uses the laps stored BEFORE the lap, as at its upload, but
+as they are judged today.
+
+V1.0.9: this script is the only way the new rules (measured lap time, comparison) reach laps already
+stored. No background task judges a stored lap again. `python -m server.ops.check_lap_integrity` shows
+beforehand how many laps the measured lap time would send to the review.
 
     --apply --update-validity   additionally: valid -> invalid is applied
     --apply --restore           additionally: invalid -> valid ("restorable") is applied; such
@@ -88,7 +94,7 @@ def _metadata_for(lap: Lap) -> SimpleNamespace:
         track_name=lap.track_name, lap_time=lap.lap_time, sector_times=lap.sector_times or [],
         sample_count=lap.sample_count, tail_samples=None, game_lap_state=None, lap_report=None,
         track_grip_level=None, fixed_setup=None, track_limits_steps_per_point=None,
-        track_limits_steps_per_penalty=None,
+        track_limits_steps_per_penalty=None, lap_context=lap.lap_context,
     )
 
 
@@ -199,7 +205,7 @@ def main(argv=None) -> int:
                       "status": (lap.validation or {}).get("status") if isinstance(lap.validation, dict) else None}
             check = check_lap(db, path, _metadata_for(lap), client_valid=bool(inputs.get("client_valid", True)),
                               exclude_lap_id=lap.id, inputs=inputs, promote=promote,
-                              client_version=lap.client_version)
+                              client_version=lap.client_version, driver_id=lap.driver_id, car_model=lap.car_model)
             kind = transition(lap, check)
             if kind == T_REVIEW and holds_record(db, lap):
                 counts["   of which hold a current record"] += 1

@@ -11,6 +11,8 @@ import { renderSignInPrompt } from "./auth.js";
 import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { link } from "../core/link.js";
+import { classDot } from "../core/class_mark.js";
+import { createDriverSearch } from "../core/driver_search.js";
 import { navigate, setTitle } from "../core/router.js";
 export async function renderTeamDetail(container, teamId) {
   if (!store.isSignedIn()) {
@@ -391,7 +393,7 @@ async function renderTeamRecords(teamId) {
       }
       return el("tr", {}, [
         el("td", {}, trackLabel(r.track_name)),
-        el("td", {}, r.car_class || "—"),
+        el("td", {}, classDot(r.car_class)),
         el("td", {}, r.car_model),
         el("td", {}, formatLapTime(r.lap_time)),
         el("td", {}, r.driver_name),
@@ -421,10 +423,14 @@ async function renderInvitationsCard(teamId) {
   const card = el("div", { class: "card" });
 
   // --- send a new invitation ---
-  const nameField = el("div", { class: "field" }, [
-    el("label", {}, t("Driver's display name")),
-    el("input", { type: "text", placeholder: t("exact name, e.g. Nito") }),
-  ]);
+  // V1.0.9: the driver search; a suggestion is remembered, a typed exact name works as before
+  let chosen = null;
+  const search = createDriverSearch({
+    label: t("Driver's display name"),
+    onPick: (hit) => { chosen = hit; },
+    onSubmit: () => sendBtn.click(),
+  });
+  const nameField = search.root;
   const sendBtn = el("button", { class: "btn" }, t("Invite"));
   const sendOut = el("div");
 
@@ -434,7 +440,7 @@ async function renderInvitationsCard(teamId) {
     sendBtn.disabled = true;
     sendOut.innerHTML = "";
     try {
-      const matches = await api.lookupDriverByName(name);
+      const matches = chosen && chosen.display_name === name ? [chosen] : await api.lookupDriverByName(name);
       if (matches.length === 0) {
         sendOut.appendChild(el("div", { class: "notice notice--error" }, t("No driver named \"{0}\" found — names must match exactly.", [name])));
         return;
@@ -447,7 +453,8 @@ async function renderInvitationsCard(teamId) {
       }
       await api.createTeamInvitation(teamId, matches[0].driver_id);
       sendOut.appendChild(el("div", { class: "notice notice--success" }, t("Invited {0}.", [matches[0].display_name])));
-      nameField.querySelector("input").value = "";
+      search.clear();
+      chosen = null;
       await refreshList();
     } catch (err) {
       sendOut.appendChild(el("div", { class: "notice notice--error" }, err.message));

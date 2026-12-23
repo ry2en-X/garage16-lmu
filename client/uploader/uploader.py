@@ -35,6 +35,7 @@ import hmac
 import json
 import logging
 import os
+import random
 import time
 import uuid
 from pathlib import Path
@@ -47,11 +48,17 @@ from client.api_paths import fall_back, url_for
 
 logger = logging.getLogger("garage16.uploader")
 
-CLIENT_VERSION = "1.0.6"
+CLIENT_VERSION = "1.0.9"
 DEFAULT_BACKEND_URL = "https://api.example-lmu-garage.invalid"  # placeholder, replace with real backend
 UPLOAD_ENDPOINT = "/api/v1/laps/upload"   # V1.0.2; servers before 1.0.2: /telemetry/upload (client/api_paths.py)
 MAX_RETRIES = 5
 RETRY_BACKOFF_SECONDS = 3
+# V1.0.7: without any answer (no network, server switched off) five tries per lap only cost time — with 20 waiting laps a
+# round took a quarter of an hour. Two tries, then the whole round stops and the next one waits longer each time.
+MAX_TRIES_NO_ANSWER = 2
+PAUSE_FIRST_S, PAUSE_MAX_S = 15.0, 300.0
+# The gateway in front of the server (Cloudflare 52x, Caddy 502/503/504) or the rate limit speaks: true for every lap
+_SERVER_BUSY = {429, 502, 503, 504, *range(520, 531)}
 # Statuses worth retrying: request timeout, rate limiting, and any server
 # error — all can plausibly succeed on a later attempt. Everything else in
 # the 4xx range (bad request, size limit, ...) means this exact request
@@ -240,13 +247,23 @@ def _flag(value) -> Optional[bool]:
     return value if isinstance(value, bool) else None
 
 
+def lap_facts(meta_path: Path) -> Optional[tuple]:
+    """V1.0.8: (lap number, track, lap time) of a saved lap, for a message about it. None: the file does not say."""
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        return int(meta["lap_number"]), str(meta["track_name"]), float(meta["lap_time"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 class ServerLap(NamedTuple):
     """What the server answered for one uploaded lap. None = the answer does not say: garage16_best from servers
-    before 1.0.6, is_valid / personal_best from servers before 1.0.6 (WP-11d)."""
+    before 1.0.6, is_valid / personal_best from servers before 1.0.6 (WP-11d), in_review from servers before 1.0.8."""
     lap_id: int
     garage16_best: Optional[bool] = None
     is_valid: Optional[bool] = None
     personal_best: Optional[bool] = None
+    in_review: Optional[bool] = None
 
 
 class _AuthAbort(Exception):
@@ -272,6 +289,21 @@ class UpdateRequired(Exception):
         super().__init__("update required")
         self.min_version = min_version
         self.download_url = download_url
+
+
+def pause_after(failures: int, rand: Optional[Callable[[], float]] = None) -> float:
+    """How long to wait after `failures` rounds without success in a row: 15, 30, 60 … 300 s, each somewhere between half
+    and all of it, so that not every client comes back in the same second after an outage."""
+    longest = min(PAUSE_FIRST_S * 2 ** max(failures - 1, 0), PAUSE_MAX_S)
+    return longest * (0.5 + 0.5 * (rand or random.random)())
+
+
+def _retry_after(resp) -> Optional[float]:
+    try:
+        seconds = float((getattr(resp, "headers", None) or {}).get("Retry-After"))
+    except (TypeError, ValueError):
+        return None
+    return min(seconds, 3600.0) if seconds > 0 else None
 
 
 class Uploader:
@@ -309,7 +341,13 @@ class Uploader:
         self.server_laps: dict = {}
         # V1.0.6 WP-11d: laps that can never be uploaded because their telemetry file is missing (file names)
         self.unusable: set = set()
+        self.refused: dict = {}                  # V1.0.8: meta file name -> (HTTP status or None, lap_facts) of a lap given up for good; the reader takes it out
         self.unreachable = False
+        self.server_busy = False                 # V1.0.7: the last answer was "try later" for everybody (_SERVER_BUSY)
+        self._retry_after: Optional[float] = None
+        self._failed_rounds = 0
+        self._paused_until = 0.0                 # time.monotonic(); run_once() does nothing before
+        self._lap_pauses: dict = {}              # file name -> (failures, not before): one lap the server stumbles over (HTTP 500)
         self.on_lap: Optional[Callable[[str, str], None]] = None
         self._rejected = False
         # How much metadata the server takes (index into _LEVELS): 0 = all (0.9.4 server),
@@ -405,6 +443,9 @@ class Uploader:
                             headers={**headers, "Content-Type": body.content_type},
                         )
                 self.unreachable = False
+                self.server_busy = resp.status_code in _SERVER_BUSY
+                if self.server_busy:
+                    self._retry_after = _retry_after(resp)
                 if resp.status_code == 200:
                     answer, server_valid = {}, None
                     try:
@@ -419,7 +460,8 @@ class Uploader:
                     if isinstance(lap_id, int) and not isinstance(lap_id, bool):
                         self.last_uploaded_lap_id = lap_id
                         self.server_laps[meta_path.name] = ServerLap(
-                            lap_id, _flag(answer.get("garage16_best")), server_valid, _flag(answer.get("personal_best")))
+                            lap_id, _flag(answer.get("garage16_best")), server_valid, _flag(answer.get("personal_best")),
+                            _flag(answer.get("in_review")))
                     if answer.get("duplicate_of") == "same_lap":
                         # V1.0.4: the server already had this lap from another recording — a
                         # second Garage16 on this PC (or a second installation) records too
@@ -487,6 +529,7 @@ class Uploader:
                         meta_path.name, reason,
                     )
                     self.recorder.mark_rejected(meta_path, reason)
+                    self.refused[meta_path.name] = (resp.status_code, lap_facts(meta_path))
                     self._rejected = True
                     return False
 
@@ -498,8 +541,10 @@ class Uploader:
                 self.unreachable = True
                 logger.warning(
                     "Upload failed (attempt %d/%d) for %s: %s",
-                    attempt, MAX_RETRIES, meta_path.name, exc,
+                    attempt, MAX_TRIES_NO_ANSWER, meta_path.name, exc,
                 )
+                if attempt >= MAX_TRIES_NO_ANSWER:
+                    return False
             time.sleep(RETRY_BACKOFF_SECONDS * attempt)
 
         logger.error("Giving up on %s after %d attempts (will retry next cycle)", meta_path.name, MAX_RETRIES)
@@ -515,16 +560,23 @@ class Uploader:
         identically for every remaining lap, so that DOES stop the cycle
         rather than retrying it N times for nothing."""
         successes = 0
+        if time.monotonic() < self._paused_until:
+            return 0
         self.update_required = None  # re-evaluated fresh every cycle
         self.auth_rejected = False
-        self.unreachable = False
+        self.unreachable = self.server_busy = False
+        self._retry_after = None
         try:
             pending = list(self.recorder.pending_uploads())
         except Exception:  # noqa: BLE001 — whatever is wrong with the folder, the loop (and its cleanup) goes on
             logger.exception("The list of laps to upload could not be read")
             pending = []
         self.waiting = len(pending)
+        self._lap_pauses = {p.name: self._lap_pauses[p.name] for p in pending if p.name in self._lap_pauses}
         for meta_path in pending:
+            failures, not_before = self._lap_pauses.get(meta_path.name, (0, 0.0))
+            if time.monotonic() < not_before:
+                continue
             self._rejected = False
             self._tell(meta_path, "uploading")
             try:
@@ -534,6 +586,14 @@ class Uploader:
                 if uploaded or self._rejected:
                     self.waiting -= 1
                 self._tell(meta_path, "uploaded" if uploaded else "rejected" if self._rejected else "waiting")
+                if uploaded:
+                    self._failed_rounds = 0
+                    self._lap_pauses.pop(meta_path.name, None)
+                elif self.unreachable or self.server_busy:       # every other lap would meet the same: the round ends here
+                    self._pause()
+                    break
+                elif not self._rejected:
+                    self._lap_pauses[meta_path.name] = (failures + 1, time.monotonic() + pause_after(failures + 1))
             except UnusableLap as exc:
                 self._mark_unusable(meta_path, str(exc))
                 self.waiting -= 1
@@ -555,10 +615,23 @@ class Uploader:
                 self._tell(meta_path, "waiting")
         return successes
 
+    def _pause(self) -> None:
+        self._failed_rounds += 1
+        seconds = self._retry_after or pause_after(self._failed_rounds)
+        self._paused_until = time.monotonic() + seconds
+        logger.info("The server does not take laps right now — next try in %d s. The laps stay on this PC.", round(seconds))
+
+    def try_now(self) -> None:
+        """The server answered again (health request) or the login changed: no reason to wait any longer."""
+        self._paused_until = 0.0
+        self._failed_rounds = 0
+        self._lap_pauses = {}
+
     def _mark_unusable(self, meta_path: Path, reason: str) -> None:
         """Marks a lap that can never be uploaded (once: it is not offered again) and says so in the log."""
         logger.error("%s cannot be uploaded: %s — marking it, not trying again.", meta_path.name, reason)
         self.unusable.add(meta_path.name)
+        self.refused[meta_path.name] = (None, lap_facts(meta_path))
         try:
             self.recorder.mark_rejected(meta_path, f"Local problem: {reason}")
         except (OSError, ValueError):

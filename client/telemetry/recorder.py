@@ -25,10 +25,12 @@ are already common in this kind of pipeline (see xlsx/csv tooling docs).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
+import shutil
 import time
 import uuid
 from dataclasses import fields
@@ -37,6 +39,8 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from .channels import EXTENDED_COLUMNS
 from .parser import Lap, TelemetrySample
@@ -72,8 +76,33 @@ def _atomic_write_text(path: Path, text: str) -> None:
     complete content, never something in between.
     """
     tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    tmp_path.write_text(text, encoding="utf-8")
-    os.replace(tmp_path, path)
+    try:
+        tmp_path.write_text(text, encoding="utf-8")
+        os.replace(tmp_path, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+# V1.0.7: a lap of Le Mans with all channels takes about 6 MB; below this the window warns, long before laps are lost
+LOW_DISK_BYTES = 500 * 1024 * 1024
+
+
+class LapFileDamaged(OSError):
+    """The telemetry file just written cannot be read back, or not all of it is there."""
+
+
+def verify_lap_file(path: Path, rows: int, columns) -> None:
+    """Opens the file again (its footer only — a few milliseconds): every sample and every column must be in it."""
+    try:
+        with pq.ParquetFile(path) as file:
+            found, names = file.metadata.num_rows, set(file.schema_arrow.names)
+    except (pa.ArrowException, OSError, ValueError) as exc:
+        raise LapFileDamaged(f"{path.name} cannot be read back ({type(exc).__name__})") from exc
+    missing = [c for c in columns if c not in names]
+    if found != rows or missing:
+        raise LapFileDamaged(f"{path.name}: {found} of {rows} samples, missing columns: {', '.join(missing[:5]) or 'none'}")
 
 
 class LapRecorder:
@@ -125,10 +154,15 @@ class LapRecorder:
         # lists, which this encoding does not apply to); dictionary encoding is
         # off because it would take precedence over the split encoding.
         float_columns = [c for c in df.columns if str(df[c].dtype) in ("float32", "float64")]
-        df.to_parquet(
-            parquet_path, compression="zstd", compression_level=PARQUET_ZSTD_LEVEL, index=False,
-            use_dictionary=False, use_byte_stream_split=float_columns,
-        )
+        try:
+            df.to_parquet(
+                parquet_path, compression="zstd", compression_level=PARQUET_ZSTD_LEVEL, index=False,
+                use_dictionary=False, use_byte_stream_split=float_columns,
+            )
+            verify_lap_file(parquet_path, len(df), df.columns)
+        except Exception:
+            self._discard(parquet_path)          # V1.0.7: half a file helps nobody and takes the space of the next try
+            raise
 
         metadata = {
             "track_name": lap.track_name,
@@ -165,9 +199,27 @@ class LapRecorder:
             "lap_context": getattr(lap, "lap_context", None) or None,
         }
         metadata.update({key: value for key, value in extra.items() if value is not None})
-        _atomic_write_text(meta_path, json.dumps(metadata, indent=2))
+        try:
+            _atomic_write_text(meta_path, json.dumps(metadata, indent=2))
+        except OSError:
+            self._discard(parquet_path)
+            raise
 
         return meta_path
+
+    @staticmethod
+    def _discard(path: Path) -> None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not remove the incomplete file %s", path.name)
+
+    def free_bytes(self) -> Optional[int]:
+        """Free space where the laps are kept, None when it cannot be told."""
+        try:
+            return shutil.disk_usage(self.data_dir).free
+        except OSError:
+            return None
 
     @staticmethod
     def _build_dataframe(lap: Lap) -> pd.DataFrame:

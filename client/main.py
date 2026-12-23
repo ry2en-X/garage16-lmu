@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import errno
 import logging
 import os
 import queue
@@ -29,9 +30,14 @@ from client.config import (
     load_config,
     local_retention_days,
     log_file_path,
+    read_setting,
+    record_level,
     resolve_data_dir,
     save_config,
+    write_setting,
+    RECORDS_ALL,
 )
+from client import record_news, review_news
 from client.analysis_launcher import AnalysisLauncher
 from client.edition import ANALYSIS, VIEW_APP, VIEW_BROWSER, edition, edition_label, preferred_view, set_preferred_view
 from client.migration import apply_migration_if_safe, check_for_migration
@@ -40,17 +46,18 @@ from client.update_notice import update_required_notice
 from client.gui.app import GarageApp, StatusUpdate, run_in_background
 from client.gui.status import (
     SERVER_CONNECTING, SERVER_OFFLINE, SERVER_ONLINE, SERVER_UPDATE, SERVER_UPLOADING, UPLOAD_DONE, UPLOAD_REJECTED,
-    UPLOAD_RUNNING, UPLOAD_WAITING, LapResult, Notice, ServerStatus, server_state_after_upload,
+    UPLOAD_RUNNING, UPLOAD_WAITING, LapResult, Notice, ServerStatus, format_time, server_state_after_upload,
 )
 from client.i18n import N_
-from client.lmu.process import lmu_is_running
+from client.tracks import short_track_name
+from client.lmu.process import ProcessWatch, lmu_is_running
 from client.logging_config import resolve_log_level
 from client.telemetry.async_saver import AsyncLapSaver
 from client.telemetry.live_status import LiveStatus
 from client.telemetry.own_best import Comparison, OwnBests, clean_sectors
 from client.telemetry.parser import LapParser
-from client.telemetry.reader import LMUSharedMemoryReader, SharedMemoryNotFound
-from client.telemetry.recorder import LapRecorder
+from client.telemetry.reader import STILL_AFTER_S, LMUSharedMemoryReader, SharedMemoryNotFound
+from client.telemetry.recorder import LOW_DISK_BYTES, LapRecorder
 from client.uploader.uploader import CLIENT_VERSION, Uploader
 
 SERVER_CHECK_INTERVAL_SECONDS = 600  # re-check for migration / min-version changes every 10 min
@@ -67,7 +74,18 @@ logging.basicConfig(level=resolve_log_level(), format="%(asctime)s [%(name)s] %(
 logger = logging.getLogger("garage16.main")
 
 
+# V1.0.7: a lap that could not be written must not only be in the log file
+SAVE_FAILED = N_("Lap {0} could not be saved on this PC. The log file says why.")
+SAVE_FAILED_FULL = N_("Lap {0} could not be saved: the drive is full. Please free some space.")
+DISK_LOW = N_("Only {0} MB free on the drive for your laps. Please free some space, or new laps cannot be saved.")
+SAVE_NEEDS_BYTES = 20 * 1024 * 1024
+DISK_CHECK_SECONDS = 60
+
 GRID_SCAN_EVERY_FRAMES = 600  # ~10 s at 60 Hz
+
+
+class _GameClosed(Exception):
+    """The game's process is gone, but another program still holds its shared memory."""
 
 
 def _submit_held(parser: LapParser, saver) -> None:
@@ -82,21 +100,36 @@ def _submit_held(parser: LapParser, saver) -> None:
         logger.exception("Could not save the lap held for its late window")
 
 
-def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests: Optional[OwnBests] = None) -> None:
-    reader = LMUSharedMemoryReader()
+def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests: Optional[OwnBests] = None,
+                   reader: Optional[LMUSharedMemoryReader] = None) -> None:
+    reader = reader or LMUSharedMemoryReader()                  # given by main(): the diagnostics file reads its counters
     parser = LapParser()
     live = LiveStatus()
+    process = ProcessWatch(lambda: lmu_is_running())
     own_bests = own_bests or OwnBests(recorder.data_dir)       # shared with the uploader loop (it tells which laps the server refuses)
 
     def tell(update) -> None:
         if update is not None:
             app.push(update)
 
+    def note_torn_reads() -> None:
+        """The counters end with this run; the log file (it is in the diagnostics file, too) keeps what was counted."""
+        nonlocal noted
+        if reader.reads > noted:
+            noted = reader.reads
+            stats = reader.read_stats()
+            logger.info("Shared memory so far: %d reads, %d torn (%s %%)", stats["reads"], stats["torn"], stats["torn_percent"])
+
+    noted = 0
+    save_problem: dict = {}      # used by the saver thread only
+
     def lap_saved(lap, meta_path) -> None:
         # Runs on the saver thread (see telemetry/async_saver.py) — the frame
         # loop below must never block on disk I/O.
         if meta_path is None:
             return
+        if save_problem.pop("told", False):
+            app.push(StatusUpdate(log_only=True, notices=(), notice_group="save"))         # saving works again
         try:
             against = own_bests.compare(lap, meta_path)
         except Exception:  # noqa: BLE001 — the gap is a convenience, the lap is saved
@@ -113,6 +146,7 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
                     lap_time=lap.lap_time, is_valid=lap.is_valid, key=meta_path.name, lap_number=lap.lap_number,
                     sectors=clean_sectors(lap.sector_times), reasons=tuple((lap.lap_report or {}).get("reasons") or ()),
                     best_time=against.best_time, delta=against.delta, sector_deltas=against.sector_deltas,
+                    track=getattr(lap, "track_name", ""), car=getattr(lap, "vehicle_model", "") or getattr(lap, "car_name", ""),
                 ),
                 upload_key=meta_path.name,
                 upload_state=UPLOAD_WAITING,
@@ -121,7 +155,17 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
             )
         )
 
-    saver = AsyncLapSaver(recorder, on_saved=lap_saved)
+    def lap_failed(lap, exc) -> None:
+        save_problem["told"] = True
+        free = recorder.free_bytes()
+        full = getattr(exc, "errno", None) == errno.ENOSPC or getattr(exc, "winerror", None) in (39, 112) or (
+            free is not None and free < SAVE_NEEDS_BYTES)
+        text = SAVE_FAILED_FULL if full else SAVE_FAILED
+        number = lap.lap_number if lap.lap_number is not None else "?"
+        app.push(StatusUpdate(log_only=True, log_line=text, log_args=(number,), log_kind="error",
+                              notices=(Notice("save_failed", text, (number,), action="log", closable=True),), notice_group="save"))
+
+    saver = AsyncLapSaver(recorder, on_saved=lap_saved, on_failed=lap_failed)
     atexit.register(saver.flush, 15.0)
     # Runs BEFORE the flush above (atexit is last-in, first-out): a finished lap
     # still held for its late window is queued, then the queue is written
@@ -130,18 +174,30 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
     while True:
         try:
             reader.open()
-            app.push(StatusUpdate(log_only=True, log_line=N_("Connected to LMU shared memory."), log_kind="good"))
+            process.look()
+            connected_told = False
             if debug is not None:
                 debug._game_version = reader.game_version
             frames_until_grid = 0
-            for frame in reader.stream(poll_hz=60.0, idle_seconds=1.0):
+            for frame in reader.stream(poll_hz=60.0, idle_seconds=1.0, still_after=STILL_AFTER_S):
+                # V1.0.7: "connected" is said when the game proves it — data that changes, or its process. An open
+                # shared memory alone proves nothing: another tool may have kept it from a game closed long ago.
+                running = process.look() if frame is None else True
+                if frame is None and reader.still and running is False:
+                    raise _GameClosed()
+                if not connected_told and (running or reader.alive):
+                    connected_told = True
+                    app.push(StatusUpdate(log_only=True, log_line=N_("Connected to LMU shared memory."), log_kind="good"))
                 if frame is None:
                     # No player car (menu, garage) — a lap held for its late
                     # window after the finish line is sent once its time limit is over
                     held = parser.idle()
                     if held is not None:
                         saver.submit(held)
-                    tell(live.in_menu())
+                    if reader.alive or (running and not reader.has_car):
+                        tell(live.in_menu())
+                    elif reader.still:
+                        tell(live.still())
                     continue
                 # The cars of the session (veh_filename -> model), every ~10 s —
                 # a few short strings per car, never on every frame
@@ -155,10 +211,11 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
                 completed_lap = parser.feed(frame)
                 if completed_lap is not None:
                     saver.submit(completed_lap)
-        except SharedMemoryNotFound:
+        except (SharedMemoryNotFound, _GameClosed):
             reader.close()
             _submit_held(parser, saver)
             parser.reset()  # P0-7(b): discard stale lap buffer from previous session
+            note_torn_reads()
             if lmu_is_running() is True:         # only said when the game really is running (None = not known)
                 tell(live.no_data(N_("LMU is running, but its shared memory is not there yet.")))
             else:
@@ -171,6 +228,21 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
             logger.exception("Telemetry loop crashed, restarting in 5s")
             tell(live.error(N_("Telemetry error — retrying...")))
             time.sleep(5)
+
+
+def rejected_line(unusable: bool, status: Optional[int], facts: Optional[tuple]) -> tuple:
+    """V1.0.8: (text, args) for the activity list when a lap is not uploaded for good: which lap, and why in plain
+    words. `status`: the server's HTTP status; `facts`: (lap number, track, time), None when the file does not say."""
+    if facts is None:
+        return (N_("A lap cannot be uploaded: its telemetry file is missing. It is not tried again."), ()) if unusable else \
+            (N_("A lap was not accepted by the server. Details are in the log file."), ())
+    number, track, lap_time = facts
+    args = (number, short_track_name(track) or track, format_time(lap_time))
+    if unusable:
+        return N_("Lap {0} ({1}, {2}) not uploaded: telemetry file missing."), args
+    if status == 413:
+        return N_("Lap {0} ({1}, {2}) not accepted: file too large."), args
+    return N_("Lap {0} ({1}, {2}) not accepted: data unusable, see log file."), args
 
 
 def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, reconfig_queue: "queue.Queue[ClientConfig]",
@@ -227,20 +299,68 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
             app.push(StatusUpdate(
                 log_only=True, upload_key=file_name, upload_state=step,
                 server_lap_id=answer.lap_id if answer else None, garage16_best=answer.garage16_best if answer else None,
-                server_valid=answer.is_valid if answer else None, personal_best=answer.personal_best if answer else None))
+                server_valid=answer.is_valid if answer else None, personal_best=answer.personal_best if answer else None,
+                in_review=answer.in_review if answer else None))
         else:
             app.push(StatusUpdate(log_only=True, upload_key=file_name, upload_state=step))
         if step == UPLOAD_REJECTED:
-            if file_name in uploader.unusable:
-                log(N_("A lap cannot be uploaded: its telemetry file is missing. It is not tried again."), kind="error")
-            else:
-                log(N_("A lap was not accepted by the server. Details are in the log file."), kind="error")
+            text, args = rejected_line(file_name in uploader.unusable, *uploader.refused.pop(file_name, (None, None)))
+            log(text, *args, kind="error")
         if step == UPLOAD_RUNNING:
             report(state=SERVER_UPLOADING, waiting=uploader.waiting)
         elif step == UPLOAD_DONE:
             report(waiting=uploader.waiting)
 
     uploader.on_lap = lap_step
+    next_disk_check = 0.0
+    disk_low = False
+
+    def look_for_reviews() -> None:
+        """V1.0.7: an admin's later decision about a lap also reaches this window (client/review_news.py)."""
+        since = read_setting(review_news.SETTING_KEY)
+        news = review_news.fetch(uploader.backend_url, uploader.auth_token, since if isinstance(since, str) else None)
+        if news is None:
+            return
+        report(in_review=news.waiting)
+        for text, args, kind, lap_id in review_news.lines(news.decisions):
+            logger.info(text.format(*args))
+            key = None if lap_id is None else f"review-{lap_id}"       # a click on the line opens the lap
+            app.push(StatusUpdate(log_only=True, log_line=text, log_args=args, log_kind=kind, log_key=key,
+                                  upload_key=key, server_lap_id=lap_id))
+        if news.decisions:
+            app.push(StatusUpdate(log_only=True, reviewed=tuple((d.lap_id, d.approved) for d in news.decisions),
+                                  best=review_news.best_hint(news.decisions)))
+        write_setting(review_news.SETTING_KEY, news.until)
+
+    def look_for_records() -> None:
+        """V1.0.9: new Garage16 Bests of other drivers, only when the driver wants to be told (client/record_news.py)."""
+        since = read_setting(record_news.SETTING_KEY)
+        if record_level() != RECORDS_ALL:
+            if since is not None:
+                write_setting(record_news.SETTING_KEY, None)         # switched on again later, it starts then: no old records
+            return
+        news = record_news.fetch(uploader.backend_url, uploader.auth_token, since if isinstance(since, str) else None)
+        if news is None:
+            return
+        if news.total:
+            logger.info("New Garage16 Bests by other drivers: %d", news.total)      # no names: the log is part of the diagnostics file
+        for text, args, lap_id in record_news.lines(news):
+            key = None if lap_id is None else f"record-{lap_id}"     # a click on the line opens the lap
+            app.push(StatusUpdate(log_only=True, log_line=text, log_args=args, log_key=key, upload_key=key, server_lap_id=lap_id))
+        if news.records:
+            app.push(StatusUpdate(log_only=True, records=news.records, records_total=news.total))
+        write_setting(record_news.SETTING_KEY, news.until)
+
+    def check_disk() -> None:
+        nonlocal disk_low
+        free = recorder.free_bytes()
+        low = free is not None and free < LOW_DISK_BYTES
+        if low or disk_low:                      # while it is low the number follows; the end of it clears the hint
+            notice = Notice("disk_low", DISK_LOW, (round(free / 1024 / 1024),)) if low else None
+            app.push(StatusUpdate(log_only=True, notices=(notice,) if notice else (), notice_group="disk"))
+        if low and not disk_low:
+            log(DISK_LOW, round(free / 1024 / 1024), kind="warn")
+        disk_low = low
 
     while True:
         try:
@@ -252,6 +372,7 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                     uploader.auth_token = config.auth_token
                     uploader.client_secret = config.client_secret.encode()
                     uploader.auth_rejected = False
+                    uploader.try_now()
                     next_check = 0.0
                     checked = SERVER_CONNECTING
                     report(state=checked, latency_ms=None)
@@ -260,6 +381,9 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                 pass
 
             now = time.monotonic()
+            if now >= next_disk_check:
+                next_disk_check = now + DISK_CHECK_SECONDS
+                check_disk()
             if now >= next_check:
                 result = run_server_check(config, CLIENT_VERSION)
                 for line in result.log_lines:
@@ -275,8 +399,15 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                     log(N_("Your Garage16 server has moved — switched automatically."), kind="good")
                 announced = ids
                 app.push(StatusUpdate(log_only=True, notices=tuple(result.notices), notice_group="check"))
+                if result.reachable:
+                    if checked == SERVER_OFFLINE:            # it is back: the waiting laps need not wait for the end of a pause
+                        uploader.try_now()
+                    uploader.unreachable = False
                 checked = SERVER_OFFLINE if not result.reachable else SERVER_UPDATE if result.update_required else SERVER_ONLINE
                 report(state=checked, latency_ms=result.latency_ms, checked_at=time.strftime("%H:%M"))
+                if checked == SERVER_ONLINE and not result.migrated:
+                    look_for_reviews()
+                    look_for_records()
                 if result.migrated:
                     config = result.config
                     uploader.backend_url = config.api_url.rstrip("/")
@@ -415,7 +546,7 @@ def main() -> None:
     parser.add_argument("--version", action="store_true", help="Print the client version and exit.")
     parser.add_argument(
         "--minimized", action="store_true",
-        help="Start with the window minimized to the taskbar (the installer's autostart option).",
+        help="Start with the window minimized to the taskbar, or to the notification area if that is switched on in the settings.",
     )
     # Started by the window's "Open analysis" button (Client + analysis app)
     parser.add_argument("--analysis-window", action="store_true", help=argparse.SUPPRESS)
@@ -466,11 +597,12 @@ def main() -> None:
 
     # V1.0.4: one recording Garage16 per Windows user. A second start (autostart plus a manual
     # start, a second shortcut) used to record and upload every lap twice.
-    from client.single_instance import acquire, show_already_running
+    from client.single_instance import acquire, ask_to_show, listen, show_already_running
 
     if not acquire():
         logger.warning("Garage16 is already running — this second start exits.")
-        show_already_running()
+        if not ask_to_show():
+            show_already_running()
         return
 
     # Setup happens HERE, on the main thread, as a window —
@@ -510,21 +642,29 @@ def main() -> None:
         )
 
     from client.gui.setup_dialog import website_link
+    from client.diagnostics import make_export
     from client.telemetry.debug_recording import FOLDER as DEBUG_FOLDER, DebugRecording
 
     recorder = LapRecorder(data_dir=str(resolve_data_dir()))
     debug = DebugRecording(recorder.data_dir / DEBUG_FOLDER, client_version=CLIENT_VERSION)
+    reader = LMUSharedMemoryReader()
     app = holder["app"] = GarageApp(on_reconnect=on_reconnect, on_open_analysis=launcher.open,
                                     analysis_choice=analysis_choice, start_minimized=args.minimized,
-                                    setup_url=lambda: website_link((_from_file() or config).api_url, "setup"), debug_recording=debug)
+                                    setup_url=lambda: website_link((_from_file() or config).api_url, "setup"), debug_recording=debug,
+                                    make_diagnostics=lambda: make_export(recorder.data_dir, CLIENT_VERSION, _from_file() or config, recorder.free_bytes(),
+                                                                         {"shared_memory": reader.read_stats()}))
+
+    listen(app.request_show)
+    app.start_tray()
 
     own_bests = OwnBests(recorder.data_dir)
-    run_in_background(telemetry_loop, app, recorder, debug, own_bests)
+    run_in_background(telemetry_loop, app, recorder, debug, own_bests, reader)
     run_in_background(uploader_loop, app, recorder, config, reconfig_queue, own_bests)
 
     try:
         app.run()
     finally:
+        app.stop_tray()                  # after an error in the window, too: no icon without a program behind it
         launcher.close()
         debug.close()
 
