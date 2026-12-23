@@ -382,6 +382,7 @@ def main(argv=None) -> int:
     parser.add_argument("--report-dir", default=str(ROOT / "release"))
     parser.add_argument("--allow-skip", action="append", default=[], metavar="TEXT",
                         help="a skip whose reason contains TEXT does not fail the gate (repeatable; listed in the report)")
+    parser.add_argument("--jobs", type=int, default=1, help="V1.0.9: run the suite in this many processes at once (scripts/release/suite_shards.py)")
     parser.add_argument("--allow-unpinned", action="store_true", help="versions differing from constraints.txt only warn")
     parser.add_argument("--zip", metavar="OUT.zip", help="build the release archive when everything passed")
     parser.add_argument("--zip-prefix", default=None, help="folder name inside the archive (default: the zip's name)")
@@ -390,7 +391,7 @@ def main(argv=None) -> int:
     parser.add_argument("pytest_args", nargs="*", help="extra pytest arguments (e.g. -x)")
     args = parser.parse_args(argv)
     if args.verify_archive:
-        return verify_archive(Path(args.verify_archive), Path(args.report_dir), args.pytest_args)
+        return verify_archive(Path(args.verify_archive), Path(args.report_dir), [f"--jobs={args.jobs}", *args.pytest_args])
 
     started = time.time()
     report_dir = Path(args.report_dir)
@@ -461,7 +462,17 @@ def main(argv=None) -> int:
     command = [sys.executable, "-m", "coverage", "run", "--rcfile", str(workdir / ".coveragerc"), "-m", "pytest", "-q",
                "-rfE", "-p", "no:cacheprovider", f"--junitxml={junit}", *args.pytest_args]
     print("$", " ".join(command), flush=True)
-    code = subprocess.run(command, cwd=workdir, env=run_env).returncode
+    if args.jobs > 1:
+        from scripts.release import suite_shards
+
+        junit.unlink(missing_ok=True)
+        code = suite_shards.run(workdir, args.jobs, report_dir / "shards", junit, env=run_env, prefix=tuple(command[:command.index("pytest") - 1]),
+                               extra=tuple(args.pytest_args))
+        if code not in (0, EXIT_INFRASTRUCTURE) and not junit.exists():
+            print(f"FAILED: the tests ended with exit code {code} (see the parts above)", file=sys.stderr)
+            return EXIT_FAILED
+    else:
+        code = subprocess.run(command, cwd=workdir, env=run_env).returncode
     if code == EXIT_INFRASTRUCTURE or not junit.exists():
         write_report(report_dir, verdict="NOT TESTED", reason="the test session did not start (see the output above)",
                      env=env, result=None, missing=[], diffs=diffs, allowed=allowed, duration=time.time() - started)

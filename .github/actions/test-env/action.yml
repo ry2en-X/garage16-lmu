@@ -1,0 +1,40 @@
+# The test environment of ci.yml: Python and Node with the pinned packages, and the tools the suite drives (V1.0.9:
+# used by the jobs "tests" and "postgres"). The checkout comes before it.
+name: test-env
+description: Python, Node, Caddy and the Alpine root file system for the test suite
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"        # the Python of the Docker images
+        cache: pip
+        cache-dependency-path: constraints.txt
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: tests/js/package-lock.json
+    - name: System tools the suite drives (window tests, reverse proxy)
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq xvfb python3-tk postgresql-client util-linux
+        curl -fsSL -o /tmp/caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.10.2/caddy_2.10.2_linux_amd64.tar.gz
+        tar -xzf /tmp/caddy.tgz -C /tmp caddy
+        echo "CADDY_BIN=/tmp/caddy" >> "$GITHUB_ENV"
+    - name: Python packages (exact versions)
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r server/requirements.txt -r discord_bot/requirements.txt -r client/requirements.txt -r requirements-dev.txt -c constraints.txt
+    - name: Frontend test packages (exact versions)
+      working-directory: tests/js
+      shell: bash
+      run: npm ci --no-audit --no-fund
+    - name: Alpine root file system for the backup/restore drill (pinned SHA-256)
+      shell: bash
+      run: |
+        mkdir -p tests/.cache
+        curl -fsSL -o tests/.cache/alpine-minirootfs-3.21.8-x86_64.tar.gz https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.8-x86_64.tar.gz
+        echo "6ea461b0225faad280b7e13df878b30fdd6d969dde25ef05f85a1bcec9033348  tests/.cache/alpine-minirootfs-3.21.8-x86_64.tar.gz" | sha256sum -c -

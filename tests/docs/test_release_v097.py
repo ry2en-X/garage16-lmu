@@ -46,7 +46,11 @@ def test_the_release_gate_is_wired_up():
     import yaml
 
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-    steps = " ".join(str(s.get("run", "")) for s in ci["jobs"]["tests"]["steps"])
+    # V1.0.9: what the jobs share is in one local action, and PostgreSQL has a job of its own
+    setup = yaml.safe_load((ROOT / ".github/actions/test-env/action.yml").read_text(encoding="utf-8"))["runs"]["steps"]
+    for job in ("tests", "postgres"):
+        assert "./.github/actions/test-env" in [s.get("uses") for s in ci["jobs"][job]["steps"]], job
+    steps = " ".join(str(s.get("run", "")) for s in [*setup, *ci["jobs"]["tests"]["steps"], *ci["jobs"]["postgres"]["steps"]])
     assert "scripts.release.release_check" in steps and "-c constraints.txt" in steps and "npm ci" in steps
     assert "test_against_postgres.sh" in steps
     build = yaml.safe_load((ROOT / ".github/workflows/build-client.yml").read_text(encoding="utf-8"))

@@ -49,7 +49,11 @@ GARAGE16_DB_URL="$DB_URL" GARAGE16_ENV=development python3 -m alembic upgrade he
 
 echo
 echo "--- 4. Full pytest suite against this PostgreSQL database ---"
-GARAGE16_DB_URL="$DB_URL" ${PYTHON:-python3} -m pytest tests/ -q
+if [ "${GARAGE16_TEST_JOBS:-1}" -gt 1 ]; then      # V1.0.9: several processes, each with a database of its own
+    ${PYTHON:-python3} -m scripts.release.suite_shards --jobs "$GARAGE16_TEST_JOBS" --postgres "$DB_URL"
+else
+    GARAGE16_DB_URL="$DB_URL" ${PYTHON:-python3} -m pytest tests/ -q
+fi
 
 echo
 echo "=== All checks passed against real PostgreSQL. ==="
