@@ -96,9 +96,11 @@ def search_drivers(
         exact = compared == key
         starts = compared.like(f"{pattern}%", escape="\\")
         contains = compared.like(f"%{pattern}%", escape="\\")
+        # the same order on every server: PostgreSQL otherwise sorts by the language the database was created with
+        in_order = compared.collate("C") if db.get_bind().dialect.name == "postgresql" else compared
         stmt = (select(Driver.id, Driver.display_name)
                 .where(Driver.is_locked.is_not(True), or_(exact, contains & drove))
-                .order_by(case((exact, 0), (starts, 1), else_=2), compared, Driver.id))
+                .order_by(case((exact, 0), (starts, 1), else_=2), in_order, Driver.id))
     rows = db.execute(stmt.offset(offset).limit(limit + 1)).all()
     has_more, rows = len(rows) > limit, rows[:limit]
     ids = [driver_id for driver_id, _name in rows]
