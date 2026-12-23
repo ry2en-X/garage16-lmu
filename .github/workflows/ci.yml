@@ -26,8 +26,8 @@ jobs:
   lint-security:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt -c constraints.txt
@@ -54,7 +54,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U garage16_test" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/test-env
       - name: Release gate — whole suite, strict (incl. the real backup/restore drill), archive from the tested tree
         env:
@@ -73,7 +73,7 @@ jobs:
         run: sudo chown -R "$(id -u):$(id -g)" .
       - name: Report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-report
           path: |
@@ -100,7 +100,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U garage16_test" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/test-env
       - name: PostgreSQL — migration chain and suite
         env:
@@ -114,8 +114,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -130,7 +130,7 @@ jobs:
         run: python -m scripts.dev.browser_check --out browser-shots
       - name: Screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-screenshots
           path: browser-shots/
@@ -139,7 +139,7 @@ jobs:
   docker:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The server and bot images build with the pinned versions
         run: |
           docker build -f docker/Dockerfile.server -t garage16-server:ci .
