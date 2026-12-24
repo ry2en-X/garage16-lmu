@@ -43,13 +43,17 @@ def test_every_text_colour_is_readable_on_every_surface(palette):
             assert contrast(getattr(palette, shape), surfaces[name]) >= 3, f"{shape} on {name}"
 
 
-def test_the_dark_palette_is_the_websites():
+def test_both_palettes_are_the_websites():
+    """V1.0.7: the website has the light theme too — the same colours in both programs."""
     css = (ROOT / "web/css/styles.css").read_text(encoding="utf-8")
-    variables = dict(re.findall(r"--([a-z-]+): (#[0-9A-Fa-f]{6});", css))
-    for token, variable in {"bg": "asphalt", "panel": "panel", "raised": "panel-raised", "hairline": "hairline", "text": "text",
-                            "muted": "text-muted", "signal": "signal", "valid": "valid", "gold": "gold"}.items():
-        assert getattr(theme.DARK, token) == variables[variable], token
-    assert f".sector--best {{ color: {theme.DARK.best};" in css
+    light = css.index(':root[data-theme="light"]')
+    for palette, block in ((theme.DARK, css[:light]), (theme.LIGHT, css[light:css.index("}", light)])):
+        variables = {name: value.upper() for name, value in re.findall(r"--([a-z-]+): (#[0-9A-Fa-f]{6});", block)}
+        for token, variable in {"bg": "asphalt", "panel": "panel", "raised": "panel-raised", "hairline": "hairline", "text": "text",
+                                "muted": "text-muted", "signal": "signal", "valid": "valid", "gold": "gold", "best": "best",
+                                "signal_hover": "signal-hover"}.items():
+            assert getattr(palette, token) == variables[variable], (palette.name, token)
+    assert ".sector--best { color: var(--best);" in css
 
 
 def test_auto_follows_windows_and_is_dark_where_windows_does_not_say(monkeypatch):

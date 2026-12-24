@@ -1,6 +1,7 @@
 // stints/section_fuel.js — fuel and energy, vehicle state, traffic and positions, pit stops.
 // (V1.0.3: split out of pages/stints.js.)
 
+import { ink } from "../core/theme.js";
 import { el } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import { TEXT_LINE } from "../core/chart_core.js";
@@ -58,17 +59,17 @@ export function fuelSection({ data, clean, group, state }) {
         ? Array.from({ length: Math.min(Math.ceil(fuel.laps_remaining), 200) + 1 }, (_, k) => [lastX + k, Math.max(s.fuel_end_l - perLap * k, 0)])
         : [];
       out.appendChild(chart([
-        { kind: "line", color: "#D8A83E", label: t("Fuel in the tank"), format: (v) => f(v, 1, "L"), points: tank },
-        ...(ahead.length ? [{ kind: "line", color: "#D8A83E", dashed: true, width: 1.5, label: t("at the median consumption"), format: (v) => f(v, 1, "L"), points: ahead }] : []),
+        { kind: "line", color: ink("#D8A83E"), label: t("Fuel in the tank"), format: (v) => f(v, 1, "L"), points: tank },
+        ...(ahead.length ? [{ kind: "line", color: ink("#D8A83E"), dashed: true, width: 1.5, label: t("at the median consumption"), format: (v) => f(v, 1, "L"), points: ahead }] : []),
       ], { group: ahead.length ? undefined : group, legend: ahead.length > 0, integerX: true, regions, markers, height: 180, yZero: true,
         tooltipTitle: (x) => (x <= lastX ? lapTitle(data)(x) : t("{0} laps ahead", [x - lastX])),
-        hlines: fin(margin.value) && fin(perLap) ? [{ y: perLap * margin.value, label: t("margin"), color: "#E0472B" }] : [],
+        hlines: fin(margin.value) && fin(perLap) ? [{ y: perLap * margin.value, label: t("margin"), color: ink("#E0472B") }] : [],
         xLabel: t("lap in session"), yLabel: t("fuel (L)"), title: t("Fuel in the tank") }));
     }
     const used = laps.map((l, i) => [i + 1, l.fuel_used_l, { color: clean.has(l.id) ? stintColor(l.stint) : GREY, faded: !clean.has(l.id) }]);
     if (used.some((p) => fin(p[1]))) {
       out.appendChild(chart([
-        { kind: "bars", color: "#D8A83E", label: t("Fuel / lap"), format: (v) => f(v, 2, "L"), points: used },
+        { kind: "bars", color: ink("#D8A83E"), label: t("Fuel / lap"), format: (v) => f(v, 2, "L"), points: used },
       ], { group, integerX: true, regions, markers, height: 150, yZero: true, tooltipTitle: lapTitle(data),
         hlines: fin(perLap) ? [{ y: perLap, label: t("median {0}", [f(perLap, 2, "L")]), color: TEXT_LINE }] : [],
         xLabel: t("lap in session"), yLabel: t("fuel / lap (L)"), title: t("Fuel per lap") }));
@@ -93,8 +94,8 @@ export function stateSection({ data, clean, group }) {
   const temps = laps.map((l, i) => [i + 1, l.tyre_temp_avg]);
   if (temps.some((p) => fin(p[1]))) {
     parts.push(chart([
-      { kind: "line", color: "#E0472B", points: temps, label: t("Tyre temperature (avg)"), format: (v) => `${v.toFixed(1)} °C` },
-      { kind: "line", color: "#5FC9C2", points: laps.map((l, i) => [i + 1, l.track_temp]), label: t("Track temperature"), format: (v) => `${v.toFixed(1)} °C`, dashed: true },
+      { kind: "line", color: ink("#E0472B"), points: temps, label: t("Tyre temperature (avg)"), format: (v) => `${v.toFixed(1)} °C` },
+      { kind: "line", color: ink("#5FC9C2"), points: laps.map((l, i) => [i + 1, l.track_temp]), label: t("Track temperature"), format: (v) => `${v.toFixed(1)} °C`, dashed: true },
     ], { group, legend: true, integerX: true, height: 160, tooltipTitle: lapTitle(data), xLabel: t("lap in session"), yLabel: "°C", title: t("Tyre temperature per lap") }));
   }
   if (damaged.length) {
@@ -114,8 +115,8 @@ export function trafficSection({ data, clean, group }) {
   const quiet = tr.traffic_laps === 0 && tr.blue_flag_laps === 0;
   const places = data.laps.map((l, i) => [i + 1, fin(l.place) ? l.place : null]);
   const placeChart = places.filter((p) => fin(p[1])).length >= 2 && new Set(places.map((p) => p[1]).filter(fin)).size > 1
-    ? chart([{ kind: "line", color: "#4C9BE8", label: t("Position"), format: (v) => `P${v}`, points: places },
-      { kind: "dots", color: "#E0472B", label: t("Traffic lap"), format: (v) => `P${v}`, radius: 4,
+    ? chart([{ kind: "line", color: ink("#4C9BE8"), label: t("Position"), format: (v) => `P${v}`, points: places },
+      { kind: "dots", color: ink("#E0472B"), label: t("Traffic lap"), format: (v) => `P${v}`, radius: 4,
         points: data.laps.map((l, i) => (l.flags.includes("traffic") || l.flags.includes("blue_flag") ? [i + 1, l.place, { label: l.flags.includes("blue_flag") ? t("blue flag") : t("traffic") }] : null)).filter((p) => p && fin(p[1])) }],
     { group, legend: true, integerX: true, invertY: true, height: 160, tooltipTitle: lapTitle(data), yFormat: (v) => (Number.isInteger(v) ? `P${v}` : ""), xLabel: t("lap in session"), yLabel: t("Position"), title: t("Position over the session") })
     : null;

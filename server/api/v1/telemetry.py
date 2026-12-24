@@ -80,6 +80,7 @@ from server.laps.lap_check import (
     stored_validation,
 )
 from server.laps.records import evaluate_and_record
+from server.laps.review import OPEN_STATES, review_news
 from server.laps.sector_times import clean_sector_times
 from server.laps.schemas import (
     LapMetadata,
@@ -327,7 +328,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
     if existing is not None:
         tmp_path.unlink(missing_ok=True)
         return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file",
-                              is_valid=existing.is_valid, personal_best=False)
+                              is_valid=existing.is_valid, personal_best=False, in_review=existing.review_status in OPEN_STATES)
 
     # --- 5b. V1.0.4: the same lap recorded twice (Garage16 running twice on one PC — autostart plus a
     #     manual start, or two installations). The files differ by a few samples, so the hash check
@@ -340,7 +341,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
         logger.warning("Driver %s uploaded lap %s of %s a second time (other file) — Garage16 running twice?",
                        driver.id, metadata.lap_number, metadata.track_name)
         return UploadResponse(status="ok", lap_id=twin.id, duplicate=True, duplicate_of="same_lap",
-                              is_valid=twin.is_valid, personal_best=False)
+                              is_valid=twin.is_valid, personal_best=False, in_review=twin.review_status in OPEN_STATES)
 
     # --- 6. Move to final content-addressed path ---
     # P0-2: Always use .parquet — never trust the client-supplied filename
@@ -419,7 +420,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
                 .one()
             )
             return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file",
-                              is_valid=existing.is_valid, personal_best=False)
+                              is_valid=existing.is_valid, personal_best=False, in_review=existing.review_status in OPEN_STATES)
 
         # The server's MAC over the lap's identity, file hash, size and lap time
         lap.integrity_mac = integrity.lap_mac(lap)
@@ -467,7 +468,8 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
     # announcement uses; a lap held for review or not official sets neither (evaluate_and_record returns [])
     return UploadResponse(status="ok", lap_id=lap.id, duplicate=False,
                           garage16_best=any(e.record_type == "WR" for e in records),
-                          is_valid=bool(lap.is_valid), personal_best=any(e.record_type == "PR" for e in records))
+                          is_valid=bool(lap.is_valid), personal_best=any(e.record_type == "PR" for e in records),
+                          in_review=lap.review_status in OPEN_STATES)
 
 
 @router.get("/facets")
@@ -475,6 +477,19 @@ def my_lap_facets(driver: Driver = Depends(get_current_driver), db: Session = De
     """V1.0.6 WP-3: what you have driven — [{track_name, car_model, session_type, laps}], one row per
     combination, over ALL your laps (the lap picker's track and car filters offer older laps too)."""
     return {"facets": lap_facets(db, driver.id, own=True)}
+
+
+@router.get("/review-news")
+def my_review_news(
+    since: Optional[str] = Query(default=None, max_length=40, description="`until` of the last answer; without it no decisions are listed"),
+    driver: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """V1.0.7, for the desktop client: how many of your laps wait for an admin's review, and what was decided since
+    the last look. {"waiting", "until", "decisions": [{lap_id, decision "clear"|"invalidate", at, lap_number, track_name, lap_time,
+    garage16_best, personal_best (V1.0.8: what the approval made of the lap)}]}, oldest decision first."""
+    return review_news(db, driver.id, since)
 
 
 @router.get("", response_model=List[LapSummary])

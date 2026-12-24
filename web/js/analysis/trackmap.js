@@ -10,6 +10,7 @@
 // when the size, the data or the colour mode change; moving the cursor just blits it
 // and draws two dots — the map must stay smooth while the mouse sweeps a chart.
 
+import { ink } from "../core/theme.js";
 import { el } from "../core/format.js";
 import {
   distanceAt, divergingColor, fitView, formatChannelValue, formatDelta, indexForDistance, LAP_COLORS,
@@ -22,7 +23,7 @@ import { t } from "../core/i18n.js";
 const HEIGHT = 380;
 const COLOR_MODE_CHANNELS = ["speed", "throttle", "brake", "gear", "rpm", "lat_g", "long_g"];
 const LEVELS = 28; // colour levels: neighbouring segments of one level are drawn in one stroke
-const EVENT_COLORS = { invalid: "#e5484d", review: "#f5a524", warning: "#f2d544", info: "#8b9199" };
+const EVENT_COLORS = { invalid: ink("#e5484d"), review: ink("#f5a524"), warning: ink("#f2d544"), info: ink("#8b9199") };
 
 // Where lap A gains/loses time per metre: the local slope of the delta curve over a
 // small window, so the colour says "lost time HERE", not "is behind by now".
@@ -157,7 +158,7 @@ export function createTrackMap(state, opts = {}) {
     }
 
     // dark casing, so the coloured line reads on any background
-    ctx.strokeStyle = cssVar("--asphalt", "#14171A");
+    ctx.strokeStyle = cssVar("--map-casing", "#14171A");
     ctx.lineWidth = 9;
     strokePath(ctx, mainXs, mainYs);
 

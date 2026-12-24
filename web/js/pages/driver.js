@@ -8,6 +8,7 @@ import { el, formatLapTime, formatDate, recordTypeLabel, roleLabel } from "../co
 import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { link } from "../core/link.js";
+import { classDot } from "../core/class_mark.js";
 import { copyLinkButton } from "../core/copy_link.js";
 import { setTitle } from "../core/router.js";
 import { progressSection } from "./driver_progress.js";
@@ -136,7 +137,7 @@ export function recordRow(r) {
   const livery = r.car_name && r.car_name !== model ? r.car_name : null;
   return el("tr", {}, [
     el("td", {}, [el("div", {}, model), livery ? el("div", { class: "subtitle", style: "font-size:0.8em; margin:0;" }, livery) : null]),
-    el("td", {}, r.car_class || "—"),
+    el("td", {}, classDot(r.car_class)),
     el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time))),
     gapCell(r),
     el("td", {}, formatDate(r.set_at)),

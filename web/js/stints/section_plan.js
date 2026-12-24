@@ -1,6 +1,7 @@
 // stints/section_plan.js — the forecast of the last stint and the strategy calculator.
 // (V1.0.3: split out of pages/stints.js.)
 
+import { ink } from "../core/theme.js";
 import { api } from "../core/api.js";
 import { el, formatLapTime } from "../core/format.js";
 import { t } from "../core/i18n.js";
@@ -54,11 +55,11 @@ export function forecastSection({ data, clean }) {
     .filter((p) => clean.has(p[3].id)).map((p) => p.slice(0, 3));
   const ahead = fc.points;
   const svgChart = chart([
-    { kind: "band", color: "#D8A83E", band: [[fc.last_age, fc.line_at_last, fc.line_at_last], ...ahead.map((p) => [p.tyre_age, p.low, p.high])], label: t("forecast range"), format: (v) => formatLapTime(v) },
+    { kind: "band", color: ink("#D8A83E"), band: [[fc.last_age, fc.line_at_last, fc.line_at_last], ...ahead.map((p) => [p.tyre_age, p.low, p.high])], label: t("forecast range"), format: (v) => formatLapTime(v) },
     { kind: "dots", points: actual, color: stintColor(last.number), label: t("measured"), format: (v) => formatLapTime(v) },
-    { kind: "line", color: "#D8A83E", dashed: true, label: t("forecast"), format: (v) => formatLapTime(v), points: [[fc.last_age, fc.line_at_last], ...ahead.map((p) => [p.tyre_age, p.lap_time])] },
+    { kind: "line", color: ink("#D8A83E"), dashed: true, label: t("forecast"), format: (v) => formatLapTime(v), points: [[fc.last_age, fc.line_at_last], ...ahead.map((p) => [p.tyre_age, p.lap_time])] },
   ], { legend: true, integerX: true, yFormat: (v) => formatLapTime(v), xLabel: t("tyre age (laps)"), yLabel: t("lap time"), title: t("Forecast of the last stint"), tooltipTitle: (x) => t("tyre age {0}", [x]),
-    hlines: fin(floor.value) ? [{ y: floor.value, label: floor.combination ? t("your best here") : t("session best"), color: "#4CA771" }] : [] });
+    hlines: fin(floor.value) ? [{ y: floor.value, label: floor.combination ? t("your best here") : t("session best"), color: ink("#4CA771") }] : [] });
   const parts = [
     el("p", {}, [estimateTag(), " ", t("From the {0} clean laps of stint {1} (without the warm-up laps), if it goes on like this:", [fc.n, last.number])]),
     table([t("Laps ahead"), t("Tyre age"), t("Lap time"), t("Range")], ahead.map((p) => ({ cells: [`+${p.laps_ahead}`, String(p.tyre_age), lapTime(p.lap_time), `${lapTime(p.low)} – ${lapTime(p.high)}`] }))),

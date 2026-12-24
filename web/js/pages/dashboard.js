@@ -23,6 +23,7 @@ import { loadTrackNames, trackLabel } from "../core/tracks.js";
 
 import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { classDot } from "../core/class_mark.js";
 import { renderSessionList, renderSessionReport, shortDate } from "./dashboard_sessions.js";
 import { goalsCard } from "../core/goal.js";
 
@@ -150,7 +151,7 @@ async function renderCockpit(container, profile, teams) {
       body.push(el("tr", { class: "best-table__group" }, el("th", { colspan: String(columns.length), scope: "colgroup" }, trackLabel(group.track_name))));
       for (const r of group.rows) {
         body.push(el("tr", {}, [
-          el("td", {}, r.car_class ? el("span", { class: "tag tag--basic" }, r.car_class) : "—"),
+          el("td", {}, classDot(r.car_class)),
           el("td", { class: "best-table__car", title: r.car_name }, r.car_model || r.car_name),
           el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time))),
           ...(showBest ? [el("td", {}, classBestCell(r))] : []),

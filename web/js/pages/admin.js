@@ -4,6 +4,7 @@
 // Deliberately small — "kein riesiges CMS": three tabs (Reports, Drivers,
 // System), each a thin view over existing/newly-added admin endpoints.
 
+import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { api, ApiError } from "../core/api.js";
 import { navigate } from "../core/router.js";
 import { adminStore } from "../core/admin_store.js";
@@ -21,6 +22,7 @@ export async function renderAdmin(container) {
   let token = adminStore.getToken();
 
   container.appendChild(el("h1", {}, t("Admin")));
+  await loadTrackNames();   // V1.0.7: short track names, as everywhere else; the raw LMU name is the tooltip
 
   if (!token) {
     renderTokenGate(container);
@@ -131,7 +133,7 @@ async function renderReportsTab(token) {
       card.appendChild(
         el("div", { class: "card-row" }, [
           el("div", {}, [
-            el("strong", {}, `${r.lap.track_name} — ${r.lap.car_name}`),
+            el("strong", { title: r.lap.track_name }, `${trackLabel(r.lap.track_name)} — ${r.lap.car_name}`),
             el("div", { class: "subtitle", style: "margin:2px 0 0;" }, t("Driver: {0} — {1} — {2}", [r.lap.driver_name, formatLapTime(r.lap.lap_time), r.lap.is_valid ? t("currently valid") : t("already invalid")])),
           ]),
           el("span", { class: "tag" }, formatDate(r.created_at)),
@@ -506,7 +508,7 @@ async function renderReviewTab(token) {
       list.appendChild(el("div", { class: "card", "data-review-lap": String(lap.id) }, [
         el("div", { class: "card-row" }, [
           el("div", {}, [
-            el("strong", {}, `${lap.track_name} — ${lap.car_model || lap.car_name}`),
+            el("strong", { title: lap.track_name }, `${trackLabel(lap.track_name)} — ${lap.car_model || lap.car_name}`),
             el("div", { class: "subtitle", style: "margin:2px 0 0;" }, t("Driver: {0} — {1} — {2}", [lap.driver_name, formatLapTime(lap.lap_time), lap.is_valid ? t("currently valid") : t("already invalid")])),
             el("span", { class: "tag", "data-review-status": lap.review_status }, lap.review_status === "held" ? t("waiting — not counted") : t("counts provisionally")),
           ]),
@@ -578,7 +580,7 @@ export async function renderIntegrityTab(token) {
       };
       quarantine.appendChild(el("div", { class: "card-row", "data-quarantined": String(q.lap_id) }, [
         el("div", {}, [
-          el("strong", {}, `${q.track_name} — ${formatLapTime(q.lap_time)}`),
+          el("strong", { title: q.track_name }, `${trackLabel(q.track_name)} — ${formatLapTime(q.lap_time)}`),
           el("div", { class: "subtitle", style: "margin:2px 0 0;" }, t("Lap {0} · {1} · {2} · request {3}", [q.lap_id, q.driver_name || "?", INTEGRITY_REASON()[reason] || reason, (q.quarantine && q.quarantine.request_id) || "–"])),
         ]),
         el("div", { class: "inline-form" }, [

@@ -37,6 +37,23 @@ def lmu_is_running(names=PROCESS_NAMES, lister=None) -> Optional[bool]:
     return any(str(name).lower() in wanted for name in found)
 
 
+class ProcessWatch:
+    """Is the game gone? (V1.0.7) "Not in the process list" only counts once the game was seen there in this run:
+    until then its name may simply be another one than PROCESS_NAMES, and nothing is claimed."""
+
+    def __init__(self, check=lmu_is_running) -> None:
+        self._check = check
+        self.seen = False
+
+    def look(self) -> Optional[bool]:
+        """True = runs, False = was closed, None = not known."""
+        running = self._check()
+        if running:
+            self.seen = True
+            return True
+        return False if running is False and self.seen else None
+
+
 def _windows_process_names():  # pragma: no cover — Windows only (ToolHelp32 through ctypes)
     """The exe names of all processes, or None when the snapshot cannot be taken."""
     import ctypes

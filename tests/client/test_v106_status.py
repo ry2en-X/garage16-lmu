@@ -107,6 +107,8 @@ def test_the_telemetry_loop_pushes_changes_and_a_saved_lap_leaves_now_alone(tmp_
     saver = {}
 
     class Reader:
+        alive, still, has_car = True, False, True
+
         def open(self): pass
 
         def close(self): pass
@@ -121,7 +123,7 @@ def test_the_telemetry_loop_pushes_changes_and_a_saved_lap_leaves_now_alone(tmp_
             raise _Stop
 
     monkeypatch.setattr(main, "LMUSharedMemoryReader", Reader)
-    monkeypatch.setattr(main, "AsyncLapSaver", lambda recorder, on_saved: saver.update(on_saved=on_saved) or SimpleNamespace(
+    monkeypatch.setattr(main, "AsyncLapSaver", lambda recorder, on_saved, on_failed: saver.update(on_saved=on_saved) or SimpleNamespace(
         submit=lambda lap: None, flush=lambda timeout: True))
     monkeypatch.setattr(main.atexit, "register", lambda *a: None)
     app = _app()
@@ -251,6 +253,7 @@ def _uploader_loop(tmp_path, monkeypatch, checks, rounds, **post):
 
     clock = iter(range(0, 10 ** 7, 10 ** 4))
     monkeypatch.setattr(main, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: next(clock), strftime=lambda _f: "19:42"))
+    monkeypatch.setattr(main.review_news, "fetch", lambda *_a: None)      # no request to a server in this test
     answers = iter(checks)
     monkeypatch.setattr(main, "run_server_check", lambda config, version: main_result(config, next(answers)))
     app = _app()

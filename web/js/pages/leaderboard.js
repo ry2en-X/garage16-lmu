@@ -22,6 +22,7 @@ import { el, formatLapTime, formatDate } from "../core/format.js";
 
 import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { classDot } from "../core/class_mark.js";
 import { copyLinkButton } from "../core/copy_link.js";
 import { routeQuery, setAddress, setTitle } from "../core/router.js";
 import { store } from "../core/state.js";
@@ -330,7 +331,7 @@ export async function renderLeaderboard(container) {
       resultsBox.innerHTML = "";
       const boardLink = link.leaderboard(track, key, { days: days || undefined, team: teamId || undefined });
       resultsBox.appendChild(el("div", { class: "board-head" }, [
-        el("h2", { class: "board-title" }, `${boardTrackLabel()} · ${key}`),
+        el("h2", { class: "board-title" }, [`${boardTrackLabel()} · `, mode === "class" ? classDot(key) : key]),
         copyLinkButton(() => boardLink),
       ]));
       resultsBox.appendChild(renderTable(entries, { filtered: Boolean(days || teamId), showCar: mode === "class" }));

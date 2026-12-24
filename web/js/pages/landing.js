@@ -11,6 +11,7 @@
 //     (laps, best lap, the records the session brought). Data: GET /leaderboard/recent (the
 //     server says which records each lap set).
 
+import { ink } from "../core/theme.js";
 import { api, assetUrl } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el, formatLapTime, formatDate, recordTypeLabel } from "../core/format.js";
@@ -18,6 +19,7 @@ import { loadTrackNames, trackLabel } from "../core/tracks.js";
 
 import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { classDot } from "../core/class_mark.js";
 
 const RECENT_LAPS = 50;          // what the server sends at most
 const SESSIONS_SHOWN = 6;
@@ -105,7 +107,7 @@ export async function renderLanding(container) {
       for (const r of stats.track_records) {
         card.appendChild(el("div", { class: "card-row" }, [
           el("div", {}, [
-            el("a", { href: link.leaderboard(r.track_name, r.car_class) }, [el("strong", {}, `${trackLabel(r.track_name)} · ${r.car_class}`)]),
+            el("a", { href: link.leaderboard(r.track_name, r.car_class) }, el("strong", {}, [`${trackLabel(r.track_name)} · `, classDot(r.car_class)])),
             el("div", { class: "subtitle", style: "margin:2px 0 0;" }, [
               el("a", { href: link.driver(r.driver_id, r.driver_name) }, r.driver_name), ` · ${r.car_model || ""}`,
             ]),
@@ -205,26 +207,26 @@ function svg(tag, attrs = {}, children = []) {
 function frame(children) {
   return svg("svg", { class: "feature__art", viewBox: "0 0 240 120", "aria-hidden": "true", focusable: "false" }, children);
 }
-const A = "#e0472b";
-const B = "#4fb3e8";
-const GRID = "#2c3136";
+const A = ink("#e0472b");
+const B = ink("#4fb3e8");
+const GRID = ink("#2c3136");
 
 function drawTraces() {
   return frame([
     ...[30, 60, 90].map((y) => svg("line", { x1: 8, x2: 232, y1: y, y2: y, stroke: GRID, "stroke-width": 1 })),
     svg("path", { d: "M8 90 C40 88 52 30 80 28 S110 80 128 86 S160 34 190 30 S222 70 232 74", fill: "none", stroke: B, "stroke-width": 2.5 }),
     svg("path", { d: "M8 92 C42 90 56 26 84 24 S112 84 132 90 S166 30 194 26 S224 66 232 70", fill: "none", stroke: A, "stroke-width": 2.5 }),
-    svg("line", { x1: 132, x2: 132, y1: 10, y2: 110, stroke: "#ecedee", "stroke-width": 1, "stroke-dasharray": "3 3" }),
+    svg("line", { x1: 132, x2: 132, y1: 10, y2: 110, stroke: ink("#ecedee"), "stroke-width": 1, "stroke-dasharray": "3 3" }),
   ]);
 }
 
 function drawLines() {
   const track = "M40 92 C20 92 16 60 34 50 L92 22 C108 14 126 18 132 32 L146 60 C152 72 168 74 182 66 L204 52 C222 42 232 62 222 78 C212 96 190 100 170 100 Z";
   return frame([
-    svg("path", { d: track, fill: "none", stroke: "#33383d", "stroke-width": 16, "stroke-linejoin": "round" }),
+    svg("path", { d: track, fill: "none", stroke: ink("#33383d"), "stroke-width": 16, "stroke-linejoin": "round" }),
     svg("path", { d: track, fill: "none", stroke: B, "stroke-width": 2, transform: "translate(1.5 -1.5)" }),
     svg("path", { d: track, fill: "none", stroke: A, "stroke-width": 2, transform: "translate(-1.5 1.5)" }),
-    svg("circle", { cx: 146, cy: 60, r: 4, fill: "#ecedee" }),
+    svg("circle", { cx: 146, cy: 60, r: 4, fill: ink("#ecedee") }),
   ]);
 }
 
@@ -232,18 +234,18 @@ function drawStint() {
   const laps = [62, 50, 48, 49, 51, 52, 54, 56, 58, 30, 47, 49, 50, 52];
   return frame([
     svg("line", { x1: 8, x2: 232, y1: 104, y2: 104, stroke: GRID, "stroke-width": 1 }),
-    ...laps.map((h, i) => svg("rect", { x: 10 + i * 16, y: 104 - h - 20, width: 10, height: h + 20, fill: i === 9 ? "#8b9199" : A, opacity: i === 9 ? 0.5 : 0.85 })),
+    ...laps.map((h, i) => svg("rect", { x: 10 + i * 16, y: 104 - h - 20, width: 10, height: h + 20, fill: i === 9 ? ink("#8b9199") : A, opacity: i === 9 ? 0.5 : 0.85 })),
     svg("path", { d: "M10 24 L232 70", fill: "none", stroke: B, "stroke-width": 2, "stroke-dasharray": "4 3" }),
   ]);
 }
 
 function drawBoard() {
   return frame([
-    svg("rect", { x: 92, y: 40, width: 56, height: 72, fill: "#d8a83e", opacity: 0.85 }),
-    svg("rect", { x: 34, y: 62, width: 56, height: 50, fill: "#8b9199", opacity: 0.6 }),
+    svg("rect", { x: 92, y: 40, width: 56, height: 72, fill: ink("#d8a83e"), opacity: 0.85 }),
+    svg("rect", { x: 34, y: 62, width: 56, height: 50, fill: ink("#8b9199"), opacity: 0.6 }),
     svg("rect", { x: 150, y: 78, width: 56, height: 34, fill: A, opacity: 0.7 }),
-    svg("text", { x: 120, y: 30, "text-anchor": "middle", fill: "#ecedee", "font-size": 18, "font-family": "Oswald, sans-serif" }, [document.createTextNode("1")]),
-    svg("text", { x: 62, y: 54, "text-anchor": "middle", fill: "#8b9199", "font-size": 16, "font-family": "Oswald, sans-serif" }, [document.createTextNode("2")]),
-    svg("text", { x: 178, y: 70, "text-anchor": "middle", fill: "#8b9199", "font-size": 16, "font-family": "Oswald, sans-serif" }, [document.createTextNode("3")]),
+    svg("text", { x: 120, y: 30, "text-anchor": "middle", fill: ink("#ecedee"), "font-size": 18, "font-family": "Oswald, sans-serif" }, [document.createTextNode("1")]),
+    svg("text", { x: 62, y: 54, "text-anchor": "middle", fill: ink("#8b9199"), "font-size": 16, "font-family": "Oswald, sans-serif" }, [document.createTextNode("2")]),
+    svg("text", { x: 178, y: 70, "text-anchor": "middle", fill: ink("#8b9199"), "font-size": 16, "font-family": "Oswald, sans-serif" }, [document.createTextNode("3")]),
   ]);
 }

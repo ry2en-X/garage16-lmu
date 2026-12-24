@@ -73,6 +73,7 @@ def known_class_names() -> List[str]:
 
 def class_sort_key(name: str):
     order = {display: i for i, (display, _) in enumerate(CLASSES)}
+    order["LMP2"] = order["LMP2 ELMS"] + 0.5     # V1.0.7: LMU's bare "LMP2" stays a class of its own, next to the other two
     return (order.get(name, len(order)), name.lower())
 
 

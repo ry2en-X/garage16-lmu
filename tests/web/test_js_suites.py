@@ -200,7 +200,7 @@ def test_v103_driver_progress():
 # V1.0.5/V1.0.6: every tests/js/v105_*.test.mjs and v106_*.test.mjs runs here (one test per file) — a new suite needs no entry
 # of its own. Each file ends with console.log("<NAME>-OK"), NAME = the file name without
 # ".test.mjs" in capitals (v105_stints_forecast.test.mjs -> "V105_STINTS_FORECAST-OK").
-AUTO_SUITES = sorted(p.name for p in JS_DIR.glob("v10[56]_*.test.mjs"))
+AUTO_SUITES = sorted(p.name for p in JS_DIR.glob("v10[5678]_*.test.mjs"))
 
 
 @needs_jsdom

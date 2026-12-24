@@ -11,6 +11,8 @@ window fits a small screen (and anything more scrolls, client/gui/widgets.py Dia
 
 from __future__ import annotations
 
+import logging
+import threading
 import tkinter as tk
 from tkinter import ttk
 from typing import TYPE_CHECKING, Tuple
@@ -22,6 +24,8 @@ from client.i18n import N_, t
 
 if TYPE_CHECKING:  # pragma: no cover
     from client.gui.app import GarageApp
+
+logger = logging.getLogger("garage16.window")
 
 THEME_CHOICES = (("auto", N_("Like Windows")), ("light", N_("Light")), ("dark", N_("Dark")))
 LANGUAGE_CHOICES = (("auto", N_("Like Windows")), ("de", "Deutsch"), ("en", "English"))
@@ -83,6 +87,47 @@ def _choice(parent, choices: Tuple[Tuple[object, str], ...], current, on_change,
     box.set(next((t(label) for value, label in choices if value == current), t(choices[0][1])))
     box.bind("<<ComboboxSelected>>", lambda _e: (on_change(choices[box.current()][0]), box.selection_clear()), add="+")
     return box
+
+
+def _diagnostics(app: "GarageApp", dialog, page: _Page, px) -> None:
+    """The button that writes the diagnostics file. The work is done by a thread (many laps take a moment)."""
+    from client.opener import open_path
+
+    page.heading(t("Diagnostics"))
+    holder = page.row(t("For support"))
+    result: dict = {}
+    status = ttk.Label(holder, style="Small.TLabel", justify="left")
+
+    def work() -> None:
+        try:
+            result["path"] = app.make_diagnostics()
+        except Exception as exc:  # noqa: BLE001 — said in the window, details in the log
+            logger.exception("The diagnostics file could not be written")
+            result["error"] = exc
+
+    def start() -> None:
+        result.clear()
+        make.state(["disabled"])
+        status.configure(text=t("Working …"))
+        threading.Thread(target=work, name="diagnostics", daemon=True).start()
+        app.root.after(150, wait)
+
+    def wait() -> None:
+        if not result:
+            app.root.after(150, wait)
+            return
+        path = result.get("path")
+        if path is not None:
+            open_path(path.parent)
+        if dialog.window.winfo_exists():
+            make.state(["!disabled"])
+            status.configure(text=t("Done: {0}", path.name) if path is not None else t("The file could not be written. The log file says why."))
+
+    make = icon_button(holder, t("Create diagnostics file"), start, "folder")
+    make.pack(anchor="w")
+    status.pack(anchor="w", pady=(px(4), 0))
+    page.note(t("A ZIP file with the log, your settings and the state of the uploads. Your login, e-mail address, IP addresses and your "
+                "Windows user name are removed. The file stays on this PC until you send it yourself."))
 
 
 def open_settings(app: "GarageApp") -> None:
@@ -186,9 +231,12 @@ def open_settings(app: "GarageApp") -> None:
 
     # ---- debug
     debug = app.debug_recording
-    if debug is not None:
+    if debug is not None or app.make_diagnostics is not None:
         trouble = _Page(tabs, px)
         tabs.add(trouble.frame, text=t("Troubleshooting"))
+    if app.make_diagnostics is not None:
+        _diagnostics(app, dialog, trouble, px)
+    if debug is not None:
         trouble.heading(t("Debug"))
         holder = trouble.row(t("Lap timing"))
         debug_var = tk.BooleanVar(dialog.window, value=debug.armed)

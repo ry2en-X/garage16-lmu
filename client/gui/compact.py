@@ -16,7 +16,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import TYPE_CHECKING, Optional
 
-from client.gui import placement
+from client.gui import placement, windows
 from client.gui.status import LMU_STATES, SERVER_STATES, format_time, invalid_reason
 from client.gui.theme import theme_of
 from client.gui.widgets import IconButton, IconLabel, Lamp, Tooltip
@@ -33,6 +33,7 @@ class CompactWindow:
         self.app = app
         self.window: Optional[tk.Toplevel] = None
         self._save_timer = None
+        self._dpi_timer = None
 
     @property
     def visible(self) -> bool:
@@ -86,7 +87,7 @@ class CompactWindow:
         from client.icon import apply_to_tk
 
         apply_to_tk(window)
-        window.bind("<Configure>", lambda e: self._save_soon() if e.widget is window else None, add="+")
+        window.bind("<Configure>", lambda e: self._moved() if e.widget is window else None, add="+")
 
         bar = ttk.Frame(window, padding=(px(12), px(8)))
         bar.pack(fill="both", expand=True)
@@ -172,6 +173,27 @@ class CompactWindow:
             left, top, right, _ = screens[0]
             spot = (right - width - theme.px(24), top + theme.px(24))
         window.geometry(f"+{spot[0]}+{spot[1]}")
+
+    def _moved(self) -> None:
+        self._save_soon()
+        if self._dpi_timer is None and windows.is_windows():       # it may be on a screen with another scaling now
+            self._dpi_timer = self.app.root.after(250, self._check_scaling)
+
+    def _check_scaling(self) -> None:
+        """V1.0.7: until 1.0.6 the compact view kept the scaling of the main screen — too small or too large on the other one."""
+        self._dpi_timer = None
+        if not self.visible:
+            return
+        if windows.mouse_button_is_down():          # not while it is dragged across the edge of two screens
+            self._dpi_timer = self.app.root.after(250, self._check_scaling)
+            return
+        dpi = windows.dpi_of(self.window)
+        if dpi is None:
+            return
+        x, y, width = self.window.winfo_x(), self.window.winfo_y(), self.window.winfo_width()
+        if self.app.rescale_for_compact(dpi / windows.BASE_DPI):      # builds this window again, too
+            self.window.update_idletasks()
+            self.window.geometry(f"+{x + (width - self.window.winfo_reqwidth()) // 2}+{y}")     # around its middle: it stays on this screen
 
     def _save_soon(self) -> None:
         if self._save_timer is None and self.window is not None:

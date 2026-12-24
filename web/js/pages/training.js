@@ -6,6 +6,7 @@
 // point opens the lap analysis of that session's best lap. One request: GET /training/history.
 //
 // Address: /training/<track>[/<car model>][?driver=<id>] (core/link.js link.training()).
+import { ink } from "../core/theme.js";
 import { el, formatLapTime } from "../core/format.js";
 import { locale, t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
@@ -87,7 +88,7 @@ function charts(history, group) {
   };
   const common = { legend: true, group, integerX: true, xFormat, tooltipTitle, xLabel: t("Date of the session (oldest first)") };
   const openBest = (m) => { if (m && m.lap) navigate(link.analysis({ a: m.lap })); };
-  const goal = history.goal && history.goal.target_time ? [{ y: history.goal.target_time, label: t("Goal"), color: "#4CA771", dashed: true }] : [];
+  const goal = history.goal && history.goal.target_time ? [{ y: history.goal.target_time, label: t("Goal"), color: ink("#4CA771"), dashed: true }] : [];
   const out = [];
   out.push(el("h2", {}, t("Best lap and median per session")));
   out.push(chart([
@@ -190,7 +191,7 @@ export function drawHistory(container, history, combos = null) {
   container.appendChild(grid);
   container.appendChild(el("h2", {}, t("What changed between the sessions")));
   container.appendChild(table(history, own));
-  container.appendChild(legend([{ label: t("Faster than the session before"), color: "#4CA771" }, { label: t("Slower"), color: SERIES_COLORS[0] }]));
+  container.appendChild(legend([{ label: t("Faster than the session before"), color: ink("#4CA771") }, { label: t("Slower"), color: SERIES_COLORS[0] }]));
 }
 
 // the driver's own combinations (the choice at the top); a failure only leaves the choice away

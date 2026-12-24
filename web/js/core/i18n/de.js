@@ -359,7 +359,6 @@ export const DE = {
   "Colours of this window": "Farben dieses Fensters",
   "Compare": "Vergleichen",
   "Compare lap": "Runde vergleichen",
-  "Compare my lap with it": "Meine Runde damit vergleichen",
   "Compare stints": "Stints vergleichen",
   "Compare two laps channel by channel — against anyone's valid lap, e.g. the leaderboard's number one.": "Vergleiche zwei Runden Kanal für Kanal — mit der gültigen Runde eines beliebigen Fahrers, z. B. dem Ersten im Leaderboard.",
   "Compare with": "Vergleichen mit",
@@ -489,7 +488,6 @@ export const DE = {
   "Every corner: time gained or lost, braking point, apex and exit speed of both laps — click one to zoom in.": "Jede Kurve: Zeitgewinn oder -verlust, Bremspunkt, Scheitel- und Ausgangsgeschwindigkeit beider Runden — ein Klick zoomt hinein.",
   "Every livery, car number and season of a model counts as the same car. The server learns which LMU file names belong to which model from the game itself (every car of a session, reported by the 0.9.3 client). Nothing to enter by hand.": "Jede Lackierung, Startnummer und Saison eines Modells zählt als dasselbe Auto. Welche LMU-Dateinamen zu welchem Modell gehören, lernt der Server aus dem Spiel selbst (jedes Auto einer Session, gemeldet vom Client 0.9.3). Nichts muss von Hand eingetragen werden.",
   "Every loaded channel at the cursor": "Jeder geladene Kanal am Cursor",
-  "Every track with all its layouts. Cards and outlines are built from the laps drivers upload — nothing is entered by hand.": "Jede Strecke mit allen Layouts. Karten und Umrisse entstehen aus den Runden, die Fahrer hochladen — nichts wird von Hand eingetragen.",
   "Everything the client does": "Alles, was der Client kann",
   "Exact car — {0}": "Genaues Fahrzeug — {0}",
   "Exact display name": "Genauer Anzeigename",
@@ -502,7 +500,6 @@ export const DE = {
   "Export downloaded.": "Export heruntergeladen.",
   "Export everything Garage16 has stored about you, or permanently delete your account.": "Exportiere alles, was Garage16 über dich gespeichert hat, oder lösche dein Konto dauerhaft.",
   "Failure rate": "Fehlerquote",
-  "Fastest ": "Schnellste ",
   "Fastest average over consecutive clean laps — your consistency window.": "Schnellster Schnitt über aufeinanderfolgende saubere Runden — dein Konstanz-Fenster.",
   "Fastest valid lap of your team": "Schnellste gültige Runde deines Teams",
   "Fastest valid lap on this track layout with this car (not an official world record)": "Schnellste gültige Runde auf diesem Streckenlayout mit diesem Fahrzeug (kein offizieller Weltrekord)",
@@ -747,7 +744,6 @@ export const DE = {
   "Move the cursor here": "Cursor hierher setzen",
   "Moves every tile up as far as it goes": "Schiebt jede Kachel so weit wie möglich nach oben",
   "My Best": "Meine Beste",
-  "My Best ": "Meine Beste ",
   "Map of the place": "Karte der Stelle",
   "no place on the lap": "ohne Ortsangabe",
   "Automatic release": "Automatische Freigabe",
@@ -1765,6 +1761,23 @@ export const DE = {
   "Use a normal text channel, not a thread: in a thread the bot would also need the permission Send Messages in Threads.": "Nimm einen normalen Textkanal, keinen Thread: In einem Thread bräuchte der Bot zusätzlich die Berechtigung „Nachrichten in Threads senden“.",
   "{0} locks in this braking zone in {1} of your last {2} laps — less brake pressure, or move the brake bias to the front.": "{0} blockiert in dieser Bremszone in {1} deiner letzten {2} Runden — weniger Bremsdruck oder die Bremsbalance nach vorn verschieben.",
   // (Ende WP-11)
+
+  // V1.0.7: Strecken mit dem Rekord jeder Klasse
+  "Every track with the record of each class. Everything here is built from the laps drivers upload.": "Jede Strecke mit dem Rekord jeder Klasse. Alles hier entsteht aus den Runden, die Fahrer hochladen.",
+  "Record": "Rekord",
+  "Open this lap": "Diese Runde öffnen",
+  "All classes": "Alle Klassen",
+  "Compare my lap with the {0} record": "Meine Runde mit dem {0}-Rekord vergleichen",
+  "No record yet:": "Noch kein Rekord:",
+  "No {0} record here yet.": "Hier gibt es noch keinen {0}-Rekord.",
+  "My history with the {0}": "Mein Verlauf mit dem {0}",
+
+  // V1.0.7: helles Design
+  "Theme": "Design",
+  "Dark": "Dunkel",
+  "Light": "Hell",
+  "Auto": "Auto",
+  "Like your device": "Wie dein Gerät",
 
   // V1.0.6 WP-11g: neue Einträge direkt unter dieser Zeile einfügen
   "Sign-in sessions": "Anmelde-Sitzungen",

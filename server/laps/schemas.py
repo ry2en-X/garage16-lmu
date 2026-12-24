@@ -301,6 +301,9 @@ class UploadResponse(BaseModel):
     # (older servers do not send either field, and the client then falls back to its own comparison).
     is_valid: Optional[bool] = None
     personal_best: Optional[bool] = None
+    # V1.0.8: the lap waits for an admin's decision ("held": it does not count until then; "pending": it counts meanwhile).
+    # None: the answer comes from an older server.
+    in_review: Optional[bool] = None
 
 
 class LapSummary(BaseModel):

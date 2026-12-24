@@ -29,6 +29,7 @@
 //   * versioned: MIGRATIONS[n] upgrades version n to n+1; an unknown (newer) version is
 //     ignored rather than misread
 
+import { savedInk } from "../core/theme.js";
 import { DEFAULT_COLORS, isHexColor } from "./model.js";
 
 export const LAYOUT_VERSION = 2;
@@ -184,7 +185,7 @@ function cleanColors(raw) {
   const source = raw && typeof raw === "object" ? raw : {};
   // stored names are lapA / lapB / delta
   const pick = { a: source.lapA ?? source.a, b: source.lapB ?? source.b, delta: source.delta };
-  for (const key of ["a", "b", "delta"]) out[key] = isHexColor(pick[key]) ? pick[key].toLowerCase() : DEFAULT_COLORS[key];
+  for (const key of ["a", "b", "delta"]) out[key] = isHexColor(pick[key]) ? savedInk(pick[key].toLowerCase()) : DEFAULT_COLORS[key];
   return out;
 }
 

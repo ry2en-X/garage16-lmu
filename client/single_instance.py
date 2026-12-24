@@ -6,7 +6,9 @@ recognises that, see server/api/v1/telemetry.py, step 5b). The second start now 
 message instead.
 
 Windows: a named mutex in the user's session ("Local\\Garage16Client") — Windows releases it when
-the process ends, also after a crash, so a stale lock cannot block the next start. Elsewhere
+the process ends, also after a crash, so a stale lock cannot block the next start. V1.0.7: the second
+start no longer only says "already running" — it asks the first one to come to the front, through a named
+event ("Local\\Garage16ClientShow", no port, no file), and ends silently. Elsewhere
 (development on Linux/macOS): an exclusive lock on a file in the temp folder, released the same way.
 The analysis window (--analysis-window), --version and the self test do not take the lock.
 """
@@ -16,6 +18,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import threading
 
 from client.i18n import N_, t
 
@@ -82,6 +85,76 @@ def release() -> None:
                 item.close()
         except Exception:   # noqa: BLE001
             pass
+
+
+SHOW_EVENT_NAME = "Local\\Garage16ClientShow"
+_EVENT_MODIFY_STATE = 0x0002
+_WAIT_OBJECT_0 = 0
+_WAIT_FOREVER = 0xFFFFFFFF
+
+
+def listen(on_show, name: str = SHOW_EVENT_NAME) -> bool:
+    """The first start: calls `on_show()` (from a thread of its own) whenever Garage16 is started again.
+    False where that is not possible — the second start then shows its message as before."""
+    if os.name != "nt":
+        return False
+    try:
+        kernel32 = _kernel32()
+        handle = kernel32.CreateEventW(None, False, False, name)      # auto-reset: one call per start
+        if not handle:
+            return False
+        _held.append(handle)
+        threading.Thread(target=_wait_for_starts, args=(kernel32, handle, on_show), name="second-start", daemon=True).start()
+        return True
+    except Exception:   # noqa: BLE001 — a convenience, never a reason not to start
+        logger.exception("Listening for a second start is not possible")
+        return False
+
+
+def _wait_for_starts(kernel32, handle, on_show) -> None:
+    while kernel32.WaitForSingleObject(handle, _WAIT_FOREVER) == _WAIT_OBJECT_0:
+        try:
+            on_show()
+        except Exception:   # noqa: BLE001
+            logger.exception("The window could not be shown")
+
+
+def ask_to_show(name: str = SHOW_EVENT_NAME) -> bool:
+    """The second start: asks the running Garage16 to come to the front. False when nobody listens
+    (a version before 1.0.7, or not Windows)."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        kernel32 = _kernel32()
+        handle = kernel32.OpenEventW(_EVENT_MODIFY_STATE, False, name)
+        if not handle:
+            return False
+        try:
+            # This process was just started by the user and may hand over the right to be in front
+            ctypes.WinDLL("user32").AllowSetForegroundWindow(0xFFFFFFFF)
+            return bool(kernel32.SetEvent(handle))
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:   # noqa: BLE001
+        logger.exception("The running Garage16 could not be asked to show its window")
+        return False
+
+
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateEventW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateEventW.restype = wintypes.HANDLE
+    kernel32.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.OpenEventW.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.SetEvent.argtypes = kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    return kernel32
 
 
 MESSAGE = N_("Garage16 is already running — look for its window or its icon in the taskbar. "

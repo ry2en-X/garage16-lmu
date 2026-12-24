@@ -50,7 +50,7 @@ def test_the_release_gate_is_wired_up():
     assert "scripts.release.release_check" in steps and "-c constraints.txt" in steps and "npm ci" in steps
     assert "test_against_postgres.sh" in steps
     build = yaml.safe_load((ROOT / ".github/workflows/build-client.yml").read_text(encoding="utf-8"))
-    assert build["jobs"]["tests"]["uses"] == "./.github/workflows/ci.yml" and build["jobs"]["windows"]["needs"] == "tests"
+    assert build["jobs"]["tests"]["uses"] == "./.github/workflows/ci.yml" and "tests" in build["jobs"]["windows"]["needs"]
     for dockerfile in ("docker/Dockerfile.server", "docker/Dockerfile.discord_bot"):
         text = (ROOT / dockerfile).read_text(encoding="utf-8")
         assert "COPY constraints.txt" in text and "-c constraints.txt" in text, dockerfile

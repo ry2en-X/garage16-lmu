@@ -11,6 +11,7 @@ import { renderSignInPrompt } from "./auth.js";
 import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { link } from "../core/link.js";
+import { classDot } from "../core/class_mark.js";
 import { navigate, setTitle } from "../core/router.js";
 export async function renderTeamDetail(container, teamId) {
   if (!store.isSignedIn()) {
@@ -391,7 +392,7 @@ async function renderTeamRecords(teamId) {
       }
       return el("tr", {}, [
         el("td", {}, trackLabel(r.track_name)),
-        el("td", {}, r.car_class || "—"),
+        el("td", {}, classDot(r.car_class)),
         el("td", {}, r.car_model),
         el("td", {}, formatLapTime(r.lap_time)),
         el("td", {}, r.driver_name),

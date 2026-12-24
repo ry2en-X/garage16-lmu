@@ -54,7 +54,7 @@ from server.core.database import Base, SessionLocal, engine
 from server.core.versioning import is_client_outdated
 from server.core.env import env
 
-VERSION = "1.0.6"
+VERSION = "1.0.8"
 
 
 def _configure_logging() -> None:

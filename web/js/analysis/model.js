@@ -6,22 +6,23 @@
 // lies at distance  grid.start + i * grid.step  metres, and lap A / lap B are
 // "a" / "b" in every series (null when that lap lacks the channel).
 
+import { ink, savedInk } from "../core/theme.js";
 import { t } from "../core/i18n.js";
 
 // The built-in colours. They are never modified: LAP_COLORS below is the live set
 // the views read, and applyColors() can only ever overwrite its entries with a
 // valid #rrggbb value — anything else falls back to the entry here (V0.9.1: a
 // stored user configuration can therefore not break the defaults).
-export const DEFAULT_COLORS = Object.freeze({ a: "#e0472b", b: "#4fb3e8", delta: "#ecedee" }); // lower case, like every sanitised colour
+export const DEFAULT_COLORS = Object.freeze({ a: ink("#e0472b"), b: ink("#4fb3e8"), delta: ink("#ecedee") }); // lower case, like every sanitised colour
 export const LAP_COLORS = { a: DEFAULT_COLORS.a, b: DEFAULT_COLORS.b, delta: DEFAULT_COLORS.delta };
 
 // Up to two more laps drawn over Lap 1 / Lap 2 ("c", "d" — Lap 3 / Lap 4). Fixed colours and
 // line styles, so four laps stay apart on a chart even in black and white: Lap 1 and 2 solid,
 // Lap 3 dashed, Lap 4 dotted.
-export const EXTRA_COLORS = Object.freeze({ c: "#4ca771", d: "#d8a83e" });
+export const EXTRA_COLORS = Object.freeze({ c: ink("#4ca771"), d: ink("#d8a83e") });
 export const LAP_DASH = Object.freeze({ a: [], b: [], c: [7, 4], d: [2, 3] });
 export const EXTRA_SIDES = ["c", "d"];
-export const lapColor = (side) => LAP_COLORS[side] || EXTRA_COLORS[side] || "#8b9199";
+export const lapColor = (side) => LAP_COLORS[side] || EXTRA_COLORS[side] || ink("#8b9199");
 export const lapName = (side) => ({ a: t("Lap 1"), b: t("Lap 2"), c: t("Lap 3"), d: t("Lap 4") })[side] || side;
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -31,7 +32,7 @@ export const isHexColor = (value) => typeof value === "string" && HEX_COLOR.test
 export function applyColors(colors) {
   for (const key of Object.keys(DEFAULT_COLORS)) {
     const wanted = colors && colors[key];
-    LAP_COLORS[key] = isHexColor(wanted) ? wanted.toLowerCase() : DEFAULT_COLORS[key];
+    LAP_COLORS[key] = isHexColor(wanted) ? savedInk(wanted.toLowerCase()) : DEFAULT_COLORS[key];
   }
   return LAP_COLORS;
 }

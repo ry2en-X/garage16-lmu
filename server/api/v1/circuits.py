@@ -9,7 +9,7 @@ from collections import OrderedDict
 from typing import Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
@@ -31,6 +31,8 @@ from server.analysis.telemetry_analysis import (
 )
 from server.catalog.catalog import (
     canonical_class,
+    class_sort_key,
+    known_class_names,
     known_venue_names,
     venue_for,
     venue_full_name,
@@ -99,27 +101,11 @@ def driver_laps(
 @router.get("/public/circuits")
 def circuits(q: Optional[str] = Query(default=None, max_length=100), db: Session = Depends(get_db)) -> dict:
     """Track cards: every venue with all its layouts, lap/driver counts, the
-    fastest valid lap and the classes driven there. Built entirely from uploads
+    fastest valid lap, the classes driven there and (V1.0.7) the record of every class. Built entirely from uploads
     (plus the seeded venue list) — nobody enters a track by hand. Public: it only
     contains what the leaderboards show anyway. The outline of a layout is a
     separate call (it has to read a telemetry file)."""
-    ranked = (
-        select(
-            Lap.id.label("lap_id"), Lap.track_name, Lap.lap_time, Lap.car_model, Lap.car_class,
-            Lap.driver_id,
-            func.row_number().over(partition_by=Lap.track_name, order_by=(Lap.lap_time.asc(), Lap.id.asc())).label("rn"),
-        )
-        .where(official_filter())
-        .subquery()
-    )
-    fastest_rows = db.execute(
-        select(ranked.c.lap_id, ranked.c.track_name, ranked.c.lap_time, ranked.c.car_model, ranked.c.car_class,
-               ranked.c.driver_id, Driver.display_name)
-        .join(Driver, Driver.id == ranked.c.driver_id)
-        .where(ranked.c.rn == 1)
-    ).all()
-    fastest = {row.track_name: row for row in fastest_rows}
-
+    records = class_records(db)
     totals = {
         track: (laps, drivers)
         for track, laps, drivers in db.execute(
@@ -127,25 +113,18 @@ def circuits(q: Optional[str] = Query(default=None, max_length=100), db: Session
             .where(official_filter()).group_by(Lap.track_name)
         ).all()
     }
-    classes: Dict[str, set] = {}
-    for track, car_class in db.execute(
-        select(Lap.track_name, Lap.car_class).where(official_filter(), Lap.car_class.is_not(None)).distinct()
-    ).all():
-        classes.setdefault(track, set()).add(canonical_class(car_class))
 
     by_venue: Dict[str, List[dict]] = {}
     for track, (lap_count, driver_count) in totals.items():
-        best = fastest.get(track)
+        found = records.get(track, [])
+        by_class = sorted((r for r in found if r["car_class"]), key=lambda r: class_sort_key(r["car_class"]))
         by_venue.setdefault(venue_for(track), []).append({
             "track_name": track,
             "lap_count": lap_count,
             "driver_count": driver_count,
-            "classes": sorted(c for c in classes.get(track, set()) if c),
-            "fastest": None if best is None else {
-                "lap_id": best.lap_id, "lap_time": best.lap_time, "driver_id": best.driver_id,
-                "driver_name": best.display_name, "car_model": best.car_model,
-                "car_class": canonical_class(best.car_class),
-            },
+            "classes": sorted(r["car_class"] for r in by_class),
+            "fastest": min(found, key=lambda r: (r["lap_time"], r["lap_id"]), default=None),
+            "records": by_class,        # V1.0.7: the fastest lap of EVERY class, in the leaderboard's order
         })
     for known in known_venue_names():
         by_venue.setdefault(known, [])
@@ -161,7 +140,37 @@ def circuits(q: Optional[str] = Query(default=None, max_length=100), db: Session
             "lap_count": sum(item["lap_count"] for item in layouts),
             "layouts": layouts,
         })
-    return {"venues": cards}
+    return {"venues": cards, "classes": known_class_names()}
+
+
+def _best_per_class(*columns, where) -> Select:
+    """The fastest lap of every track and class among the laps matching `where` (the earlier upload wins a tie, as on
+    the leaderboards)."""
+    ranked = (
+        select(Lap.id.label("id"), func.row_number().over(
+            partition_by=(Lap.track_name, Lap.car_class), order_by=(Lap.lap_time.asc(), Lap.id.asc())).label("rn"))
+        .where(*where).subquery()
+    )
+    return select(*columns).join(ranked, ranked.c.id == Lap.id).where(ranked.c.rn == 1)
+
+
+def class_records(db: Session) -> Dict[str, List[dict]]:
+    """V1.0.7: {track: [the fastest official lap of each class]} — one query. A lap without a class (a client before
+    0.6.3) is in the list with car_class None: it may be the fastest of the track, but it is no class record. Two
+    spellings of one class count as one."""
+    out: Dict[str, Dict[Optional[str], dict]] = {}
+    rows = db.execute(
+        _best_per_class(Lap.id, Lap.track_name, Lap.lap_time, Lap.car_model, Lap.car_class, Lap.driver_id, Driver.display_name,
+                        where=(official_filter(),))
+        .join(Driver, Driver.id == Lap.driver_id).order_by(Lap.lap_time.asc(), Lap.id.asc())
+    ).all()
+    for row in rows:
+        name = canonical_class(row.car_class)
+        out.setdefault(row.track_name, {}).setdefault(name, {
+            "lap_id": row.id, "lap_time": row.lap_time, "driver_id": row.driver_id, "driver_name": row.display_name,
+            "car_model": row.car_model, "car_class": name,
+        })
+    return {track: list(found.values()) for track, found in out.items()}
 
 
 # Outlines are derived from one lap file; reading it is the expensive part, so the
@@ -339,7 +348,8 @@ def circuit_cards(
     """V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per
     layout) — the outline (a small one, 240 points) and the signed-in driver's own best valid lap there.
     {"tracks": {track_name: {"outline": {...} | null, "error": str | null, "status": int | null,
-    "my_best": lap row | null}}}"""
+    "my_best": lap row | null, "my_class_bests": {class: lap row}}}}. V1.0.7: my_class_bests is the driver's best OFFICIAL
+    lap per class (what the class records are compared with; a lap held for review is not in it)."""
     names = list(dict.fromkeys(n for n in track_name if 0 < len(n) <= 200))
     mine: Dict[str, Lap] = {}
     if names:
@@ -354,9 +364,17 @@ def circuit_cards(
         ).scalars().all()
         for lap in rows:   # newest first, so the earliest of equal times wins
             mine[lap.track_name] = lap
+    by_class: Dict[str, Dict[str, dict]] = {}
+    if names:
+        for lap in db.execute(
+            _best_per_class(Lap, where=(Lap.driver_id == viewer.id, official_filter(), Lap.track_name.in_(names), Lap.car_class.is_not(None)))
+            .order_by(Lap.lap_time.asc(), Lap.id.asc())
+        ).scalars():
+            by_class.setdefault(lap.track_name, {}).setdefault(canonical_class(lap.car_class), _lap_row(lap))
     tracks: Dict[str, dict] = {}
     for name in names:
-        entry = {"outline": None, "error": None, "status": None, "my_best": _lap_row(mine[name]) if name in mine else None}
+        entry = {"outline": None, "error": None, "status": None, "my_best": _lap_row(mine[name]) if name in mine else None,
+                 "my_class_bests": by_class.get(name, {})}
         try:
             entry["outline"] = _outline_for_track(db, name, CARD_POINTS)
         except HTTPException as exc:

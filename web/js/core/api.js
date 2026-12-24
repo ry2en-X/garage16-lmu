@@ -781,10 +781,10 @@ export const api = {
   // ---- V0.9.4 — Stint Analyzer (server/api/v1/stints.py)
   // V1.0.6: sessionKind = practice | qualifying | race (a filter in the database); beforeId = the
   // next_before_id of the answer before (the next older block); facets = also list what was driven
-  stintSessions({ driverId, trackName, carModel, limit, sessionKind, beforeId, facets } = {}) {
+  stintSessions({ driverId, trackName, carModel, limit, sessionKind, beforeId, facets, untilDay } = {}) {
     return request("/api/v1/stints/sessions", {
       auth: true,
-      params: { driver_id: driverId, track_name: trackName, car_model: carModel, limit, session_kind: sessionKind, before_id: beforeId, facets: facets ? "true" : undefined },
+      params: { driver_id: driverId, track_name: trackName, car_model: carModel, limit, session_kind: sessionKind, before_id: beforeId, facets: facets ? "true" : undefined, until_day: untilDay },
     });
   },
 

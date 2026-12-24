@@ -3164,6 +3164,17 @@
       "title": "Garage16 Best",
       "type": "boolean"
      },
+     "in_review": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "In Review"
+     },
      "is_valid": {
       "anyOf": [
        {
@@ -8783,7 +8794,7 @@
   },
   "/api/v1/circuits/cards": {
    "get": {
-    "description": "V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per\nlayout) \u2014 the outline (a small one, 240 points) and the signed-in driver's own best valid lap there.\n{\"tracks\": {track_name: {\"outline\": {...} | null, \"error\": str | null, \"status\": int | null,\n\"my_best\": lap row | null}}}",
+    "description": "V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per\nlayout) \u2014 the outline (a small one, 240 points) and the signed-in driver's own best valid lap there.\n{\"tracks\": {track_name: {\"outline\": {...} | null, \"error\": str | null, \"status\": int | null,\n\"my_best\": lap row | null, \"my_class_bests\": {class: lap row}}}}. V1.0.7: my_class_bests is the driver's best OFFICIAL\nlap per class (what the class records are compared with; a lap held for review is not in it).",
     "operationId": "circuit_cards_api_v1_circuits_cards_get",
     "parameters": [
      {
@@ -10165,6 +10176,93 @@
      }
     },
     "summary": "My Lap Facets",
+    "tags": [
+     "laps"
+    ]
+   }
+  },
+  "/api/v1/laps/review-news": {
+   "get": {
+    "description": "V1.0.7, for the desktop client: how many of your laps wait for an admin's review, and what was decided since\nthe last look. {\"waiting\", \"until\", \"decisions\": [{lap_id, decision \"clear\"|\"invalidate\", at, lap_number, track_name, lap_time,\ngarage16_best, personal_best (V1.0.8: what the approval made of the lap)}]}, oldest decision first.",
+    "operationId": "my_review_news_api_v1_laps_review_news_get",
+    "parameters": [
+     {
+      "description": "`until` of the last answer; without it no decisions are listed",
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 40,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "`until` of the last answer; without it no decisions are listed",
+       "title": "Since"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response My Review News Api V1 Laps Review News Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "My Review News",
     "tags": [
      "laps"
     ]
@@ -12096,7 +12194,7 @@
   },
   "/api/v1/public/circuits": {
    "get": {
-    "description": "Track cards: every venue with all its layouts, lap/driver counts, the\nfastest valid lap and the classes driven there. Built entirely from uploads\n(plus the seeded venue list) \u2014 nobody enters a track by hand. Public: it only\ncontains what the leaderboards show anyway. The outline of a layout is a\nseparate call (it has to read a telemetry file).",
+    "description": "Track cards: every venue with all its layouts, lap/driver counts, the\nfastest valid lap, the classes driven there and (V1.0.7) the record of every class. Built entirely from uploads\n(plus the seeded venue list) \u2014 nobody enters a track by hand. Public: it only\ncontains what the leaderboards show anyway. The outline of a layout is a\nseparate call (it has to read a telemetry file).",
     "operationId": "circuits_api_v1_public_circuits_get",
     "parameters": [
      {
@@ -13396,6 +13494,25 @@
        "description": "V1.0.6: also list what the driver has driven (track, car, type)",
        "title": "Facets",
        "type": "boolean"
+      }
+     },
+     {
+      "description": "V1.0.7: only sessions up to this day (UTC) and the one after it",
+      "in": "query",
+      "name": "until_day",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.0.7: only sessions up to this day (UTC) and the one after it",
+       "title": "Until Day"
       }
      },
      {

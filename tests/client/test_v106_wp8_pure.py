@@ -237,7 +237,7 @@ def test_the_upload_answer_gives_the_lap_id_and_a_garage16_best_only_when_the_se
         response.json.return_value = answer
         monkeypatch.setattr(requests, "post", lambda *a, **k: response)
         assert uploader.upload_one(meta) is True
-        assert uploader.server_laps.pop(meta.name) == (expected[0], expected[1], None, None)
+        assert uploader.server_laps.pop(meta.name) == (expected[0], expected[1], None, None, None)
 
 
 # ------------------------------------------------------------------ LMU process, folders

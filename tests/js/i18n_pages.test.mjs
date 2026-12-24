@@ -126,7 +126,7 @@ assert.deepEqual(nav, words.nav, "menu labels");
 assert.equal(document.getElementById("statusText").textContent, words.status);
 assert.equal(document.documentElement.lang, lang);
 assert.equal(document.querySelector(".mobile-bar__toggle").getAttribute("aria-label"), lang === "de" ? "Menü umschalten" : "Toggle menu");
-const buttons = [...document.querySelectorAll(".lang-switch button")];
+const buttons = [...document.querySelectorAll(".lang-switch:not(.theme-switch) button")];
 assert.deepEqual(buttons.map((b) => b.textContent), ["EN", "DE"], "the EN | DE switch is in the menu");
 assert.deepEqual(buttons.map((b) => b.getAttribute("aria-pressed")), lang === "de" ? ["false", "true"] : ["true", "false"]);
 

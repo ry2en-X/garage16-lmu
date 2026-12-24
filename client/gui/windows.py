@@ -103,6 +103,45 @@ def mouse_button_is_down() -> bool:
         return False
 
 
+def bring_to_front(window) -> bool:
+    """Asks Windows to make this window the active one. False when it stayed behind (Windows protects the program the
+    user is working in). Elsewhere Tk's own lift() is all there is: True."""
+    if not is_windows():
+        return True
+    handle = window_handle(window)
+    if handle is None:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        user32.SetForegroundWindow(ctypes.c_void_p(handle))
+        return user32.GetForegroundWindow() == handle
+    except Exception:  # noqa: BLE001
+        logger.debug("Window not brought to the front", exc_info=True)
+        return False
+
+
+def flash_taskbar(window) -> None:
+    """The button in the taskbar flashes until the window is opened (FlashWindowEx)."""
+    if not is_windows():
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class FlashInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("hwnd", ctypes.c_void_p), ("dwFlags", wintypes.DWORD),
+                        ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+
+        tray_until_foreground = 0x2 | 0xC
+        info = FlashInfo(ctypes.sizeof(FlashInfo), window_handle(window), tray_until_foreground, 5, 0)
+        ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+    except Exception:  # noqa: BLE001
+        logger.debug("Taskbar button not flashed", exc_info=True)
+
+
 def prefers_light() -> Optional[bool]:
     """Windows Settings → Personalisation → Colours, "app mode". None when it cannot be read."""
     if not is_windows():

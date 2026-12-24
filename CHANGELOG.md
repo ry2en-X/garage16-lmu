@@ -1,5 +1,64 @@
 # Changelog
 
+## V1.0.8 — where a lap's review stands, and the class colours everywhere
+
+Server `1.0.8`, desktop client `1.0.8` (`LATEST_CLIENT_VERSION` 1.0.8; `MIN_CLIENT_VERSION` unchanged at 0.5.3).
+**No migration** (head stays 0025), no new dependency, no new `.env` line. Contains V1.0.7; an update straight from V1.0.6 works.
+
+### Desktop client 1.0.8
+- **Review status of a lap**: the card "Last lap" and the activity list say "Uploaded, under review" and change to "Approved" or
+  "Not approved" when an admin decided (while Garage16 runs and still shows the lap). Needs server 1.0.8.
+- **Best time after an approval**: an approved lap that became a personal best or a Garage16 best is announced as such, at the top
+  of the window and in the list. Before, only "was approved" was said.
+- **A lap that is not accepted is named** with its number, track, time and the reason: file too large, data unusable, telemetry
+  file missing.
+
+### Website
+- The fixed class colours of the circuits page now also mark the class on the home page, leaderboards, dashboard, driver and team pages.
+
+### API changes (additions only)
+- Upload answer: `in_review`. `/laps/review-news`: `garage16_best` and `personal_best` per decision.
+
+## V1.0.7 — the record of every class, a light website, a client that knows whether the game runs
+
+Server `1.0.7`, desktop client `1.0.7` (`LATEST_CLIENT_VERSION` 1.0.7; `MIN_CLIENT_VERSION` unchanged at 0.5.3).
+**No migration** (head stays 0025) and no new dependency. Update the NAS before the website.
+
+### Website
+- **Circuits**: every layout shows the record of **every class** (time, driver, car), your own best per class with the gap and
+  a comparison per class, and the classes without a record. A class filter, kept in the address (`/circuits?class=gt3`). Before,
+  only the single fastest lap of a layout was shown. Every class has a fixed colour (filter buttons, badge, the stripe on the card). LMU's bare class "LMP2" stays a class of its own, next to LMP2 WEC / ELMS.
+- **Light theme**: Dark / Light / Auto in the menu; dark without a choice. Same colours as the desktop client. Charts and maps too.
+- Fixed: `/stints/<track>/<day>` never found its session (a Unix time was compared with a date text); it now also reaches sessions
+  of any age.
+- Fixed: grey text on the coloured cells of the sector heat map was hard to read (contrast 2 : 1 to 2.8 : 1).
+- The admin pages show the short track names, the raw LMU name as a tooltip.
+
+### Desktop client 1.0.7
+- **Fixed: "LMU connected" stayed on after the game was closed.** Windows keeps a shared memory alive while any program holds it,
+  and the client held it itself. It now watches whether the content changes, opens the memory anew when it stands still, and looks
+  for the process. New state "No new data" (paused, or just closed). When the game was closed from the car, the last sample is
+  no longer collected 60 times a second.
+- A lap that could not be saved is said in the window (before: only in the log file), after three tries; the telemetry file is read
+  back after writing; a warning below 500 MB of free space.
+- Without a server a round of uploads ends at the first lap (before: up to 45 s per waiting lap) and the next one follows after
+  15 s to 5 min, with jitter; `Retry-After` is respected; one lap the server stumbles over does not hold up the others.
+- A second start brings the running window to the front (or its taskbar button flashes) instead of only saying "already running".
+- The compact view follows the scaling of the screen it is on.
+- An admin's later decision about a lap appears in the activity list; the number of laps under review in the server LED's tooltip.
+- **Diagnostics file** (settings, Troubleshooting): log, settings and upload state without login, e-mail, IP addresses, user or PC name.
+
+### Server
+- `GET /api/v1/laps/review-news` (own laps only): laps waiting for review and the decisions since the last look.
+- `docker-compose.yml` passes the documented rate limits and connection pool settings to the server. `GARAGE16_WORKERS` stays at 1.
+
+### Tests and build
+- New workflow `client-windows`: the client's Windows calls on a real Windows, also required before an installer is built.
+- `browser_check` opens every page in both themes and fails on text with a contrast below 3 : 1.
+
+### API changes (additions only)
+- `/public/circuits`: `records` per layout and `classes`; `/circuits/cards`: `my_class_bests`; `/stints/sessions`: `until_day`.
+
 ## V1.0.6 — a new client window, German, admin view of client versions, background work on the server
 
 Server `1.0.6`, desktop client `1.0.6` (`LATEST_CLIENT_VERSION` 1.0.6; `MIN_CLIENT_VERSION` unchanged at 0.5.3,

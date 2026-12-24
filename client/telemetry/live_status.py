@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from client.gui.status import LMU_DRIVING, LMU_ERROR, LMU_MENU, LMU_NO_DATA, LMU_WAITING, StatusUpdate
+from client.gui.status import LMU_DRIVING, LMU_ERROR, LMU_MENU, LMU_NO_DATA, LMU_STILL, LMU_WAITING, StatusUpdate
 
 from .reader import model_text
 
@@ -37,6 +37,10 @@ class LiveStatus:
     def in_menu(self) -> Optional[StatusUpdate]:
         """LMU runs, but there is no car of the player (menu, garage, replay)."""
         return self._state(LMU_MENU, connected=True)
+
+    def still(self) -> Optional[StatusUpdate]:
+        """The shared memory is there, but its content does not change: paused, or closed (V1.0.7)."""
+        return self._state(LMU_STILL, connected=False)
 
     def waiting(self, log_line: Optional[str] = None) -> Optional[StatusUpdate]:
         """LMU has not been found (it may not run, or not be recognised). Asked every 5 seconds, told (and logged) once."""

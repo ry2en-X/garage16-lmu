@@ -144,10 +144,21 @@ class _MappedView:
             self._handle = None
 
 
+# V1.0.7: how long nothing may change in the shared memory before its content counts as standing still, and how
+# often it is then opened anew. Windows keeps a mapping alive for as long as ANY program holds it — ours included:
+# after the game was closed, our own view went on showing its last moment for ever ("Connected", a car on track).
+STILL_AFTER_S = 2.0
+REOPEN_EVERY_S = 2.0
+
+
 class LMUSharedMemoryReader:
     def __init__(self, shared_memory_name: str = SHARED_MEMORY_NAME):
         self._name = shared_memory_name
         self._view: Optional[_MappedView] = None
+        # Set by stream(still_after=...): True while the content does not change (paused, a quiet menu, or closed)
+        self.still = False
+        self.alive = False       # the content changed within the last seconds: the game really writes
+        self.has_car = False     # the last look found a car of the player (also while everything stands still)
         self._size = ctypes.sizeof(SharedMemoryObjectOut)
 
     def open(self) -> None:
@@ -165,6 +176,23 @@ class LMUSharedMemoryReader:
         if self._view is not None:
             self._view.close()
             self._view = None
+
+    def reopen(self) -> None:
+        """Lets go of the mapping and opens it again. When only this client still held it, the game is gone and
+        this raises SharedMemoryNotFound; when the game (or another tool) holds it, nothing is lost."""
+        self.close()
+        self.open()
+
+    def _activity_mark(self, frame: Optional[Frame]) -> object:
+        """Something that changes as long as the game writes: the clock of the player's car, and without a car the
+        whole session block (its clock, the number of cars, the track)."""
+        if frame is not None:
+            return (frame.telemetry.elapsed_time, getattr(frame.session, "current_et", None))
+        address = getattr(self._view, "_address", None)
+        if not address:
+            return None
+        info = SharedMemoryObjectOut.from_address(address).scoring.scoring_info
+        return ctypes.string_at(ctypes.addressof(info), ctypes.sizeof(info))
 
     def _read_object(self) -> SharedMemoryObjectOut:
         """Read the whole top-level struct, guarding against a torn read
@@ -317,7 +345,8 @@ class LMUSharedMemoryReader:
 
         return Frame(telemetry=player_telemetry, scoring=player_scoring, session=scoring_info)
 
-    def stream(self, poll_hz: float = 20.0, idle_seconds: Optional[float] = None) -> Iterator[Optional[Frame]]:
+    def stream(self, poll_hz: float = 20.0, idle_seconds: Optional[float] = None,
+               still_after: Optional[float] = None) -> Iterator[Optional[Frame]]:
         """Poll at `poll_hz` and yield a Frame each time one is available.
         Does not call open() itself — the caller controls the open/retry
         lifecycle (see client/main.py's telemetry_loop) so a
@@ -328,13 +357,35 @@ class LMUSharedMemoryReader:
         With `idle_seconds`, None is yielded whenever no frame arrived for that
         long (menu, garage) — the caller can then release a lap held for its late window
         (LapParser.idle). Without it, nothing changes for existing callers.
+
+        With `still_after` (V1.0.7) a frame is only handed out while the game really writes: the first one
+        after the content has changed once, none any more when it stood still for that many seconds
+        (`self.still` is True then). Every REOPEN_EVERY_S of standstill the mapping is opened anew, which raises
+        SharedMemoryNotFound when the game was closed.
         """
         if self._view is None:
             raise RuntimeError("open() must be called before stream().")
         period = 1.0 / poll_hz
-        quiet_since = time.monotonic()
+        quiet_since = changed_at = reopened_at = time.monotonic()
+        self.still = self.alive = False
+        mark = None
         while True:
             frame = self.read()
+            if still_after is not None:
+                now = time.monotonic()
+                seen = self._activity_mark(frame)
+                if mark is None:
+                    mark = seen
+                elif seen is not None and seen != mark:
+                    mark, changed_at, self.alive, self.still = seen, now, True, False
+                self.has_car = frame is not None
+                if now - changed_at >= still_after:
+                    self.still, self.alive = True, False
+                    if now - reopened_at >= REOPEN_EVERY_S:
+                        reopened_at = now
+                        self.reopen()
+                if not self.alive:
+                    frame = None
             if frame is not None:
                 quiet_since = time.monotonic()
                 yield frame

@@ -22,6 +22,11 @@ DE = {
         "Garage16 hat Le Mans Ultimate noch nicht gefunden. Starte das Spiel, falls es nicht läuft – die Aufzeichnung beginnt von selbst, sobald du fährst.",
     "LMU is running. Recording begins as soon as you are in the car.":
         "LMU läuft. Die Aufzeichnung beginnt, sobald du im Auto sitzt.",
+    "No new data": "Keine neuen Daten",
+    "LMU is not sending new data at the moment: the game is paused, or it was closed.":
+        "LMU schickt gerade keine neuen Daten: Das Spiel ist pausiert oder wurde beendet.",
+    "LMU is not sending new data at the moment: the game is paused, or it was closed. Recording goes on by itself as soon as data arrives.":
+        "LMU schickt gerade keine neuen Daten: Das Spiel ist pausiert oder wurde beendet. Die Aufzeichnung läuft von selbst weiter, sobald Daten kommen.",
     "Now": "Jetzt",
     "Session": "Session",
     "Lap": "Runde",
@@ -289,4 +294,37 @@ DE = {
         "Garage16 v{0} ist verfügbar. Diese Version funktioniert weiter – ein Update wird empfohlen. Frage bei dem nach, der deinen Garage16-Server betreibt.",
     "A newer Garage16 is available. This version keeps working — updating is recommended. Ask whoever runs your Garage16 server for it.":
         "Ein neueres Garage16 ist verfügbar. Diese Version funktioniert weiter – ein Update wird empfohlen. Frage bei dem nach, der deinen Garage16-Server betreibt.",
+
+    # --- V1.0.7: saving, free space, the admin's decisions
+    "Lap {0} could not be saved on this PC. The log file says why.": "Runde {0} konnte auf diesem PC nicht gespeichert werden. Der Grund steht in der Log-Datei.",
+    "Lap {0} could not be saved: the drive is full. Please free some space.":
+        "Runde {0} konnte nicht gespeichert werden: Das Laufwerk ist voll. Bitte schaffe Platz.",
+    "Only {0} MB free on the drive for your laps. Please free some space, or new laps cannot be saved.":
+        "Auf dem Laufwerk für deine Runden sind nur noch {0} MB frei. Bitte schaffe Platz, sonst können neue Runden nicht gespeichert werden.",
+    "{0} lap under review": "{0} Runde in Prüfung",
+    "{0} laps under review": "{0} Runden in Prüfung",
+    "Lap {0} ({1}, {2}) was approved and counts now.": "Runde {0} ({1}, {2}) wurde freigegeben und zählt jetzt.",
+    "Lap {0} ({1}, {2}) was not approved and does not count.": "Runde {0} ({1}, {2}) wurde nicht freigegeben und zählt nicht.",
+    "{0} of your laps were approved and count now.": "{0} deiner Runden wurden freigegeben und zählen jetzt.",
+    "{0} of your laps were not approved and do not count.": "{0} deiner Runden wurden nicht freigegeben und zählen nicht.",
+
+    # --- V1.0.8: where the review stands, which lap was not accepted and why
+    "Uploaded, under review": "Hochgeladen, in Prüfung",
+    "Approved": "Freigegeben",
+    "Not approved": "Nicht freigegeben",
+    "Lap {0} ({1}, {2}) was approved as a new Garage16 best!": "Runde {0} ({1}, {2}) wurde als neues Garage16 Best freigegeben!",
+    "Lap {0} ({1}, {2}) was approved as a new personal best!": "Runde {0} ({1}, {2}) wurde als neue persönliche Bestzeit freigegeben!",
+    "Lap {0} ({1}, {2}) not uploaded: telemetry file missing.": "Runde {0} ({1}, {2}) nicht hochgeladen: Telemetriedatei fehlt.",
+    "Lap {0} ({1}, {2}) not accepted: file too large.": "Runde {0} ({1}, {2}) nicht angenommen: Datei zu groß.",
+    "Lap {0} ({1}, {2}) not accepted: data unusable, see log file.": "Runde {0} ({1}, {2}) nicht angenommen: Daten unbrauchbar, siehe Log.",
+
+    # --- V1.0.7: the diagnostics file
+    "Diagnostics": "Diagnose",
+    "For support": "Für den Support",
+    "Create diagnostics file": "Diagnose-Datei erstellen",
+    "Working …": "Wird erstellt …",
+    "Done: {0}": "Fertig: {0}",
+    "The file could not be written. The log file says why.": "Die Datei konnte nicht geschrieben werden. Der Grund steht in der Log-Datei.",
+    "A ZIP file with the log, your settings and the state of the uploads. Your login, e-mail address, IP addresses and your Windows user name are removed. The file stays on this PC until you send it yourself.":
+        "Eine ZIP-Datei mit dem Log, deinen Einstellungen und dem Stand der Uploads. Anmeldung, E-Mail-Adresse, IP-Adressen und dein Windows-Benutzername werden entfernt. Die Datei bleibt auf diesem PC, bis du sie selbst verschickst.",
 }

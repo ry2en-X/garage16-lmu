@@ -509,9 +509,7 @@ assert.ok(text(app).includes("13.63 km"), "length from the outline");
 assert.ok(calls.some((u) => u.includes("/circuits/cards") && u.includes("track_name=Le+Mans")));
 assert.ok(!calls.some((u) => u.includes("/circuits/outline") || u.includes("/drivers/1/laps")), "V1.0.5: one request for outline and my best, not two per layout");
 assert.equal(app.querySelectorAll(".circuit__canvas").length, 1, "only layouts with laps get an outline");
-const link = [...app.querySelectorAll("a")].find((a) => a.textContent === "Compare my lap with it");
-assert.equal(link.getAttribute("href"), "/analysis/le-mans/vs/garage16-best", "the server pairs my best lap here with the fastest one");
-assert.ok(text(app).includes("My Best") && text(app).includes("1:31.200"), "my best lap on the layout is shown");
+assert.ok([...app.querySelectorAll("a")].some((a) => a.textContent.startsWith("My history with the")), "the way to my training history");
 const first = [...app.querySelectorAll(".circuit h2")].map((h) => h.textContent);
 assert.equal(first[0], "Circuit de la Sarthe (Le Mans)", "driven tracks are listed before empty ones");
 

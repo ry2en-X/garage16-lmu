@@ -26,6 +26,7 @@ V1.0.5 (A4) — read only what is needed
 from __future__ import annotations
 
 import statistics
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -96,7 +97,7 @@ def _slim_rows(db: Session, driver_id: int, viewer: Driver, track_name=None, car
 
 
 def _slim_page(db: Session, driver_id: int, viewer: Driver, track_name=None, car_model=None, kind=None,
-               before_id=None) -> Optional[list]:
+               before_id=None, until_day=None) -> Optional[list]:
     """V1.0.6 WP-3: one block of the driver's laps for the session list, newest first IN THE ORDER THE
     SESSIONS ARE CUT (recorded_at, id — server/analysis/lap_insights.group_sessions). A session is a run of
     laps in that order, so reading "everything before the first lap of the oldest session shown" never
@@ -115,6 +116,9 @@ def _slim_page(db: Session, driver_id: int, viewer: Driver, track_name=None, car
         if at is None:
             return None
         before = (at, before_id)
+    elif until_day is not None:       # V1.0.7: one day more, so that a session driven past midnight stays whole
+        end = datetime.combine(until_day, datetime.min.time(), tzinfo=timezone.utc) + timedelta(days=2)
+        before = (int(end.timestamp()), 0)
     return read_cut(db, (), driver_id, visible_only=driver_id != viewer.id, track_name=track_name,
                     car_model=car_model, kind=kind, before=before, limit=MAX_LAPS_READ)
 
@@ -283,6 +287,8 @@ def stint_sessions(
     before_id: Optional[int] = Query(default=None, ge=1,
                                      description="V1.0.6: the next older block — next_before_id of the last answer"),
     facets: bool = Query(default=False, description="V1.0.6: also list what the driver has driven (track, car, type)"),
+    until_day: Optional[date] = Query(default=None, ge=date(2020, 1, 1), le=date(2100, 1, 1),
+                                      description="V1.0.7: only sessions up to this day (UTC) and the one after it"),
     viewer: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
@@ -296,7 +302,7 @@ def stint_sessions(
     facets=true adds "facets": [{track_name, car_model, session_type, laps}] of ALL the driver's laps."""
     target = _check_driver(db, viewer, driver_id)
     kind, before, want_facets = _page_args(session_kind, before_id, facets)
-    rows = _slim_page(db, target, viewer, track_name, car_model, kind, before)
+    rows = _slim_page(db, target, viewer, track_name, car_model, kind, before, until_day if isinstance(until_day, date) else None)
     if rows is None:   # the cursor is not a lap of this driver: nothing older to show
         rows = []
     out = _sessions_payload(db, viewer, target, rows, _teammate_ids(db, viewer), limit, paged=True)

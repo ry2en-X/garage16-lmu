@@ -18,6 +18,7 @@ from client.i18n import N_, t, tp
 # --- LMU (the first LED): (lamp, text, tooltip)
 LMU_STARTING, LMU_WAITING, LMU_MENU, LMU_DRIVING, LMU_ERROR = "starting", "waiting", "menu", "driving", "error"
 LMU_NO_DATA = "no_data"        # V1.0.6 WP-8: LMU runs, but its shared memory is not there
+LMU_STILL = "still"            # V1.0.7: its shared memory is there, but nothing in it changes (paused, or closed)
 LMU_STATES = {
     LMU_STARTING: ("off", N_("Starting"), N_("Garage16 is starting.")),
     LMU_WAITING: ("busy", N_("Waiting for LMU"), N_("LMU has not been found yet. Garage16 connects by itself as soon as it is there.")),
@@ -25,6 +26,7 @@ LMU_STATES = {
     LMU_DRIVING: ("on", N_("Connected"), N_("LMU is running. Your laps are being recorded.")),
     LMU_ERROR: ("error", N_("Read error"), N_("Garage16 could not read the data from LMU. It tries again every 5 seconds.")),
     LMU_NO_DATA: ("busy", N_("No data from LMU"), N_("LMU is running, but Garage16 does not find its shared memory. It looks again every 5 seconds.")),
+    LMU_STILL: ("busy", N_("No new data"), N_("LMU is not sending new data at the moment: the game is paused, or it was closed.")),
 }
 # What the "Now" card says while there is no car to show
 LMU_HINTS = {
@@ -34,6 +36,7 @@ LMU_HINTS = {
     LMU_ERROR: N_("Garage16 could not read the data from LMU. It tries again every 5 seconds."),
     LMU_NO_DATA: N_("LMU is running, but Garage16 does not find its shared memory (the interface LMU uses to hand out live data). It appears once a session is loaded; "
                     "if it never does, shared memory may be switched off in LMU."),
+    LMU_STILL: N_("LMU is not sending new data at the moment: the game is paused, or it was closed. Recording goes on by itself as soon as data arrives."),
 }
 
 # --- the server (the second LED): (lamp, text, first part of the tooltip)
@@ -50,11 +53,16 @@ SERVER_STATES = {
 
 # --- the upload of the lap in the "Last lap" card: (icon, colour, text)
 UPLOAD_WAITING, UPLOAD_RUNNING, UPLOAD_DONE, UPLOAD_REJECTED = "waiting", "uploading", "uploaded", "rejected"
+# V1.0.8: an uploaded lap that an admin looks at, and what the admin said (the window keeps these per lap, app.py _step)
+REVIEW_OPEN, REVIEW_APPROVED, REVIEW_REFUSED = "review", "approved", "refused"
 UPLOAD_STATES = {
     UPLOAD_WAITING: ("clock", "muted", N_("Waiting to upload")),
     UPLOAD_RUNNING: ("up", "gold", N_("Uploading…")),
     UPLOAD_DONE: ("check", "valid", N_("Uploaded")),
     UPLOAD_REJECTED: ("cross", "signal_text", N_("Not accepted by the server")),
+    REVIEW_OPEN: ("clock", "gold", N_("Uploaded, under review")),
+    REVIEW_APPROVED: ("check", "valid", N_("Approved")),
+    REVIEW_REFUSED: ("cross", "signal_text", N_("Not approved")),
 }
 
 # Why LMU or Garage16 does not count a lap — the codes of client/telemetry/lap_verdict.py INVALIDATING,
@@ -69,8 +77,8 @@ INVALID_REASONS = (
 
 
 # --- hints across the top of the window (banners), most important first. Id = Notice.id.
-NOTICE_ORDER = ("update_required", "login", "moved", "update_available", "offline", "twice", "lmu_help", "best")
-NOTICE_KINDS = {"update_required": "error", "login": "error", "moved": "warning", "update_available": "info", "offline": "warning",
+NOTICE_ORDER = ("update_required", "login", "save_failed", "disk_low", "moved", "update_available", "offline", "twice", "lmu_help", "best")
+NOTICE_KINDS = {"update_required": "error", "login": "error", "save_failed": "error", "disk_low": "warning", "moved": "warning", "update_available": "info", "offline": "warning",
                 "twice": "warning", "lmu_help": "info", "best": "best"}
 MAX_BANNERS = 3
 
@@ -168,6 +176,7 @@ class ServerStatus:
     latency_ms: Optional[int] = None     # how long the last health request took
     waiting: Optional[int] = None        # laps recorded here that the server does not have yet
     checked_at: Optional[str] = None     # "19:42", when that request was made
+    in_review: int = 0                   # V1.0.7: uploaded laps that wait for an admin's decision
 
     def tooltip(self) -> str:
         parts = [t(SERVER_STATES[self.state][2])]
@@ -175,6 +184,8 @@ class ServerStatus:
             parts.append(f"{self.latency_ms} ms")
         if self.waiting is not None:
             parts.append(tp("{0} lap waiting", "{0} laps waiting", self.waiting))
+        if self.in_review:
+            parts.append(tp("{0} lap under review", "{0} laps under review", self.in_review))
         text = " · ".join(parts)
         if self.checked_at and self.state != SERVER_CONNECTING:
             text += "\n" + t("Last checked at {0}", self.checked_at)
@@ -263,6 +274,10 @@ class StatusUpdate:
     # whether it is the driver's new personal best
     server_valid: Optional[bool] = None
     personal_best: Optional[bool] = None
+    # V1.0.8: that lap waits for an admin (None = an older server) — and later decisions: ((server lap id, approved), …)
+    in_review: Optional[bool] = None
+    reviewed: Tuple = ()
+    best: Optional[Tuple["Notice", Tuple[int, float]]] = None       # a best that came with an approval: hint and rank
 
     @property
     def lmu(self) -> str:

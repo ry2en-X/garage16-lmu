@@ -128,6 +128,7 @@ export const PRIVACY = [
             ["garage16_session", "Cookie (HttpOnly, Secure)", "keeps you signed in", "30 days or until sign-out"],
             ["lmu_garage_session", "Local storage", "shows your name in the menu (no credentials)", "until sign-out"],
             ["garage16_language", "Local storage", "chosen language", "until you delete it"],
+            ["garage16_theme", "Local storage", "chosen theme (dark, light)", "until you delete it"],
             ["garage16_analysis_layout", "Local storage", "your arrangement in the LapTime Analyzer", "until you delete it"],
             ["lmu_garage_admin_token", "Session storage", "administrators only: admin access in this tab", "until the tab is closed"],
           ],

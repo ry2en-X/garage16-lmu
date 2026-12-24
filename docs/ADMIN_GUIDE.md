@@ -1,4 +1,4 @@
-# Admin-Leitfaden (V1.0.6)
+# Admin-Leitfaden (V1.0.8)
 
 Kurz und praktisch — für den, der Garage16 auf der NAS betreibt, in der Reihenfolge, in der man es
 braucht. Die technische Referenz zu jedem Punkt (alle Einstellungen, beide Zugangsvarianten,
@@ -238,7 +238,70 @@ BACKUPS=/volumeUSB2/usbshare/garage16-backups
 Configuration → **Browser Cache TTL** auf „Respect Existing Headers“. Sonst können Browser nach einem
 Update alte und neue Dateien mischen.
 
-### 8.2 Neu in V1.0.6 — neuer Windows-Client, Client-Versionen im Admin, Discord-Anleitung
+### 8.2 Neu in V1.0.8 und V1.0.7 — Prüfstatus im Client, Rekorde je Klasse, helles Design
+
+V1.0.8 enthält alles aus V1.0.7. Läuft bei dir noch V1.0.6, kannst du V1.0.7 überspringen.
+
+**V1.0.8**
+
+- **Prüfstatus im Client:** Karte „Letzte Runde“ und Aktivitätsliste zeigen „Hochgeladen, in Prüfung“ und nach deiner
+  Entscheidung „Freigegeben“ oder „Nicht freigegeben“ (solange Garage16 läuft und die Runde noch zeigt).
+- **Bestzeit nach Freigabe:** Wird eine freigegebene Runde zur persönlichen Bestzeit oder zum Garage16 Best, sagt der
+  Client genau das. Das gilt für Entscheidungen ab diesem Update.
+- **Nicht angenommene Runden** nennt der Client mit Nummer, Strecke, Zeit und Grund.
+- **Klassenfarben** jetzt auch auf Startseite, Leaderboard, Dashboard, Fahrer- und Teamseite.
+
+**V1.0.7**
+
+
+- **Strecken:** jede Karte zeigt den Rekord **jeder Klasse**, die eigene Bestzeit mit Abstand und „Vergleichen“ je
+  Klasse. Jede Klasse hat ihre feste Farbe. Klassenfilter oben; die Auswahl steht in der Adresse (`/circuits?class=gt3`).
+- **Website hell oder dunkel:** Schalter im Menü unter der Sprache (Dunkel / Hell / Auto). Ohne Wahl bleibt sie dunkel.
+- **Client 1.0.7:** „LMU verbunden“ nur noch, wenn LMU wirklich Daten schickt; Meldung im Fenster, wenn eine Runde
+  nicht gespeichert werden konnte oder das Laufwerk fast voll ist; Upload-Pausen statt Dauerversuche ohne Server;
+  zweiter Start holt das Fenster nach vorn; Kompaktansicht folgt der Skalierung ihres Monitors.
+- **Freigaben im Client:** Gibst du eine Runde frei oder lehnst sie ab, steht das nach spätestens etwa 11 Minuten in der
+  Aktivitätsliste des Fahrers. Die Lampe „Server“ nennt im Tooltip die Zahl der Runden in Prüfung.
+- **Diagnose-Datei:** Einstellungen → Fehlersuche → „Diagnose-Datei erstellen“. Der Fahrer schickt sie dir selbst;
+  Anmeldung, E-Mail, IP-Adressen und Benutzername sind entfernt.
+- **`.env`:** `GARAGE16_RATELIMIT_REGISTER_*`, `GARAGE16_RATELIMIT_UPLOAD_*`, `GARAGE16_DB_POOL_SIZE` und
+  `GARAGE16_DB_MAX_OVERFLOW` wirken jetzt (vorher kamen sie nicht im Container an). Stehen dort eigene Werte, gelten sie
+  ab diesem Update. `GARAGE16_WORKERS` bleibt 1.
+- **Keine Migration**, keine neue Pflichtzeile in der `.env`. Der Stand bleibt `0025 (head)`.
+
+**Update der NAS auf V1.0.8, von V1.0.6 oder V1.0.7** (Variablen wie in 8.1)
+
+1. **Backup** im alten Ordner; erst weitermachen, wenn „Done: …“ dasteht:
+   ```
+   ALT="$G16/Garage16_Lmu_V1_0_6/Garage16 - LMU"     # läuft schon V1.0.7: hier V1_0_7 eintragen
+   NEU="$G16/Garage16_Lmu_V1_0_8/Garage16 - LMU"
+   cd "$ALT"
+   sudo ./scripts/ops/backup.sh "$BACKUPS"
+   ```
+2. **Neuer Ordner:** `Garage16_Lmu_V1_0_8.zip` per File Station hineinladen, entpacken, `.env` übernehmen:
+   ```
+   mkdir -p "$G16/Garage16_Lmu_V1_0_8"
+   # … ZIP in diesen Ordner laden und dort entpacken …
+   sudo cp "$ALT/.env" "$NEU/.env"
+   sudo grep -nE "RATELIMIT|DB_POOL|DB_MAX" "$NEU/.env"
+   ```
+   Die letzte Zeile zeigt, ob dort alte Werte stehen, die ab jetzt gelten. Zeilen mit `#` zählen nicht.
+3. **Umschalten** (ohne `-v`):
+   ```
+   cd "$ALT" && sudo docker compose --profile tunnel down
+   cd "$NEU" && sudo docker compose --profile tunnel up -d --build
+   sudo docker compose exec -T server python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/health/ready').read().decode())"
+   ```
+   Erwartet: `"status":"ready"` und `"version":"1.0.8"`.
+4. **Backup-Aufgabe** im DSM-Aufgabenplaner auf den neuen Ordner umstellen und einmal ausführen.
+5. **GitHub** (erst nach der NAS, sonst fehlen der neuen Website die Klassenrekorde): Vorgehen in Kapitel 11, Schritt 2.
+   Actions → **ci** und **client-windows** müssen grün werden.
+6. **Client:** Checkliste in `docs/CLIENT_BUILD.md` („Zusätzlich ab 1.0.7“ und „ab 1.0.8“), dann `git tag client-v1.0.8` und
+   `git push origin client-v1.0.8`. Bis das Release fertig ist, sehen Fahrer schon den Hinweis auf 1.0.8.
+
+**Rückweg:** `sudo docker compose --profile tunnel down` im neuen Ordner, `up -d` im alten. Die Datenbank bleibt, wie sie ist.
+
+### 8.3 Neu in V1.0.6 — neuer Windows-Client, Client-Versionen im Admin, Discord-Anleitung
 
 - **Client 1.0.6** (neues Release `client-v1.0.6`): neues Fenster (Lampen „LMU“ und „Server“, Karten
   „Jetzt“ und „Letzte Runde“, Aktivitätsliste), Einstellungen (Zahnrad: Design hell/dunkel/wie Windows,
@@ -380,97 +443,10 @@ wieder). Runden, Sessions, Notizen, Ziele und Konten bleiben. Schon neu berechne
 stehen (V1.0.5 rechnet nur Runden mit älterer Kennzahl-Version neu). Die neue Website kennt `/discord`, der
 alte Server nicht (Status 404, falscher Titel).
 
-### 8.3 Neu in V1.0.5 — richtige Zahlen, Sessions statt Einzelrunden, Setup-Tagebuch
-
-- **Falsche Zahlen behoben:** Stint-Prognose und Trend (ohne Einfahrrunden, nur wenn belastbar, sonst
-  „n. s.“), theoretische Bestzeit (nicht mehr zu schnell; Sektor-Bestzeit ist der Hauptwert), Delta im
-  Rundenvergleich (auf die offizielle Differenz abgeglichen, später Aufzeichnungsbeginn erkannt, keine
-  „Kurve 1“ auf der Start-Ziel-Geraden), Sektorzeit 0 wird als „fehlt“ gespeichert.
-- **Admin → Review:** offene Runden nach Session und Stelle gruppiert, mit Karte und „Alle freigeben“ /
-  „Alle ablehnen“. **Automatische Freigabe** (standardmäßig **aus**) im selben Tab einstellbar.
-- **Neu für die Fahrer:** Dashboard nach Sessions mit Session-Bericht (manuell in den Team-Discord
-  teilbar), Setup-Notiz je Session, Ziele je Strecke/Auto, Trainings-Verlauf je Strecke/Auto,
-  Leaderboard-Filter (Zeitraum, mein Team), theoretische Bestzeit je Fahrer, einheitliche Strecken- und
-  Fahrzeugnamen.
-- **Migrationen 0022** (Sektorzeit 0 → null, 18 Runden live) **und 0023** (Tabellen `session_notes`,
-  `track_goals`, nur hinzufügend). Keine neue `.env`-Zeile. Der Client bleibt 1.0.4 (kein neues
-  Client-Release nötig).
-- Nach dem Start rechnet der Server die gespeicherten Kennzahlen aller Runden **im Hintergrund** neu
-  (neue Kurvenerkennung, ~1.430 Runden). Die Seite läuft währenddessen normal; im Log steht
-  `figures_refresh`.
-
-**Update der NAS von V1.0.4 auf V1.0.5**
-
-1. **Backup** im alten Ordner:
-   ```
-   ALT="$G16/Garage16_Lmu_V1_0_4/Garage16 - LMU"
-   NEU="$G16/Garage16_Lmu_V1_0_5/Garage16 - LMU"
-   cd "$ALT"
-   sudo ./scripts/ops/backup.sh "$BACKUPS"
-   ```
-   Endet mit „Done: …“.
-2. **Neuer Ordner**, `Garage16_Lmu_V1_0_5.zip` per File Station hineinladen und entpacken, `.env`
-   übernehmen:
-   ```
-   mkdir -p "$G16/Garage16_Lmu_V1_0_5"
-   # … ZIP per File Station in diesen Ordner laden und dort entpacken …
-   ls "$NEU"
-   sudo cp "$ALT/.env" "$NEU/.env"
-   ```
-   Falls noch offen: den Discord-Link für die Fußzeile ergänzen (sonst fehlt er weiterhin):
-   ```
-   cd "$NEU"
-   sudo grep -n DISCORD_INVITE_URL .env || echo 'GARAGE16_DISCORD_INVITE_URL=https://discord.gg/DEIN-LINK' | sudo tee -a .env
-   ```
-3. **Alten Stack stoppen** (ohne `-v`) und **neuen bauen und starten** — die Migrationen 0022 und 0023
-   laufen dabei von selbst:
-   ```
-   cd "$ALT" && sudo docker compose --profile tunnel down
-   cd "$NEU" && sudo docker compose --profile tunnel up -d --build
-   sudo docker compose --profile tunnel ps
-   sudo docker compose exec -T server python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/health/ready').read().decode())"
-   sudo docker compose exec -T server alembic current
-   ```
-   Erwartet: `"status":"ready"`, `"version":"1.0.5"` und `0023 (head)`.
-4. **Website aktualisieren:** Die Website läuft über Cloudflare Pages und wird aus GitHub gebaut —
-   V1.0.5 auf `main` pushen, dann baut Pages von selbst. Danach im Browser (Strg+F5): Fußzeile
-   „Server 1.0.5“, Dashboard zeigt „Meine Sessions“.
-5. **Le-Mans-Runden mit glatter Zeit prüfen** (3:27.000 usw.) — erst nur ansehen, dann markieren:
-   ```
-   cd "$NEU"
-   sudo docker compose exec -T server python -m server.ops.check_whole_second_laps
-   sudo docker compose exec -T server python -m server.ops.check_whole_second_laps --apply
-   ```
-   Die Liste zeigt je Runde die Rundenzeit und die Dauer der Telemetrie. Liegt die Differenz bei
-   höchstens ~0,5 s, ist die Zeit nur auf ganze Sekunden gerundet. Die Runden bleiben gültig; sie
-   erscheinen im Admin → Review unter „Rundenzeiten auf ganze Sekunden“.
-6. **Offene Runden abarbeiten:** `/admin` → Review. Die Gruppen nach Session und Stelle mit „Alle
-   freigeben“ / „Alle ablehnen“ entscheiden. Wer will, schaltet darunter die **automatische Freigabe**
-   ein (Runden, die LMU als gültig gezählt hat, ohne Track-Limit-Punkte von LMU und nur mit
-   „vier Räder neben der Strecke“, werden nach X Tagen freigegeben). Sie läuft, wenn der Review-Tab
-   geöffnet wird oder mit „Jetzt ausführen“; jede Freigabe steht im Audit-Log.
-7. **Backup mit dem neuen Ordner** und Aufgabenplaner umstellen:
-   ```
-   cd "$NEU"
-   sudo ./scripts/ops/backup.sh "$BACKUPS"
-   ```
-   DSM → Systemsteuerung → Aufgabenplaner → Garage16-Backup → Befehl auf
-   `cd "/volume1/homes/Moritz/garage16/Garage16_Lmu_V1_0_5/Garage16 - LMU" && ./scripts/ops/backup.sh /volumeUSB2/usbshare/garage16-backups`
-   ändern und einmal mit „Ausführen“ testen.
-
-**Zurück auf V1.0.4** (beide Migrationen zurücknehmen; 0023 löscht die Setup-Notizen und Ziele, 0022
-setzt fehlende Sektorzeiten wieder auf 0, wie V1.0.4 sie erwartet):
-```
-cd "$NEU"
-sudo docker compose exec -T server alembic downgrade 0021
-sudo docker compose --profile tunnel down
-cd "$ALT" && sudo docker compose --profile tunnel up -d
-```
-
 ### 8.4 Ältere Updates
 
 Die Anleitungen für ältere Versionen (mit den damaligen Rückwegen) stehen unverändert im Archiv:
-V1.0.4 in `docs/archive/UPDATES_V1_0_4.md`, V1.0.3 und V1.0.3.1 in `docs/archive/UPDATES_V1_0_3.md`, V1.0.2 in `docs/archive/UPDATES_V1_0_2.md`, V1.0.1 in `docs/archive/UPDATES_V1_0_1.md`, V0.9 bis V1.0 in `docs/archive/UPDATES_V0_9_BIS_V1_0.md`.
+V1.0.5 in `docs/archive/UPDATES_V1_0_5.md`, V1.0.4 in `docs/archive/UPDATES_V1_0_4.md`, V1.0.3 und V1.0.3.1 in `docs/archive/UPDATES_V1_0_3.md`, V1.0.2 in `docs/archive/UPDATES_V1_0_2.md`, V1.0.1 in `docs/archive/UPDATES_V1_0_1.md`, V0.9 bis V1.0 in `docs/archive/UPDATES_V0_9_BIS_V1_0.md`.
 
 ## 9. Troubleshooting
 

@@ -296,8 +296,8 @@ def test_stored_originals_are_read_only_and_traversal_names_stay_inside(c):
 def test_the_upload_response_contract_is_unchanged(c):
     me = register(c, "Contract")
     body = upload_df(c, me, _grass_lap(33))
-    # V1.0.4: + duplicate_of (null unless duplicate); V1.0.6: + garage16_best, is_valid, personal_best — older clients read only status/lap_id
-    assert set(body) == {"status", "lap_id", "duplicate", "duplicate_of", "garage16_best", "is_valid", "personal_best"} and body["duplicate_of"] is None
+    # V1.0.4: + duplicate_of (null unless duplicate); V1.0.6: + garage16_best, is_valid, personal_best; V1.0.8: + in_review — older clients read only status/lap_id
+    assert set(body) == {"status", "lap_id", "duplicate", "duplicate_of", "garage16_best", "is_valid", "personal_best", "in_review"} and body["duplicate_of"] is None
 
 
 def test_an_upload_during_a_backup_is_refused_and_retried_later(c, monkeypatch):

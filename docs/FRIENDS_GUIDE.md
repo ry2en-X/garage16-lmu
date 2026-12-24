@@ -138,8 +138,7 @@ Fahrerprofil), dein **Garage16-Dashboard** (nach dem Einloggen) und die
 - **Kompaktansicht:** ein kleines Fenster (mit Titelleiste, zum Verschieben), das **immer im Vordergrund** bleibt — zwei Lampen
   und die letzte Rundenzeit, gut neben dem Spiel. Öffnen mit dem Knopf **Kompaktansicht**; zurück zum
   ganzen Fenster per **Doppelklick auf die Zeit**, **Esc**, den Knopf dort oder das Schließen-Kreuz des kleinen Fensters (das Programm läuft weiter). Eine ungültige Runde hat ein
-  rotes ✗ vor der Zeit. Hast du mehrere Monitore mit verschiedener Skalierung, kann das Fenster auf dem
-  zweiten Monitor etwas zu groß oder klein wirken.
+  rotes ✗ vor der Zeit. Ab 1.0.7 passt sich ihre Größe dem Monitor an, auf dem sie liegt.
 - **Hinweise** erscheinen als farbige Streifen oben (Server nicht erreichbar, Update, Anmeldung abgelehnt …),
   je mit einem Knopf zum Beheben. Sind es mehr als drei oder ist das Fenster zu niedrig, steht dort
   „+2 weitere Hinweise“ — ein Klick zeigt alle.
@@ -148,6 +147,14 @@ Fahrerprofil), dein **Garage16-Dashboard** (nach dem Einloggen) und die
   aufzeichnen“. Garage16 schreibt dann **eine** Runde als Datei auf deinen PC (nur Zahlen; keine Namen,
   keine E-Mail, keine Anmeldung) und schaltet sich danach selbst aus. **Ordner öffnen** zeigt die Datei;
   schicken musst du sie nur, wenn der Admin dich darum bittet. Erst einschalten, wenn die Session läuft.
+
+- **Lampe „LMU“ (ab 1.0.7):** „Verbunden“ heißt, dass LMU wirklich Daten schickt. „Keine neuen Daten“: Das Spiel ist
+  pausiert oder wurde gerade beendet. „Wartet auf LMU“: Es läuft nicht.
+- **Runden in Prüfung (ab 1.0.7):** Entscheidet der Admin über eine deiner Runden, steht das in der Aktivitätsliste.
+  Wie viele noch warten, zeigt der Tooltip der Lampe „Server“. Ab 1.0.8 steht der Stand auch direkt bei der Runde
+  („Hochgeladen, in Prüfung“, „Freigegeben“, „Nicht freigegeben“), und eine freigegebene Bestzeit wird als solche gemeldet.
+- **Diagnose-Datei (ab 1.0.7):** Einstellungen → Fehlersuche → „Diagnose-Datei erstellen“. Sie hilft bei der Fehlersuche;
+  Anmeldung, E-Mail, IP-Adressen und dein Windows-Benutzername sind entfernt. Verschicken musst du sie selbst.
 
 ## Teams
 
@@ -212,7 +219,7 @@ warten und einen neuen Code erzeugen).
 | **Gelbes Banner:** "Garage16 v… is available. This version keeps working — updating is recommended." | Es gibt eine neuere Version (freiwillig) | Wenn du Zeit hast: **Open download page**, Setup ausführen |
 | **Gelbes Banner:** "Garage16 rejected your login (it may have been reset or revoked). Click "Reconnect account…" …" | Die Anmeldung dieses PCs gilt nicht mehr (auf der Website unter „Verbundene PCs“ getrennt, mehr als fünf PCs verbunden, oder Zugangsdaten erneuert) | **Reconnect account…** klicken und mit E-Mail und Passwort anmelden |
 | **Gelbes Banner:** "This server may have moved to …, but the connection isn't secure enough to switch automatically. Please ask whoever runs your Garage16 server for updated connection details." | Der Server zieht um, aber die alte Verbindung ist nicht per HTTPS gesichert — deshalb wechselt Garage16 aus Sicherheitsgründen nicht selbst | Admin nach der neuen Adresse fragen, dann **Reconnect account…** und die neue Server-Adresse eintragen |
-| **Meldung beim Start:** "Garage16 is already running — look for its window or its icon in the taskbar." (ab 1.0.4) | Garage16 läuft schon (z. B. per Autostart) — ein zweites würde jede Runde doppelt aufnehmen | Das vorhandene Fenster bzw. das Symbol in der Taskleiste benutzen |
+| **Meldung beim Start:** "Garage16 is already running — look for its window or its icon in the taskbar." (1.0.4 bis 1.0.6; ab 1.0.7 kommt stattdessen das laufende Fenster nach vorn) | Garage16 läuft schon (z. B. per Autostart) — ein zweites würde jede Runde doppelt aufnehmen | Das vorhandene Fenster bzw. das Symbol in der Taskleiste benutzen |
 | **Gelbes Banner:** "This lap was already on the server from another recording — is Garage16 running twice …" (ab 1.0.4) | Eine zweite Garage16-Installation oder ein zweites Fenster nimmt mit auf. Die Runde ist trotzdem nur einmal gespeichert | Das andere Garage16 schließen bzw. die zweite Installation entfernen |
 | "Waiting for LMU to start..." (bleibt) | LMU läuft nicht, oder Shared Memory ist aus | LMU starten; Einstellung prüfen |
 | Runde ist rot / "invalid" | Die Plausibilitätsprüfung hat die Runde beanstandet (z. B. Abkürzung) | Normal — nur gültige Runden zählen fürs Leaderboard |

@@ -59,14 +59,23 @@ async function quickQuery({ track, model, against }, search) {
   return q;
 }
 
+// the day a session began, on the viewer's clock — "started" is a Unix time in seconds (V1.0.7: it was compared as if
+// it were a date text, so an address with a day never found its session)
+export function localDay(started) {
+  if (!Number.isFinite(started)) return "";
+  const d = new Date(started * 1000);
+  const two = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 async function stintsByDay({ track, date }, search) {
   const q = new URLSearchParams(search);
   const m = /^(\d{4}-\d{2}-\d{2})(?:-(\d+))?$/.exec(date || "");
   const trackName = await trackForSlug(track);
   if (!m || !trackName) return q;
   try {
-    const data = await api.stintSessions({ trackName, limit: 50, driverId: q.get("driver") || undefined });
-    const sameDay = (data.sessions || []).filter((s) => String(s.started || "").slice(0, 10) === m[1]).reverse();
+    const data = await api.stintSessions({ trackName, limit: 50, untilDay: m[1], driverId: q.get("driver") || undefined });
+    const sameDay = (data.sessions || []).filter((s) => localDay(s.started) === m[1]).reverse();
     const session = sameDay[(Number(m[2]) || 1) - 1];
     if (session) q.set("lap", String(session.key_lap_id));
   } catch {

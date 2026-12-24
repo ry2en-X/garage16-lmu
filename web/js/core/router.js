@@ -8,6 +8,7 @@
 //
 // Pages read their parameters with routeQuery() and change the address with navigate().
 
+import { createThemeSwitch } from "./theme.js";
 import { store } from "./state.js";
 import { startDesktopAppBridge } from "./app_bridge.js";
 import { startFooter } from "./footer.js";
@@ -209,7 +210,7 @@ export function startRouter() {
   // Language: translate the static menu, add the EN | DE switch, and on the very first
   // visit ask which language to use (see i18n.js).
   applyStaticTranslations();
-  document.getElementById("langSwitchSlot").appendChild(createLanguageSwitch());
+  document.getElementById("langSwitchSlot").append(createLanguageSwitch(), createThemeSwitch());
   ensureLanguageChosen();
 
   updateStatus();
