@@ -120,6 +120,21 @@ def test_on_a_small_screen_the_activity_list_gives_way_first(tmp_path):
     """)
 
 
+def test_the_window_also_fits_with_the_wide_fallback_font(tmp_path):
+    """V1.1: the row of waiting laps fitted with one machine's fonts and was 2 pixels too high with another's (GitHub's)."""
+    fonts = Path("/usr/share/fonts/truetype/dejavu")
+    if not fonts.is_dir():
+        return                                       # no such font here: the test above already ran with what there is
+    conf = tmp_path / "fonts.conf"
+    conf.write_text(f'<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>{fonts}</dir>'
+                    f"<cachedir>{tmp_path / 'fontcache'}</cachedir></fontconfig>", encoding="utf-8")
+    run_window(tmp_path, """
+        app = make(); SCENES["update_needed"](app); settle(app, 350)
+        assert app.root.minsize()[1] <= 1080 / 1.5 - 80 - 4, app.root.minsize()
+        print("WINDOW-OK")
+    """, FONTCONFIG_FILE=str(conf))
+
+
 def test_language_and_theme_switch_while_running_and_are_kept(tmp_path):
     (tmp_path / "client_config.json").write_text('{"theme": "light"}', encoding="utf-8")
     run_window(tmp_path, """

@@ -208,7 +208,7 @@ class GarageApp:
         page.pack(fill="both", expand=True)
         page.columnconfigure(0, weight=1)
         page.rowconfigure(4, weight=1)
-        gap = (0, px(8 if tight else 16))
+        gap = (0, px(8 if tight else 12))
 
         # Hints a friend must notice (update required, server moved, offline, LMU not found …): up to three banners, the
         # most important first; where the screen is too low for all of them the first ones and "+2 more". They hide
@@ -231,7 +231,7 @@ class GarageApp:
         lower.grid(row=3, column=0, sticky="ew")
         self._build_queue(lower).pack(fill="x")
         if self._on_open_analysis is not None:
-            self._build_actions(lower).pack(fill="x", pady=(px(8), 0))
+            self._build_actions(lower).pack(fill="x", pady=(px(4 if tight else 6), 0))
         activity = self.activity = Card(page, t("Activity"))
         self._activity_gap = px(8 if tight else 16)              # goes away together with it
         activity.grid(row=4, column=0, sticky="nsew", pady=(self._activity_gap, 0))
