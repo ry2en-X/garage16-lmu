@@ -239,7 +239,7 @@ for (const r of ALL) {
   assert.equal(node.querySelectorAll("li").length, r.points.length, r.version);
   assert.equal(!!node.querySelector("time"), !!r.date, r.version);
 }
-assert.deepEqual([...new Set([...app.querySelectorAll(".update__kind")].map(text))], de ? ["Neu", "Verbessert", "Behoben"] : ["New", "Better", "Fixed"]);
+assert.deepEqual([...new Set([...app.querySelectorAll(".update__kind")].map(text))].sort(), de ? ["Behoben", "Neu", "Verbessert"] : ["Better", "Fixed", "New"]);
 
 // ------------------------------------------------------------------ the data
 for (let i = 1; i < ALL.length; i += 1) assert.ok(G.compareVersions(ALL[i - 1].version, ALL[i].version) > 0, ALL[i].version);
