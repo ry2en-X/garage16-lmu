@@ -190,6 +190,8 @@ RULES: Dict[str, Rule] = {
     #     laps the server already knows (server/laps/lap_compare.py)?
     "lap_time_mismatch": Rule(TIER_QUALITY, REVIEW, True,
                               "The telemetry of the lap (without the samples after the line) is clearly longer or shorter than the reported lap time (more than GARAGE16_LAP_TIME_TOLERANCE_S, 0.5 s by default)."),
+    "lap_time_repeated": Rule(TIER_QUALITY, REVIEW, False,
+                              "Until the end of the late window after the line LMU showed the time it had shown during the lap: the one of an earlier lap, which may even be an invalid one. It fits the recording, but it is not confirmed as this lap's."),
     "sector_times_mismatch": Rule(TIER_QUALITY, REVIEW, False,
                                   "The car passes the end of a sector at another time than the reported sector times say. The sector boundaries are learned from earlier laps on this layout."),
     "track_length_mismatch": Rule(TIER_QUALITY, REVIEW, False,
@@ -268,6 +270,7 @@ MESSAGES = {
     "frozen_samples": "repeated samples while the time advanced",
     "telemetry_reused": "file already uploaded by another driver",
     "lap_time_mismatch": "the telemetry is longer or shorter than the reported lap time",
+    "lap_time_repeated": "LMU showed no new time after this lap, only that of an earlier lap",
     "sector_times_mismatch": "the sector times do not fit the telemetry",
     "track_length_mismatch": "the lap is longer or shorter than this layout",
     "track_path_mismatch": "the car was not on this layout",

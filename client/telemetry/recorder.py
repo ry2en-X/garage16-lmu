@@ -43,6 +43,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .channels import EXTENDED_COLUMNS
+from .lap_clock import MEASURED
 from .parser import Lap, TelemetrySample
 
 logger = logging.getLogger("garage16.recorder")
@@ -113,10 +114,9 @@ class LapRecorder:
 
     def save(self, lap: Lap) -> Optional[Path]:
         """Writes the lap's telemetry + metadata to disk. Returns the metadata path,
-        or None if the lap had no valid samples (e.g. an out-lap fragment) or a
-        non-positive lap_time (a parser/game-state artifact, not a real lap —
-        the server rejects these with 400 anyway; V0.6.0 stops recording them
-        at all, so they don't sit in pending_uploads() forever)."""
+        or None if the lap has no samples or no time (the server takes neither). Since V1.1
+        the parser measures the time LMU does not give and names every lap it leaves out
+        (client/telemetry/lap_clock.py), so None is the exception; client/main.py tells the driver."""
         if not lap.samples:
             return None
         if lap.lap_time <= 0:
@@ -197,6 +197,9 @@ class LapRecorder:
             "lap_report": getattr(lap, "lap_report", None) or None,
             # The car and the session at the end of the lap (Stint Analyzer)
             "lap_context": getattr(lap, "lap_context", None) or None,
+            # V1.1: only said when the time is not LMU's (missing = "lmu")
+            "lap_time_source": MEASURED if getattr(lap, "lap_time_source", None) == MEASURED else None,
+            "game_version": version if (version := getattr(lap, "game_version", None) or 0) > 0 else None,      # the server refuses < 0
         }
         metadata.update({key: value for key, value in extra.items() if value is not None})
         try:
@@ -289,15 +292,36 @@ class LapRecorder:
         logger.warning("Skipping the damaged lap file %s (%s: %s) — the other laps are not affected.",
                        meta_path.name, type(exc).__name__, exc)
 
-    def mark_uploaded(self, meta_path: Path, server_valid: Optional[bool] = None) -> None:
-        """`server_valid`: the server's own verdict when its answer gave one. A lap it does not count is kept
-        out of the comparison with "your best lap" (own_best.py)."""
+    def mark_uploaded(self, meta_path: Path, server_valid: Optional[bool] = None,
+                      server_counts: Optional[bool] = None, server_lap_id: Optional[int] = None) -> None:
+        """`server_valid`: the server's own verdict when its answer gave one; `server_counts`: whether the lap counts for
+        it (a valid lap may wait for an admin or be not scored). A lap it does not count is kept out of the comparison
+        with "your best lap" (own_best.py). `server_lap_id`: to find the lap when an admin decides later."""
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         meta["uploaded"] = True
         if isinstance(server_valid, bool):
             meta["server_is_valid"] = server_valid
+        if isinstance(server_counts, bool):
+            meta["server_counts"] = server_counts
+        if server_lap_id is not None:
+            meta["server_lap_id"] = server_lap_id
         meta["uploaded_at"] = int(time.time())  # when the retention clock starts
         _atomic_write_text(meta_path, json.dumps(meta, indent=2))
+
+    def note_decision(self, track_name: str, server_lap_id: int, counts: bool) -> Optional[str]:
+        """An admin decided about an uploaded lap (client/review_news.py). Returns the name of the lap's file, None when
+        it is not on this PC (or was uploaded by a client before 1.1, which did not note the server's number)."""
+        for meta_path in (self.data_dir / _slugify(track_name)).glob("*/*.json"):
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                if not isinstance(meta, dict) or meta.get("server_lap_id") != server_lap_id:
+                    continue
+                meta["server_is_valid"] = meta["server_counts"] = counts
+                _atomic_write_text(meta_path, json.dumps(meta, indent=2))
+                return meta_path.name
+            except (OSError, ValueError):
+                logger.warning("Could not note the decision about a lap in %s", meta_path.name)
+        return None
 
     def cleanup_uploaded(self, retention_days: float, now: Optional[float] = None) -> list:
         """Deletes the local telemetry FILE of laps that were uploaded more than

@@ -1,4 +1,4 @@
-# Quality — what is checked, how, and what is not yet proven (V1.0.9)
+# Quality — what is checked, how, and what is not yet proven (V1.1)
 
 ## The release gate
 
@@ -129,6 +129,7 @@ to **REVIEW**, none to INVALID, and the automatic release never lets such a lap 
 | Rule | What is compared | Silent when |
 |---|---|---|
 | `lap_time_mismatch` | the time from the line to the last sample of the lap (the metres before the first sample are added, the samples after the line do not count, at most 0.6 s of them are believed) against the reported time | the file does not show the duration |
+| `lap_time_repeated` (V1.1) | the client says that LMU showed the same time from the lap itself to the end of the late window: the one of an earlier lap | LMU showed another value in between, or the late window was cut short |
 | `track_length_mismatch` | where the lap ends against the known laps: ≥ 50 m apart. Less than 50 m is turned into seconds and counts in `lap_time_mismatch` | fewer than 3 known laps, or they disagree |
 | `track_path_mismatch` | world position every 100 m: > 40 m away on ≥ 10 % of the lap | as above, or no position |
 | `sector_times_mismatch` | the time at which the car passes the end of sector 1 and 2: off by > 1.0 s (twice the lap-time limit). The file has no sector channel; the boundaries are learned from the known laps | as above, or LMU gave no sector times |
@@ -255,10 +256,20 @@ Run it after changing one of these functions (~40 minutes on 2 vCPU; not part of
 | migration 0019 up/down on SQLite and PostgreSQL, on filled databases | `tests/db/test_migrations.py`, `tests/db/test_migrate_filled_db.py`, `scripts/dev/test_against_postgres.sh` |
 | security headers, no inline scripts/handlers, docs links, versions | `tests/docs/test_release_v101.py`, `tests/deploy/test_reverse_proxy.py` (real Caddy) |
 
+## V1.1 — what the new parts are tested with
+
+Tests are named `test_v110_*.py` and `v110_*.test.mjs`. Sign-in services, the Ohne Speed sheet and LMU are stand-ins: no real
+Google, Discord or Steam sign-in, no real fetch by the server and no real drive was tested. The overlays were compared with the server's
+lap analysis on synthetic laps (`scripts/dev/overlay_benchmark.py` measures frame rate and load under Linux only).
+
 ## Not yet proven (the 9.9/10 checklist, honestly)
 
 | Item | State |
 |---|---|
+| Overlays (V1.1, Beta) | **open** on a real PC with LMU: visibility, click-through, hotkeys, scaling, lost telemetry frames, accuracy on real laps (`docs/CLIENT_BUILD.md`) |
+| Sign-in with Google, Discord, Steam (V1.1) | **open** against the real services; tested against stand-ins |
+| Laps without an LMU time (V1.1) | **open** — that this is why laps were missing is an assumption; tested with artificial drives through the real parser |
+| Reference times of Ohne Speed (V1.1) | parser checked against one CSV export (22.12.2026); **open**: the server's own fetch |
 | Clean-room install + full CI run | done locally in a fresh Python 3.12 environment, also as an ordinary user from the unpacked archive; the GitHub pipeline runs on the next push |
 | Mutation tests for critical calculations | done for the listed targets (`scripts/dev/mutation_check.py`), V0.9.9 including the track-limit decision, integrity, quarantine, upload limits, record release; `server/laps/track_limits.py`'s rule functions and `server/laps/validation.py` are not yet targets |
 | False positives / negatives of the track-limit check on labelled data | done on **synthetic** labelled laps (truth from geometry); **open on real laps** — `docs/NAS_MESSUNGEN.md` Teil D, `scripts/ops/trackcheck_eval.py --labels` |

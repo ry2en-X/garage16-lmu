@@ -58,7 +58,8 @@ def test_upgrade_keeps_the_laps_with_null_and_downgrade_removes_the_column(tmp_p
     up = _alembic(url, "upgrade", "0025")
     assert up.returncode == 0, up.stderr
     assert "0024 -> 0025" in up.stderr
-    assert _lap_columns(url) == {c.name for c in Lap.__table__.columns}, "model = migration"
+    later = {"lap_time_source", "game_version"}          # 0027 (tests/db/test_migration_0027.py compares the model with the head)
+    assert _lap_columns(url) == {c.name for c in Lap.__table__.columns} - later, "model = migration"
     with engine.connect() as conn:
         assert conn.execute(sa.text("SELECT COUNT(*) FROM laps WHERE lock_spots IS NULL")).scalar() == 2, \
             "existing laps: NOT COMPUTED (NULL), not 'no lock-ups'"

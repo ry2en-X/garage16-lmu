@@ -34,7 +34,7 @@ from server.catalog.display import track_display_map
 from server.core.database import get_db
 from server.core.rate_limit import rate_limit
 from server.core.models import Driver, Lap, RecordEvent, Team, TeamMembership
-from server.laps.official import HELD, official_filter
+from server.laps.official import lap_figures, official_filter
 
 router = APIRouter(tags=["drivers"])
 
@@ -149,10 +149,8 @@ def driver_public_profile(
     # laps_valid say how many more the driver uploaded (held, quarantined, invalid) so the page can explain
     # why its number is smaller than the one in the API.
     official = official_filter()
-    # V1.0.9: the profile's four figures (uploaded = valid + invalid + in review). "In review" is held or pending;
-    # such a lap is in neither of the other two, even a "pending" one that still counts on the leaderboards.
-    # A quarantined lap is "invalid" — the public page does not name quarantine.
-    in_review = func.coalesce(Lap.review_status, "").in_((HELD, "pending"))
+    # V1.0.9: the profile's four figures (uploaded = valid + invalid + in review, V1.1: + not scored), defined in
+    # official.lap_figures — the driven laps (V1.1) use the same
     counts = db.execute(
         select(
             func.count(Lap.id),
@@ -160,11 +158,10 @@ def driver_public_profile(
             func.coalesce(func.sum(case((official, 1), else_=0)), 0),
             func.count(func.distinct(case((official, Lap.track_name)))),
             func.count(func.distinct(case((official & Lap.car_model.is_not(None), Lap.car_model)))),
-            func.coalesce(func.sum(case((in_review, 1), else_=0)), 0),
-            func.coalesce(func.sum(case((in_review, 0), (official, 1), else_=0)), 0),
+            *lap_figures(),
         ).where(Lap.driver_id == driver_id)
     ).one()
-    laps_all, laps_valid, total_laps, tracks_driven, cars_driven, laps_review, laps_accepted = (int(v or 0) for v in counts)
+    laps_all, laps_valid, total_laps, tracks_driven, cars_driven, laps_accepted, laps_review, laps_not_scored = (int(v or 0) for v in counts)
 
     # Personal records: this driver's own best valid lap per (track,
     # car_model) — same car-identity grouping as records.py's PR/WR logic
@@ -243,7 +240,8 @@ def driver_public_profile(
         total_laps=total_laps or 0, tracks_driven=tracks_driven or 0, cars_driven=cars_driven or 0,
         personal_records=personal_records, recent_activity=recent_activity, teams=teams,
         laps_all=laps_all, laps_valid=laps_valid,
-        laps_accepted=laps_accepted, laps_invalid=laps_all - laps_accepted - laps_review, laps_review=laps_review,
+        laps_accepted=laps_accepted, laps_review=laps_review,
+        laps_invalid=laps_all - laps_accepted - laps_review - laps_not_scored, laps_not_scored=laps_not_scored,
         progress=_progress(db, driver_id, track, car_model) if include == "progress" else None,
     )
 

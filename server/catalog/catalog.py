@@ -48,6 +48,8 @@ CLASSES: List[Tuple[str, Tuple[str, ...]]] = [
     ("LMP3", ("LMP3",)),
     ("GTE", ("GTE", "LMGTE")),
     ("GT3", ("GT3", "LMGT3")),
+    # V1.1: the Garage 56 Camaro of LMU 1.5. Which of these LMU sends is not confirmed; anything else is learned as before
+    ("NASCAR", ("NASCAR", "NASCARCUP", "NASCARGARAGE56", "GARAGE56", "GARAGE56NASCAR", "G56")),
 ]
 
 _CLASS_BY_ALIAS = {alias: display for display, aliases in CLASSES for alias in aliases}

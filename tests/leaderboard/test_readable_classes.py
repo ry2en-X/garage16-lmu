@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
         ("LMP2_WEC", "LMP2 WEC"), ("LMP2WEC", "LMP2 WEC"),
         ("LMP3", "LMP3"), ("GTE", "GTE"), ("LMGTE", "GTE"),
         ("GT3", "GT3"), ("LMGT3", "GT3"), ("lmgt3", "GT3"),
+        ("NASCAR", "NASCAR"), ("Nascar_Cup", "NASCAR"), ("Garage 56", "NASCAR"),   # V1.1
     ],
 )
 def test_lmu_class_strings_map_to_readable_names(raw, expected):
@@ -46,8 +47,8 @@ def test_blank_and_none_classes_stay_empty():
     assert catalog.canonical_class("   ") is None
 
 
-def test_the_six_known_classes_and_their_order():
-    assert catalog.known_class_names() == ["Hypercar", "LMP2 WEC", "LMP2 ELMS", "LMP3", "GTE", "GT3"]
+def test_the_known_classes_and_their_order():
+    assert catalog.known_class_names() == ["Hypercar", "LMP2 WEC", "LMP2 ELMS", "LMP3", "GTE", "GT3", "NASCAR"]
 
 
 # ----------------------------------------------------------- through the API
@@ -100,9 +101,9 @@ def test_the_team_class_board_also_accepts_the_old_name(client):
     assert old == new and len(new) == 1
 
 
-def test_class_options_lists_all_six_classes_before_any_lap_exists(client):
+def test_class_options_lists_all_classes_before_any_lap_exists(client):
     options = client.get("/leaderboard/catalog/class-options").json()
-    assert [o["name"] for o in options] == ["Hypercar", "LMP2 WEC", "LMP2 ELMS", "LMP3", "GTE", "GT3"]
+    assert [o["name"] for o in options] == ["Hypercar", "LMP2 WEC", "LMP2 ELMS", "LMP3", "GTE", "GT3", "NASCAR"]
     assert all(o["lap_count"] == 0 for o in options)
 
 
@@ -121,7 +122,7 @@ def test_a_class_we_have_never_heard_of_appears_by_itself(client):
     account = _register(client)
     _upload(client, account, "Monza", "BrandNewClass", car_model="new_car")
     names = [o["name"] for o in client.get("/leaderboard/catalog/class-options").json()]
-    assert names[:6] == catalog.known_class_names() and "BrandNewClass" in names
+    assert names[:7] == catalog.known_class_names() and "BrandNewClass" in names
 
 
 def test_invalid_laps_do_not_count_toward_class_options(client):
@@ -154,6 +155,7 @@ def test_the_migrations_alias_copy_matches_server_catalog():
     migration = _load_migration()
     app_aliases = {alias: display for display, aliases in catalog.CLASSES for alias in aliases}
     later = {"LMP2": "LMP2 ELMS"}   # V1.0.9: added by migration 0026, not part of what 0012 did
+    later.update(dict.fromkeys(dict(catalog.CLASSES)["NASCAR"], "NASCAR"))      # V1.1: migration 0031
     assert {**migration._ALIASES, **later} == app_aliases
     for raw in ("Hyper", "lmp2_elms", "LMGT3", "GTE", "Unknown", "  gt3 "):
         assert migration._canonical(raw) == catalog.canonical_class(raw)

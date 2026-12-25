@@ -124,5 +124,5 @@ def make_export(data_dir: Path, version: str, config=None, free_bytes: Optional[
     from client.telemetry.debug_recording import FOLDER
 
     log = log_file_path()
-    logs = [p for p in (log, log.with_name(log.name + ".1"), log.with_name(log.name + ".2")) if p.exists()]
+    logs = [p for p in (log, log.with_name(log.name + ".1"), log.with_name(log.name + ".2"), log.with_name("garage16-overlays.log")) if p.exists()]
     return write_export(Path(data_dir) / FOLDER, collect(data_dir, version, config, free_bytes, extra), logs, private_words(config))

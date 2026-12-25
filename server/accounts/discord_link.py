@@ -28,6 +28,8 @@ Rules this module enforces (several were missing before V0.8.7):
     dashes — it's typed by hand into a chat box. Old 6-character codes
     still redeem.
   - Repeated wrong guesses from one Discord user are throttled.
+  - A driver who signs in with Discord (V1.1, driver_identities) can link the bot only with that
+    same Discord account. The bot cannot read that table, so the code itself carries the id.
 
 Timestamps are naive UTC throughout: DateTime columns carry no timezone
 under either SQLite or PostgreSQL (see the bug notes in bot.py/teams.py).
@@ -51,7 +53,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only
 
-from server.core.models import Driver, LinkCode
+from server.core.models import Driver, DriverIdentity, LinkCode
 
 # Unambiguous when read off a screen and typed: no 0/O, 1/I/L.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -116,9 +118,11 @@ def create_account_link_code(db: Session, driver: Driver) -> Tuple[str, datetime
     db.query(LinkCode).filter(LinkCode.kind == ACCOUNT_KIND, LinkCode.expires_at < now - STALE_ROW_AGE).delete(synchronize_session=False)
 
     expires_at = now + CODE_LIFETIME
+    own_id = (db.query(DriverIdentity.subject)
+              .filter(DriverIdentity.driver_id == driver.id, DriverIdentity.provider == "discord").scalar())
     for _ in range(5):  # a collision on a 31^8 space is astronomically unlikely; retry anyway
         code = generate_code()
-        db.add(LinkCode(code=code, kind=ACCOUNT_KIND, driver_id=driver.id, expires_at=expires_at))
+        db.add(LinkCode(code=code, kind=ACCOUNT_KIND, driver_id=driver.id, expires_at=expires_at, discord_user_id=own_id))
         try:
             db.commit()
             return code, expires_at
@@ -206,21 +210,30 @@ def redeem_account_link_code(db: Session, raw_code: str, discord_user_id: str) -
         )
 
     code = normalize_code(raw_code)
+    driver_id = db.query(LinkCode.driver_id).filter(LinkCode.code == code, LinkCode.kind == ACCOUNT_KIND).scalar() if code else None
+    # The driver's row first, then the code, like a password change and the linking of a sign-in service (V1.1): the other
+    # way round two of them could wait for each other. PostgreSQL: two /link calls can't both consume the code (no-op on
+    # SQLite, which serializes writers).
+    driver = (db.query(Driver).options(BOT_DRIVER).filter(Driver.id == driver_id)
+              .with_for_update(key_share=True).populate_existing().one_or_none()) if driver_id is not None else None
     link_code = (
         db.query(LinkCode)
         .filter(LinkCode.code == code, LinkCode.kind == ACCOUNT_KIND)
-        .with_for_update()  # PostgreSQL: two concurrent /link calls can't both consume it (no-op on SQLite, which serializes writers)
+        .with_for_update()
         .one_or_none()
-    ) if code else None
+    ) if driver_id is not None else None
 
     if link_code is None or link_code.used_at is not None or link_code.expires_at < _utcnow():
         failed_attempts.record_failure(discord_user_id)
         return RedeemResult(False, "That code is invalid or expired. Generate a new one on the website (Account → Link Discord).")
 
-    driver = db.get(Driver, link_code.driver_id, options=[BOT_DRIVER])
     if driver is None:
         failed_attempts.record_failure(discord_user_id)
         return RedeemResult(False, "That code is invalid or expired. Generate a new one on the website (Account → Link Discord).")
+
+    if link_code.discord_user_id is not None and link_code.discord_user_id != discord_user_id:
+        failed_attempts.record_failure(discord_user_id)
+        return RedeemResult(False, "This driver signs in to Garage16 with a different Discord account. Use `/link` from that one.")
 
     name = driver.display_name       # read now: a commit makes the session read the row again
     if driver.discord_user_id is not None and driver.discord_user_id != discord_user_id:

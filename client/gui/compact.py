@@ -157,6 +157,8 @@ class CompactWindow:
         if not lap.is_valid:
             reason = invalid_reason(lap.reasons)
             parts.append(t("Invalid") + (f" – {reason}" if reason else ""))
+        if lap.measured:
+            parts.append(t("measured, not from LMU"))
         return " · ".join(parts)
 
     # ------------------------------------------------------------------ the way back, the place

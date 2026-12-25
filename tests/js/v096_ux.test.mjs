@@ -109,9 +109,8 @@ const track = app.querySelector("#fTrack");
 track.value = "Le Mans";
 track.dispatchEvent(new dom.window.Event("change"));
 assert.equal(app.querySelectorAll(".timing-table:not(.best-table) tbody tr").length, 3);
-const valid = app.querySelector("#fValid");
-valid.checked = true;
-valid.dispatchEvent(new dom.window.Event("change"));
+app.querySelector('[data-validity="valid"]').click();   // V1.1: all / valid / invalid instead of one checkbox
+await settle();
 assert.equal(app.querySelectorAll(".timing-table:not(.best-table) tbody tr").length, 2);
 assert.equal(calls.length, before, "filtering makes no request");
 assert.ok(text(app).includes("2 laps"));

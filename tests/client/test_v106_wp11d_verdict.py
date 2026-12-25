@@ -48,7 +48,7 @@ def test_the_answer_is_kept_per_lap_and_a_refused_lap_is_remembered_in_its_file(
     from unittest.mock import patch
     with patch.object(requests, "post", return_value=MagicMock(status_code=200, json=lambda: answer)):
         assert uploader.upload_one(meta) is True
-    assert tuple(uploader.server_laps[meta.name]) == (5, False, False, False, None)
+    assert tuple(uploader.server_laps[meta.name]) == (5, False, False, False, None, None, False)
     assert json.loads(meta.read_text(encoding="utf-8"))["server_is_valid"] is False
 
 
@@ -58,7 +58,7 @@ def test_an_answer_that_says_nothing_leaves_the_file_alone(tmp_path):
     from unittest.mock import patch
     with patch.object(requests, "post", return_value=MagicMock(status_code=200, json=lambda: {"status": "ok", "lap_id": 6})):
         assert uploader.upload_one(meta) is True
-    assert tuple(uploader.server_laps[meta.name]) == (6, None, None, None, None)
+    assert tuple(uploader.server_laps[meta.name]) == (6, None, None, None, None, None, None)
     assert "server_is_valid" not in json.loads(meta.read_text(encoding="utf-8"))
     with patch.object(requests, "post", return_value=MagicMock(status_code=200, json=lambda: ["not", "an", "object"])):
         meta2 = _lap(tmp_path / "t" / "c", 1001, 2)

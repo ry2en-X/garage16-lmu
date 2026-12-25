@@ -49,6 +49,7 @@ globalThis.fetch = async (url) => {
   if (p === "/api/v1/laps") return json([]);
   if (p === "/api/v1/laps/facets") return json({ facets: [] });
   if (p === "/api/v1/dashboard/sessions") return json({ total: 0, offset: 0, sessions: [], report: null, share: { teams: [], shared: [] } });   // V1.0.5
+  if (p === "/api/v1/drivers/me/lap-counts") return json({ rows: [{ car_class: "Hypercar", track_name: "Le Mans", car_model: "Ferrari 499P", valid: 3, invalid: 1, in_review: 0, not_scored: 0 }] });   // V1.1
   if (p === "/api/v1/goals") return json({ goals: [] });   // V1.0.5 (C2) the dashboard's goals card
   if (p === "/api/v1/teams/5/records") return json([]);
   if (p === "/api/v1/public/catalog/venues") return json([{ venue: "Le Mans", lap_count: 3, layouts: [] }]);
@@ -57,6 +58,8 @@ globalThis.fetch = async (url) => {
   if (p === "/api/v1/public/analysis/channels") return json({ channels: [], default: [] });
   if (p === "/api/v1/health") return json({ status: "ok", version: "0.9.2", client_download_url: "https://dl.example/Garage16-Client-Setup.exe" });
   if (p === "/api/v1/public/legal") return json({ operator: { name: "Erika Mustermann", address: ["Musterstraße 1", "12345 Musterstadt"], email: "erika@example.com" }, min_age: 16, terms_version: "2026-10-24", registration: "open" });
+  if (p === "/api/v1/auth/providers") return json({ providers: [], client_browser_sign_in: false });   // V1.1: nothing set up
+  if (p === "/api/v1/auth/identities") return json({ has_password: true, proven: false, linked: [], can_link: [] });
   unexpected.push(p);
   return json({ detail: "not mocked" }, 404);
 };
@@ -78,8 +81,8 @@ const WORDS = {
     pages: {
       "#/": ["Your LMU Data. Your Records. Your Team.", "Recent Activity", "Explore Leaderboards", "What Garage16 Does"],
       "#/teams": ["Your teams", "3 member(s) — admin", "invite: ABCD", "Create a team", "Join a team"],
-      "#/dashboard": ["Welcome back, Mika.", "0 / 0 team bests held", "Recent Activity", "Garage16 Best", "Personal best"],
-      "#/driver/1": ["Garage16 Driver", "Personal Records", "owner", "Tracks", "Garage16 Best", "Team Best", "Personal best"],
+      "#/dashboard": ["Welcome back, Mika.", "0 / 0 team bests held", "Recent Activity", "Garage16 Best", "Personal best", "Driven laps: 4 laps"],
+      "#/driver/1": ["Garage16 Driver", "Driven laps", "Personal Records", "owner", "Tracks", "Garage16 Best", "Team Best", "Personal best"],
       "#/account": ["Account", "Display name", "Desktop Client Credentials"],
       "#/leaderboard": ["Leaderboard", "By class", "Le Mans · 3 laps"],
       "#/circuits": ["Circuits", "Find a track", "No laps yet — be the first!"],
@@ -98,8 +101,8 @@ const WORDS = {
     pages: {
       "#/": ["Deine LMU-Daten. Deine Rekorde. Dein Team.", "Letzte Aktivität", "Leaderboards ansehen", "Was Garage16 kann"],
       "#/teams": ["Deine Teams", "3 Mitglied(er) — Admin", "Einladung: ABCD", "Team erstellen", "Einem Team beitreten"],
-      "#/dashboard": ["Willkommen zurück, Mika.", "0 / 0 Team-Bestzeiten gehalten", "Letzte Aktivität", "Garage16 Best", "Persönliche Bestzeit"],
-      "#/driver/1": ["Garage16-Fahrer", "Persönliche Rekorde", "Besitzer", "Strecken", "Garage16 Best", "Team Best", "Persönliche Bestzeit"],
+      "#/dashboard": ["Willkommen zurück, Mika.", "0 / 0 Team-Bestzeiten gehalten", "Letzte Aktivität", "Garage16 Best", "Persönliche Bestzeit", "Gefahrene Runden: 4 Runden"],
+      "#/driver/1": ["Garage16-Fahrer", "Gefahrene Runden", "Persönliche Rekorde", "Besitzer", "Strecken", "Garage16 Best", "Team Best", "Persönliche Bestzeit"],
       "#/account": ["Konto", "Anzeigename", "Zugangsdaten des Desktop-Clients"],
       "#/leaderboard": ["Leaderboard", "Nach Klasse", "Le Mans · 3 Runden"],
       "#/circuits": ["Strecken", "Strecke finden", "Noch keine Runden — sei der Erste!"],

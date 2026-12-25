@@ -404,6 +404,9 @@ defaults apply otherwise. Full list with production notes: `.env.example`.
 | `GARAGE16_ALERT_BACKUP_MAX_AGE_H` | V1.0.9: hours after which the last good backup is reported as too old (`0` = never) | 36 |
 | `GARAGE16_DISK_WARN_FREE_MB` | Free space below which `/health/ready` warns and the alarm is raised | 2048 |
 | `GARAGE16_BOT_DB_PASSWORD` | V1.0.9: the Discord bot signs in to PostgreSQL as its own role with only the rights it needs (`server/ops/bot_role.py`); set up at every start of the server | empty (off) |
+| `GARAGE16_GOOGLE_CLIENT_ID` / `_SECRET`, `GARAGE16_DISCORD_CLIENT_ID` / `_SECRET` | V1.1: sign-in with Google / Discord; both of a pair or the service is off (warning in the log). Return address `<GARAGE16_FRONTEND_URL>/api/v1/auth/<google|discord>/callback`. The secrets are secrets; Discord's client secret is not the bot token. | empty (off) |
+| `GARAGE16_STEAM_LOGIN` | V1.1: `1` = sign-in with Steam (OpenID 2.0, no key). The server's clock must be right. | off |
+| `GARAGE16_REFERENCE_TIMES` | V1.1: fetch the reference times of Ohne Speed once a day (`0` = off; stored times stay). Also off with `GARAGE16_BACKGROUND_TASKS=0`. | 1 |
 | `CADDY_SITE_ADDRESS` | Reverse proxy access variant switch — `:80` (Tunnel) or a real domain (direct/VPS) | `:80` |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Only used with `--profile tunnel` (Variant A) | unset |
 | `BACKUP_HOST_PATH` / `BACKUP_INTERVAL_SECONDS` / `BACKUP_RETENTION_DAYS` | Only used with `--profile backup` | see `.env.example` |
@@ -415,6 +418,15 @@ of it (this process only ever speaks plain HTTP itself). `GARAGE16_ENV` unset or
 than `development` hard-fails at startup when these are missing — see `server/core/config.py`.
 
 
+
+## Outgoing connections and sign-in (V1.1)
+
+The server connects out over HTTPS to the sign-in services that are set up (Google, Discord, Steam) and, for the reference times,
+to `docs.google.com` and `*.googleusercontent.com`. The addresses a service returns to are built from `GARAGE16_FRONTEND_URL`, never
+from the `Host` header, so it must be exactly the public address. Behind Cloudflare Pages redirects and cookies pass through the Pages
+function unchanged. New Steam drivers and every emailed code need SMTP. `GET /api/v1/admin/operations` reports the last fetch of the
+reference times under `references`. Updating: the client keeps laps with a measured time until the server reports 1.1.0, so the order
+of server and client updates does not matter.
 
 ## Credential lifecycle
 
@@ -432,6 +444,10 @@ confirmed). The desktop client connects with the same email and password
 every other open reset link; a change while signed in ends all OTHER web sessions and the open reset links. Open
 Discord link codes end in both cases, and the owner gets an email. Connected PCs and an LLM key stay valid on
 purpose: they are credentials of their own (Account → Connected PCs / LLM).
+
+**V1.1:** an account may have no password (Google, Discord, Steam). Desktop clients can also connect with a short code confirmed in
+the browser. A reset for an address that was never confirmed, or with "end all access", ends linked services, the bot link, connected
+PCs and AI keys as well.
 
 **V1.0.9, uploads** (`server/api/upload_gate.py`): token, free places, rate limit and size are checked before the body
 is read. Without a valid token the answer comes at once and the connection is closed, so nothing of a large body is

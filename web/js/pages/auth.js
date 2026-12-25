@@ -13,6 +13,9 @@ import { el } from "../core/format.js";
 
 import { t } from "../core/i18n.js";
 import { navigate } from "../core/router.js";
+import { concealPasswords, passwordField } from "../core/password_field.js";
+import { errorText, offeredSignIn, serviceButtons, clientAsks } from "../core/sign_in.js";
+import { renderPending, withLinks } from "./account_signin.js";
 export function renderSignInPrompt(container, message = t("Sign in to see this.")) {
   const notice = el("div", { class: "notice" }, message);
   const toAccount = el("a", { href: "/account", class: "btn", style: "margin-top:12px;display:inline-block;" }, t("Go to Account"));
@@ -21,7 +24,21 @@ export function renderSignInPrompt(container, message = t("Sign in to see this."
   container.appendChild(toAccount);
 }
 
-function renderLoginCard() {
+// after a password sign-in: what else waits for this driver (a PC's code, an unfinished sign-in with a service)
+async function afterPassword(res, providers) {
+  if (clientAsks()) return navigate("/account");
+  if (providers.length) {
+    try {
+      const pending = await api.authPending();
+      if (pending.stage === "existing_account") return navigate(`/account?auth=pending&provider=${encodeURIComponent(pending.provider)}`);
+    } catch { /* nothing waiting */ }
+  }
+  // An unconfirmed email goes to the account page (where the link can be sent again);
+  // the terms dialog (terms_gate.js) opens by itself when the terms must be accepted
+  return navigate(res.email_verified === false ? "/account" : "/dashboard");
+}
+
+function renderLoginCard(offered) {
   const card = el("div", { class: "card" });
   card.appendChild(el("h2", {}, t("Sign in")));
 
@@ -29,10 +46,7 @@ function renderLoginCard() {
     el("label", { for: "loginEmail" }, t("Email")),
     el("input", { id: "loginEmail", type: "email", autocomplete: "email" }),
   ]);
-  const pwField = el("div", { class: "field" }, [
-    el("label", { for: "loginPw" }, t("Password")),
-    el("input", { id: "loginPw", type: "password", autocomplete: "current-password" }),
-  ]);
+  const pwField = passwordField("loginPw", t("Password"), { autocomplete: "current-password" });
   const loginBtn = el("button", { class: "btn" }, t("Sign in"));
   const out = el("div");
 
@@ -40,17 +54,17 @@ function renderLoginCard() {
     const email = emailField.querySelector("input").value.trim();
     const password = pwField.querySelector("input").value;
     if (!email || !password) return;
+    concealPasswords(card);
     loginBtn.disabled = true;
     out.innerHTML = "";
     try {
       const res = await api.login(email, password);
       store.setSession({ driverId: res.driver_id, displayName: res.display_name, viaCookie: true });
       out.appendChild(el("div", { class: "notice notice--success" }, t("Signed in.")));
-      // An unconfirmed email goes to the account page (where the link can be sent again);
-      // the terms dialog (terms_gate.js) opens by itself when the terms must be accepted
-      navigate(res.email_verified === false ? "/account" : "/dashboard");
+      await afterPassword(res, (await offered).providers);
     } catch (err) {
-      out.appendChild(el("div", { class: "notice notice--error" }, err instanceof ApiError ? err.message : t("Sign-in failed.")));
+      const text = err instanceof ApiError ? (err.status === 401 ? t("Email or password is wrong.") : err.message) : t("Sign-in failed.");
+      out.appendChild(el("div", { class: "notice notice--error" }, text));
     } finally {
       loginBtn.disabled = false;
     }
@@ -82,10 +96,11 @@ function renderLoginCard() {
   card.appendChild(out);
   card.appendChild(forgotLink);
   card.appendChild(forgotOut);
+  offered.then(({ providers }) => { const buttons = serviceButtons(providers); if (buttons) card.appendChild(buttons); });
   return card;
 }
 
-export function renderAuth(container) {
+export function renderAuth(container, arrival = {}) {
   container.appendChild(el("h1", {}, t("Account")));
   container.appendChild(
     el(
@@ -95,24 +110,35 @@ export function renderAuth(container) {
     )
   );
 
-  container.appendChild(renderLoginCard());
+  const offered = offeredSignIn();
+  if (arrival.error !== undefined && arrival.error !== null) {
+    container.appendChild(el("div", { class: "notice notice--error" }, errorText(arrival.error, arrival.provider)));
+  }
+  if (clientAsks()) {
+    container.appendChild(el("div", { class: "notice notice--basic" },
+      t("A Garage16 client wants to connect. Sign in first; then you type the code that it shows.")));
+  }
+  const pendingBox = arrival.auth === "pending" ? el("div") : null;
+  if (pendingBox) container.appendChild(pendingBox);
+
+  const login = renderLoginCard(offered);
+  container.appendChild(login);
 
   // --- sign up: one form — name, email, password, minimum age, terms ---
-  container.appendChild(renderSignupCard());
+  const signup = renderSignupCard(offered);
+  container.appendChild(signup);
 
   // --- restore session ---
   const restoreCard = el("div", { class: "card" });
   restoreCard.appendChild(el("h2", {}, t("Already have a token?")));
-  const tokenField = el("div", { class: "field" }, [
-    el("label", { for: "authToken" }, t("Auth token")),
-    el("input", { id: "authToken", type: "password", placeholder: t("paste your saved auth_token") }),
-  ]);
+  const tokenField = passwordField("authToken", t("Auth token"), { placeholder: t("paste your saved auth_token") }, { reveal: t("Show the token") });
   const restoreBtn = el("button", { class: "btn btn--ghost" }, t("Restore session"));
   const restoreOut = el("div");
 
   restoreBtn.addEventListener("click", async () => {
     const token = tokenField.querySelector("input").value.trim();
     if (!token) return;
+    concealPasswords(restoreCard);
     restoreBtn.disabled = true;
     restoreOut.innerHTML = "";
     // Transient placeholder session just so api.js's auth:true check
@@ -141,19 +167,18 @@ export function renderAuth(container) {
 
   // The old way in (a desktop-client token pasted into the browser) — folded away, still there
   // for drivers from before V1.0 who never set a password.
-  container.appendChild(el("details", { class: "card advanced-signin" }, [
+  const restore = el("details", { class: "card advanced-signin" }, [
     el("summary", {}, t("Advanced: sign in with a saved auth token")),
     restoreCard,
-  ]));
-}
+  ]);
+  container.appendChild(restore);
 
-// "I accept the {0} and have read the {1}." -> text with the two links in place (the word order
-// differs between the languages, so the sentence is translated whole)
-function withLinks(sentence, links) {
-  return sentence.split(/(\{\d+\})/).filter(Boolean).map((part) => {
-    const m = /^\{(\d+)\}$/.exec(part);
-    return m && links[Number(m[1])] ? links[Number(m[1])] : part;
-  });
+  if (pendingBox) {
+    // while the new account is being finished, the other ways in would only confuse
+    const others = (hidden) => [login, signup, restore].forEach((node) => { node.hidden = hidden; });
+    others(true);
+    renderPending(pendingBox, { onStage: (stage) => { others(stage === "signup" || stage === "code"); if (stage === "existing_account") signup.hidden = true; } });
+  }
 }
 
 function checkbox(id, labelChildren) {
@@ -163,7 +188,7 @@ function checkbox(id, labelChildren) {
   ]);
 }
 
-function renderSignupCard() {
+function renderSignupCard(offered) {
   const card = el("div", { class: "card signup-card" });
   card.appendChild(el("h2", {}, t("New driver")));
   card.appendChild(el("p", { class: "subtitle" },
@@ -175,9 +200,9 @@ function renderSignupCard() {
   ]);
   const nameField = field("displayName", t("Driver name (shown in the leaderboards)"), { type: "text", maxlength: "60", autocomplete: "nickname", placeholder: t("e.g. Mika H.") });
   const emailField = field("signupEmail", t("Email"), { type: "email", maxlength: "254", autocomplete: "email" });
-  const pwField = field("signupPw", t("Password (at least 10 characters)"), { type: "password", maxlength: "200", autocomplete: "new-password" });
-  const pw2Field = field("signupPw2", t("Repeat password"), { type: "password", maxlength: "200", autocomplete: "new-password" });
-  const secretField = field("regSecret", t("Registration secret"), { type: "password", placeholder: t("from whoever runs this server") });
+  const pwField = passwordField("signupPw", t("Password (at least 10 characters)"), { maxlength: "200", autocomplete: "new-password" });
+  const pw2Field = passwordField("signupPw2", t("Repeat password"), { maxlength: "200", autocomplete: "new-password" });
+  const secretField = passwordField("regSecret", t("Registration secret"), { placeholder: t("from whoever runs this server") }, { reveal: t("Show the registration secret") });
   secretField.hidden = true;
 
   const ageText = el("span", {}, t("I am at least {0} years old.", [16]));
@@ -199,6 +224,7 @@ function renderSignupCard() {
   const value = (f) => f.querySelector("input").value;
   button.addEventListener("click", async () => {
     out.innerHTML = "";
+    concealPasswords(card);
     const problem = (msg) => out.appendChild(el("div", { class: "notice notice--error" }, msg));
     const displayName = value(nameField).trim();
     const email = value(emailField).trim();
@@ -232,5 +258,10 @@ function renderSignupCard() {
   });
 
   [nameField, emailField, pwField, pw2Field, secretField, ageBox, termsBox, button, out].forEach((n) => card.appendChild(n));
+  offered.then(({ providers }) => {
+    const buttons = serviceButtons(providers, { signUp: true });
+    // not under "check your email", which replaces the form
+    if (buttons && card.contains(button)) card.appendChild(buttons);
+  });
   return card;
 }

@@ -83,7 +83,7 @@ def test_the_upload_loop_tells_it_once_and_remembers(monkeypatch, tmp_path):
     updates = []
     free = [100 * 1024 * 1024]
     monkeypatch.setattr(main, "DISK_CHECK_SECONDS", 0)
-    recorder = SimpleNamespace(pending_uploads=lambda: [], cleanup_uploaded=lambda d: [], free_bytes=lambda: free.pop() if free else 10**12)
+    recorder = SimpleNamespace(pending_uploads=lambda: [], cleanup_uploaded=lambda d: [], note_decision=lambda *a: None, free_bytes=lambda: free.pop() if free else 10**12)
     import queue
     with pytest.raises(Stop):
         main.uploader_loop(SimpleNamespace(push=updates.append), recorder, SimpleNamespace(api_url="https://g.example", auth_token="t", client_secret="s"), queue.Queue())

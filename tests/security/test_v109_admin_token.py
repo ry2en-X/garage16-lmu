@@ -131,7 +131,7 @@ def test_a_short_token_is_said_at_the_start_and_in_the_admin_area_and_still_work
     if token is None:
         assert answer.status_code == 503
     else:
-        assert answer.json() == {"token_problem": problem, "min_length": MIN_ADMIN_TOKEN_LENGTH}
+        assert answer.json() == {"token_problem": problem, "min_length": MIN_ADMIN_TOKEN_LENGTH, "placeholder_settings": []}
 
 
 def test_nobody_outside_learns_that_the_token_is_short(client):

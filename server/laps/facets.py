@@ -15,14 +15,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from server.core.models import Lap
-from server.laps.official import visible_filter
+from server.laps.official import validity_filter, visible_filter
 
 
-def lap_facets(db: Session, driver_id: int, own: bool) -> List[dict]:
+def lap_facets(db: Session, driver_id: int, own: bool, validity=None) -> List[dict]:
     """[{track_name, car_model, session_type, laps}] — one row per combination, sorted by track, car, type."""
     car = func.coalesce(Lap.car_model, Lap.car_name)
     stmt = select(Lap.track_name, car.label("car_model"), Lap.session_type, func.count(Lap.id).label("laps")).where(
-        Lap.driver_id == driver_id)
+        Lap.driver_id == driver_id, *validity_filter(validity))
     if not own:
         stmt = stmt.where(visible_filter())
     rows = db.execute(stmt.group_by(Lap.track_name, car, Lap.session_type).order_by(

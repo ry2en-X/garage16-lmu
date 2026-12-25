@@ -95,10 +95,12 @@ function sizeSelect(widget, onChange) {
  *   editing        show the edit controls, the cells and the free rows below
  *   onLayoutChange (nextLayout) => void
  *   onDraw         ({x, y, w, h}) => void   — a box was drawn on the grid (edit mode)
+ *   fold           V1.1, phone: { has(widget), isOpen(widget), set(widget, open) } — tiles that fold under their
+ *                  title; a folded tile is drawn when it is opened for the first time
  *
  * -> { element, destroy(), cellAt(clientX, clientY), showGhost(box, state), hideGhost(), isStacked() }
  */
-export function renderGrid(host, layout, ctx, { catalog, editing, onLayoutChange, onDraw }) {
+export function renderGrid(host, layout, ctx, { catalog, editing, onLayoutChange, onDraw, fold }) {
   const rendered = [];
   const rows = Math.max(layoutRows(layout), 1) + (editing ? EMPTY_ROWS_EDITING : 0);
   const grid = el("div", {
@@ -141,23 +143,47 @@ export function renderGrid(host, layout, ctx, { catalog, editing, onLayoutChange
     }, [body]);
     wrappers.push(wrapper);
 
-    let result;
-    try {
-      // the renderer gets the height it can fill (charts, maps and histograms size to it)
-      result = module.renderer({ ...widget, boxHeight: contentHeight(widget.h, editing) }, ctx);
-    } catch (err) {
-      // One broken tile must not take the whole analysis down.
-      result = { element: el("div", { class: "notice notice--error" }, `${windowTitle(widget, catalog)}: ${T.genericError}`), destroy() {} };
-    }
-    rendered.push(result);
-    body.appendChild(result.element);
+    const draw = () => {
+      let result;
+      try {
+        // the renderer gets the height it can fill (charts, maps and histograms size to it)
+        result = module.renderer({ ...widget, boxHeight: contentHeight(widget.h, editing) }, ctx);
+      } catch (err) {
+        // One broken tile must not take the whole analysis down.
+        result = { element: el("div", { class: "notice notice--error" }, `${windowTitle(widget, catalog)}: ${T.genericError}`), destroy() {} };
+      }
+      rendered.push(result);
+      body.appendChild(result.element);
+    };
 
     if (editing) {
       wrapper.insertBefore(editBar(widget), body);
       wrapper.appendChild(resizeCorner(widget));
     }
     grid.appendChild(wrapper);
+    if (fold && !editing && fold.has(widget)) foldable(wrapper, body, widget, draw);
+    else draw();
   });
+
+  function foldable(wrapper, body, widget, draw) {
+    body.id = `awin-body-${widget.id}`;
+    const button = el("button", { type: "button", class: "awin__fold", "aria-controls": body.id }, [
+      el("span", { class: "stint-card__chevron", "aria-hidden": "true" }), windowTitle(widget, catalog)]);
+    wrapper.insertBefore(el("h2", { class: "awin__fold-title" }, button), body);
+    let drawn = false;
+    const set = (open) => {
+      body.hidden = !open;
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+      wrapper.classList.toggle("awin--folded", !open);
+      if (open && !drawn) { drawn = true; draw(); }
+    };
+    set(fold.isOpen(widget));
+    button.addEventListener("click", () => {
+      const open = body.hidden;
+      fold.set(widget, open);
+      set(open);
+    });
+  }
 
   function editBar(widget) {
     const handle = el("button", { type: "button", class: "awin__handle", "aria-label": T.dragHandle, title: T.dragHandleHint }, "⠿");

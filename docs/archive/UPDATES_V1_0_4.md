@@ -42,10 +42,9 @@
    - `GARAGE16_OPERATOR_NAME`, `GARAGE16_OPERATOR_ADDRESS`, `GARAGE16_OPERATOR_EMAIL` müssen da sein
      (Impressum — sonst zeigt die Seite „Betreiberdaten nicht eingetragen“).
    - `GARAGE16_FRONTEND_URL=https://garage16.de`.
-   - Optional den Discord-Link für die Fußzeile ergänzen:
-     ```
-     echo 'GARAGE16_DISCORD_INVITE_URL=https://discord.gg/DEIN-LINK' | sudo tee -a .env
-     ```
+   - Optional den Discord-Link für die Fußzeile ergänzen: mit `sudo nano .env` eine Zeile
+     `GARAGE16_DISCORD_INVITE_URL=` anlegen und dahinter **deinen** Einladungslink schreiben. Ohne
+     eigenen Link die Zeile weglassen.
    - `GARAGE16_MIN_CLIENT_VERSION` **jetzt noch nicht** ändern — erst in Schritt 9.
 4. **Alten Stack stoppen** (ohne `-v`) und **neuen bauen und starten** — die Migration 0021 läuft
    dabei von selbst:

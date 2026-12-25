@@ -24,6 +24,7 @@ from server.core.database import get_db
 from server.core.models import Driver
 from server.core.rate_limit import rate_limit
 from server.core.request_context import current_request_id
+from server.laps.official import VALIDITY_HELP, VALIDITY_PATTERN
 from server.llm import access, digest, mcp
 from server.ops import audit
 
@@ -67,13 +68,14 @@ def llm_laps(request: Request,
              track: Optional[str] = Query(default=None, max_length=100),
              car: Optional[str] = Query(default=None, max_length=100),
              valid_only: bool = False,
+             validity: Optional[str] = Query(default=None, pattern=VALIDITY_PATTERN, description=VALIDITY_HELP),
              limit: int = Query(default=20, ge=1, le=100),
              before_id: Optional[int] = Query(default=None, ge=1),
              driver: Driver = Depends(access.llm_driver), db: Session = Depends(get_db),
              _rl: None = Depends(_llm_limit)) -> Response:
     """Your laps, newest first (a table: columns + rows)."""
     return _json(request, digest.list_laps(db, driver, track=track, car=car, valid_only=valid_only,
-                                           limit=limit, before_id=before_id))
+                                           limit=limit, before_id=before_id, validity=validity))
 
 
 @router.get("/llm/laps/{lap_id}")

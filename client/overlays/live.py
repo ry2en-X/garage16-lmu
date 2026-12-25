@@ -1,0 +1,125 @@
+"""live.py — where the car is in its lap, frame by frame. Runs in the telemetry loop of the client, after the recording.
+
+The lap analysis on the server (server/analysis/distance_axis.py) decides what "position" means, this does the same live:
+LMU refreshes the lap distance about 5 times a second; each new value is taken as it is, in between the speed carries the
+position on. The clock of a lap starts when the car crosses the line, worked out from the first value after it.
+
+`hidden` says when a comparison would show something wrong: pit lane, out lap, a lap that was not seen from its start
+(joined on track, restart, jump), and after a spin or driving backwards for the rest of the lap.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from math import sqrt
+from typing import Optional
+
+from client.overlays.shared import NOT_FROM_LINE, OUT_LAP, PITS, REVERSED, SPUN
+
+CLOCK_BACK_S = 1.0             # as the parser: the session clock went back = a restart
+GAP_MAX_S = 1.0                # no data for longer: what happened meanwhile is not known
+CARRY_MAX_S = 0.5              # as the server (EXTRAPOLATE_MAX_S): this long the speed alone carries the position on
+RESET_DROP_M = 500.0           # as the parser: a drop by more than this is the finish line
+START_AT_LINE_M = 60.0         # as lap_clock.py: the first value after the line lies within this
+NEAR_LINE_M = 250.0            # … and the last one before it within this of the end
+JUMP_M = 150.0
+BACKWARDS_M = 3.0
+SPIN_MIN_MPS = 5.0
+
+NAN = math.nan
+
+
+class LiveLap:
+    def __init__(self) -> None:
+        self.context_serial = self.lap_serial = 0
+        self._context: Optional[tuple] = None
+        self.track_length = 0.0
+        self._et: Optional[float] = None
+        self._begin(None)
+
+    # ------------------------------------------------------------------ laps
+
+    def _begin(self, line_et: Optional[float]) -> None:
+        self.lap_serial += 1
+        self._line_et = line_et
+        self._flags = 0 if line_et is not None else NOT_FROM_LINE
+        self._pit_seen = False
+        self._raw: Optional[float] = None
+        self._raw_et = 0.0
+        self._furthest = 0.0
+        self._dist, self._speed = 0.0, 0.0
+
+    def _new_value(self, raw: float, et: float, speed: float) -> None:
+        """LMU refreshed the lap distance."""
+        before = self._raw
+        if before is not None:
+            crossed = before - raw > RESET_DROP_M or before < 0.0 <= raw
+            carried = self._dist + 0.5 * (speed + self._speed) * max(et - self._et, 0.0)
+            if crossed:
+                ahead = self.track_length - carried if before >= 0 else 0.0
+                clean = raw <= START_AT_LINE_M and et - self._et <= GAP_MAX_S and (self.track_length <= 0 or abs(ahead) <= NEAR_LINE_M)
+                self._begin(et - raw / speed if clean and speed > 1.0 else et if clean else None)
+            elif abs(raw - carried) > JUMP_M:
+                self._flags |= NOT_FROM_LINE           # put somewhere else (garage, tow, restart of the lap)
+                self._line_et = None
+            elif raw < self._furthest - BACKWARDS_M:
+                self._flags |= REVERSED
+        self._raw, self._raw_et, self._dist = raw, et, raw
+        self._furthest = max(self._furthest, raw)
+
+    # ------------------------------------------------------------------ one frame
+
+    def feed(self, frame) -> Optional[tuple]:
+        """The values of shared.STATE_FIELDS for this frame, None when it is the same moment as the one before."""
+        tele, scoring, session = frame.telemetry, frame.scoring, frame.session
+        et = float(tele.elapsed_time)
+        context = (session.session, session.track_name, tele.vehicle_name)
+        if context != self._context or (self._et is not None and et < self._et - CLOCK_BACK_S):
+            self._context, self._et = context, None
+            self.context_serial += 1
+            self.track_length = float(getattr(session, "lap_dist", 0.0) or 0.0)
+            self._begin(None)
+        elif self._et is not None and et <= self._et:
+            return None                                # the same telemetry again (the client asks more often than LMU writes)
+        velocity = tele.local_vel
+        vx, vy, vz = velocity.x, velocity.y, velocity.z
+        speed = sqrt(vx * vx + vy * vy + vz * vz)
+        raw = float(scoring.lap_dist)
+        if self._et is None:
+            self._et = et
+        if raw != self._raw:
+            self._new_value(raw, et, speed)
+        elif et - self._raw_et <= CARRY_MAX_S:
+            self._dist += 0.5 * (speed + self._speed) * (et - self._et)
+        if et - self._et > GAP_MAX_S:
+            self._flags |= NOT_FROM_LINE
+            self._line_et = None
+        self._et, self._speed = et, speed
+
+        in_pits = bool(scoring.in_pits)
+        if in_pits:
+            self._pit_seen = True
+        elif speed > SPIN_MIN_MPS and abs(vx) > abs(vz):
+            self._flags |= SPUN                        # the car slides sideways, whichever way LMU counts forward
+        hidden = self._flags | (PITS if in_pits else OUT_LAP if self._pit_seen else 0)
+        return self._values(tele, scoring, session, et, speed, hidden, in_pits)
+
+    def _values(self, tele, scoring, session, et: float, speed: float, hidden: int, in_pits: bool) -> tuple:
+        position = tele.pos
+        return (
+            time.perf_counter(), et, self._dist, et - self._line_et if self._line_et is not None else NAN, scoring.last_lap_time,
+            speed, tele.unfiltered_throttle, tele.unfiltered_brake, tele.unfiltered_clutch, tele.unfiltered_steering,
+            tele.engine_rpm, tele.fuel, getattr(tele, "virtual_energy", NAN), position.x, position.y, position.z,
+            getattr(scoring, "path_lateral", NAN), getattr(scoring, "track_edge", NAN), getattr(session, "session_time_remaining", NAN),
+            tele.gear, tele.lap_number, session.session, getattr(session, "game_phase", 0), getattr(scoring, "place", 0),
+            int(getattr(tele, "track_limits_steps", 0)), getattr(scoring, "num_penalties", 0), getattr(scoring, "num_pitstops", 0),
+            getattr(session, "max_laps", 0), self.lap_serial & 0xFFFFFFFF, self.context_serial & 0xFFFFFFFF, hidden,
+            1 if getattr(tele, "lap_invalidated", 0) else 0, scoring.count_lap_flag & 0xFF, 1 if in_pits else 0,
+        )
+
+    def context_values(self, frame) -> tuple:
+        """The values of shared.CONTEXT_FIELDS: LMU's own texts, exactly as the recording sends them to the server."""
+        tele, scoring, session = frame.telemetry, frame.scoring, frame.session
+        return (self.context_serial, session.session, self.track_length, session.track_name[:63], tele.vehicle_name[:63],
+                bytes(getattr(tele, "vehicle_model", b""))[:63], scoring.veh_filename[:63], scoring.vehicle_class[:31])

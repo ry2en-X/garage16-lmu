@@ -115,8 +115,8 @@ EQUIVALENT = {
     ("write_lock", "maintenance_active", "line 92: > -> >="): "an age of exactly MARKER_STALE_S (a float) is not observable",
     ("write_lock", "writing", "line 117: >= -> >"): "the deadline reached to the exact float is not observable",
     # V0.9.9
-    ("upload_limits", "check_limits", "line 158: 1024 -> 1025"): "the MiB figure in the error message only (the limit is compared in bytes)",
-    ("upload_limits", "check_limits", "line 158: 1024 -> 1025 #2"): "the same figure, the second factor of 1024 * 1024",
+    ("upload_limits", "check_limits", "line 162: 1024 -> 1025"): "the MiB figure in the error message only (the limit is compared in bytes)",
+    ("upload_limits", "check_limits", "line 162: 1024 -> 1025 #2"): "the same figure, the second factor of 1024 * 1024",
 }
 
 CMP_SWAP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq}

@@ -27,6 +27,7 @@ import { copyLinkButton } from "../core/copy_link.js";
 import { routeQuery, setAddress, setTitle } from "../core/router.js";
 import { store } from "../core/state.js";
 import { layoutOptionLabel, trackDisplay } from "../core/tracks.js";
+import { hotlapPercent, loadReferences, patchText, percentText, referenceTime, sourceNote } from "../core/references.js";
 export async function renderLeaderboard(container) {
   container.appendChild(el("h1", {}, t("Leaderboard")));
   container.appendChild(el("p", { class: "subtitle" }, t("Each driver's best valid lap, fastest first.")));
@@ -334,6 +335,11 @@ export async function renderLeaderboard(container) {
         el("h2", { class: "board-title" }, [`${boardTrackLabel()} · `, mode === "class" ? classDot(key) : key]),
         copyLinkButton(() => boardLink),
       ]));
+      if (mode === "class") {
+        const slot = el("div");
+        resultsBox.appendChild(slot);
+        showReference(slot, track, key);
+      }
       resultsBox.appendChild(renderTable(entries, { filtered: Boolean(days || teamId), showCar: mode === "class" }));
       updateFilterSummary();
       // Keep the choice in the address (a link opens this table); no re-render
@@ -383,6 +389,28 @@ export async function renderLeaderboard(container) {
 }
 
 const SECTORS = [0, 1, 2];
+
+// V1.1: the reference hotlap of the class and, behind it, the signed-in driver's own best in percent of it. Their
+// best of all time, not the row of a filtered table; without a reference the slot stays empty.
+export async function showReference(slot, track, carClass) {
+  const refs = await loadReferences(track);
+  const ref = refs && refs.byClass[carClass];
+  if (!ref) return;
+  const driven = !ref.calculated && ref.hotlap > 0;
+  const line = el("p", { class: "ref-line" }, driven
+    ? [`${t("Reference (Hotlap/Q)")}: `, el("span", { class: "lap-time" }, referenceTime(ref.hotlap)), ` · ${patchText(ref)}`]
+    : `${t("Calculated only, no driven hotlap")} · ${patchText(ref)}`);
+  slot.appendChild(el("div", { class: "ref-block" }, [line, sourceNote(refs.source, [ref])]));
+  if (!driven || !store.isSignedIn()) return;
+  try {
+    const answer = await api.circuitCards([track]);
+    const own = answer.tracks?.[track]?.my_class_bests?.[carClass];
+    const percent = own ? hotlapPercent(own.lap_time, ref) : null;
+    if (percent !== null) line.appendChild(el("span", { class: "ref-own" }, ` · ${t("Your best {0} = {1}", [formatLapTime(own.lap_time), percentText(percent)])}`));
+  } catch {
+    // the reference stays without the own figure
+  }
+}
 
 // V1.0.6 WP-4: only the classes / choices somebody has driven
 // V1.0.9: "?class=LMP2" of an old link is "LMP2 ELMS" today

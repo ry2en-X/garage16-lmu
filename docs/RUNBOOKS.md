@@ -221,6 +221,8 @@ Befunden: was, wo in der Runde, aus welchem Signal.
   oder kürzer als die gemeldete Zeit. Ist sie länger, wurde die Zeit fast immer verändert. Passiert es bei vielen
   Fahrern, ist die Grenze zu eng: `python -m server.ops.check_lap_integrity` zeigt die Verteilung (liest nur), dann
   `GARAGE16_LAP_TIME_TOLERANCE_S` anpassen.
+* „Keine neue Rundenzeit von LMU“ (`lap_time_repeated`, V1.1): LMU zeigte nach der Linie weiter die Zeit einer früheren Runde. Steht dieselbe Zeit
+  bei der Runde davor, „Runde ungültig“; zwei wirklich gleiche Zeiten auf 0,1 ms sind sehr selten.
 * „Fast identisch mit einer gespeicherten Runde“ (`telemetry_near_copy`, V1.0.9): die genannte Runde daneben öffnen
   (Vergleichen). Liegen Linie und Tempo aufeinander, ist es eine Kopie. Ehrliche Ausnahme: Zwei Fahrer teilen sich
   im Rennen ein Auto und beide PCs zeichnen dieselbe Runde auf. Sie gehört dem, der gefahren ist.

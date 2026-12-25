@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 
 from server.core.database import SessionLocal
 from server.accounts.driver_lifecycle import HANDLED_DRIVER_REFERENCES
-from server.core.models import Base, Driver, PasswordResetToken
+from server.core.models import Base, ClientSignIn, Driver, DriverIdentity, PasswordResetToken, SignInFlow
 from tests.laps.test_moderation import _upload_lap
 
 ADMIN = {"X-Admin-Token": "test-admin-token"}
@@ -127,6 +127,19 @@ def _populate_everything(client) -> dict:
     assert client.put("/api/v1/stints/session-note", json={"lap_id": lap, "setup_name": "Low wing"}, headers=_auth(subject)).status_code == 200
     assert client.put("/api/v1/goals", json={"track_name": "Le Mans", "car_model": "Ferrari 499P", "target_time": 90.0},
                       headers=_auth(subject)).status_code == 200
+
+    # V1.1: a reference lap
+    assert client.put("/api/v1/reference-laps", json={"lap_id": lap}, headers=_auth(subject)).status_code == 200
+    # V1.1: a linked sign-in service, a sign-in under way, a PC confirmed in the browser
+    db = SessionLocal()
+    try:
+        later = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=5)
+        db.add_all([DriverIdentity(driver_id=subject["driver_id"], provider="steam", subject="76561198000000001"),
+                    SignInFlow(kind="start", token_hash="deletion-flow", provider="google", purpose="link", driver_id=subject["driver_id"], expires_at=later),
+                    ClientSignIn(code_hash="deletion-code", poll_hash="deletion-poll", device_name="Rig", driver_id=subject["driver_id"], expires_at=later)])
+        db.commit()
+    finally:
+        db.close()
 
     # every FK table really has a row for Subject before we delete (so the
     # test can't pass vacuously)

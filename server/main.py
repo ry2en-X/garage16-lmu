@@ -30,11 +30,14 @@ from server.api.v1 import (
     accounts,
     admin,
     analysis,
+    auth_providers,
     circuits,
     drivers,
     leaderboard,
     legal,
     llm,
+    my_laps,
+    overlays,
     notes_goals,
     page_content,
     stints,
@@ -43,6 +46,7 @@ from server.api.v1 import (
     telemetry,
     web_sessions,
     pages,
+    references,
 )
 from server.api.caching import CacheMiddleware
 from server.api.legacy import LegacyPathMiddleware
@@ -54,7 +58,7 @@ from server.core.database import Base, SessionLocal, engine
 from server.core.versioning import is_client_outdated
 from server.core.env import env
 
-VERSION = "1.0.9"
+VERSION = "1.1.0"
 
 
 def _configure_logging() -> None:
@@ -150,12 +154,15 @@ async def _lifespan(_app):
                        "(each worker allows the full limit) — see server/core/rate_limit.py", workers)
     # V1.0.6: the automatic release of reviewed laps and the warm-up of the circuit outlines run in the
     # background (server/ops/background.py) — the start does not wait for either
+    from server.accounts import identities
     from server.ops import alerts, background
+    from server.references import ohne_speed
 
     tasks = background.BackgroundTasks() if background.enabled() else None
     monitor = alerts.begin(tasks)       # V1.0.9: the alarm per Discord, None when it is off
     if tasks is not None:
-        tasks.start(alerts=monitor.cycle if monitor is not None else None)
+        tasks.start(alerts=monitor.cycle if monitor is not None else None,
+                    references=ohne_speed.cycle if ohne_speed.enabled() else None, sign_ins=identities.sweep_cycle)
     try:
         yield
     finally:
@@ -167,16 +174,22 @@ async def _lifespan(_app):
 
 class _RedactLlmKey(logging.Filter):
     """V1.0.4: uvicorn's access log prints the full path — an LLM key in the address
-    (/api/v1/llm/mcp/k/<key>) must not land there (docker logs keep it)."""
+    (/api/v1/llm/mcp/k/<key>) must not land there (docker logs keep it).
+    V1.1: nor the one-time code and state a sign-in service sends the browser back with."""
 
-    _PATTERN = re.compile(r"/llm/mcp/k/[^/?\s\"]+")
+    _PATTERNS = ((re.compile(r"/llm/mcp/k/[^/?\s\"]+"), "/llm/mcp/k/REDACTED"),
+                 (re.compile(r"(/auth/[^/?\s\"]+/(?:start|callback)/?)\?[^\s\"]*"), r"\1?REDACTED"))
+
+    def _clean(self, value):
+        if isinstance(value, str) and ("/llm/mcp/k/" in value or "/auth/" in value):
+            for pattern, replacement in self._PATTERNS:
+                value = pattern.sub(replacement, value)
+        return value
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.args, tuple) and any(isinstance(a, str) and "/llm/mcp/k/" in a for a in record.args):
-            record.args = tuple(self._PATTERN.sub("/llm/mcp/k/REDACTED", a) if isinstance(a, str) else a
-                                for a in record.args)
-        elif isinstance(record.msg, str) and "/llm/mcp/k/" in record.msg:
-            record.msg = self._PATTERN.sub("/llm/mcp/k/REDACTED", record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(self._clean(a) for a in record.args)
+        record.msg = self._clean(record.msg)
         return True
 
 
@@ -305,6 +318,7 @@ for _router in (
     telemetry.router, analysis.router, circuits.router, stints.router, leaderboard.router, accounts.router,
     web_sessions.router, account_data.router, teams.router, team_invitations_router, invitations_router, admin.router, drivers.router,
     legal.router, pages.router, page_content.router, llm.router, dashboard.router, notes_goals.router,
+    references.router, my_laps.router, auth_providers.router, overlays.router,
 ):
     app.include_router(_router, prefix=API_V1)
 
@@ -432,7 +446,9 @@ async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResp
     headers = dict(getattr(exc, "headers", None) or {})
     if rid:
         headers["X-Request-ID"] = rid
-    return JSONResponse({"detail": exc.detail, "request_id": rid}, status_code=exc.status_code, headers=headers)
+    # V1.1: a lap whose telemetry cannot be used says why in a code (server/analysis/lap_access.py LapDataError)
+    extra = {k: getattr(exc, k) for k in ("code", "lap_id") if getattr(exc, k, None) is not None}
+    return JSONResponse({"detail": exc.detail, **extra, "request_id": rid}, status_code=exc.status_code, headers=headers)
 
 
 @app.exception_handler(RequestValidationError)

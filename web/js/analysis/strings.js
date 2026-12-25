@@ -125,6 +125,9 @@ export const T = {
   brakeSame: t("same point"),
   cornersCaption: t("Each corner runs from its braking zone to the next one (the first also holds the straight from the line), so the corners add up to the lap. Δ = Lap 1 − Lap 2, negative = Lap 1 faster. Measured on the raw samples."),
 
+  // V1.1: a lap LMU gave no time for
+  measuredHint: t("LMU gave no time for this lap. Garage16 measured it from the recording, finish line to finish line. It never counts."),
+
   sectorsTitle: t("Sectors"),
   sectorCaption: t("Lap 1 − Lap 2 (negative = Lap 1 faster)"),
   sectorBest: t("best sector"),

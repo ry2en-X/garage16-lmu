@@ -7,6 +7,7 @@ window fits a small screen (and anything more scrolls, client/gui/widgets.py Dia
                      Analysis (browser or the app's own window, only in the "Client + analysis app" edition)
   Laps and account   how long the telemetry file of an UPLOADED lap stays on this PC (the lap list and the best times
                      stay); reconnect, open the log folder
+  Overlays (Beta)    the windows over the game (client/gui/overlays_tab.py, V1.1) — only where the client has them
   Troubleshooting    record the raw timing values of one lap (client/telemetry/debug_recording.py) — only where it exists
 """
 
@@ -133,7 +134,7 @@ def _diagnostics(app: "GarageApp", dialog, page: _Page, px) -> None:
                 "Windows user name are removed. The file stays on this PC until you send it yourself."))
 
 
-def open_settings(app: "GarageApp") -> None:
+def open_settings(app: "GarageApp", tab: str = "") -> None:
     from client import config
     from client.opener import open_path
 
@@ -242,6 +243,16 @@ def open_settings(app: "GarageApp") -> None:
         button(holder, t("Reconnect account…"), lambda: (dialog.close(), app._on_reconnect())).pack(side="left", padx=(0, px(8)))
     log_folder = config.log_file_path().parent
     icon_button(holder, t("Open log folder"), lambda: open_path(log_folder), "folder").pack(side="left")
+
+    # ---- overlays
+    if app.overlays is not None:
+        from client.gui.overlays_tab import build_tab
+
+        page = _Page(tabs, px)
+        tabs.add(page.frame, text=t("Overlays (Beta)"))
+        build_tab(app, dialog, page)
+        if tab == "overlays":
+            tabs.select(page.frame)
 
     # ---- debug
     debug = app.debug_recording

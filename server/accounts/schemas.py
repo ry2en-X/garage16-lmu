@@ -203,6 +203,9 @@ class PasswordResetRequestRequest(BaseModel):
 class PasswordResetConfirmRequest(BaseModel):
     token: str = Field(min_length=1, max_length=512)
     new_password: str = Field(min_length=1, max_length=200)
+    # V1.1: somebody else had the account: also unlink every sign-in service and the Discord bot, disconnect every PC
+    # and end the AI keys. Only the new password is left
+    end_all_access: bool = False
 
 
 class EmailVerificationConfirmRequest(BaseModel):
@@ -340,11 +343,12 @@ class DriverProfileOut(BaseModel):
     # quarantined — the number the leaderboards and records are built from)
     laps_all: Optional[int] = None
     laps_valid: Optional[int] = None
-    # V1.0.9: what the profile page shows; laps_all = laps_accepted + laps_invalid + laps_review
+    # V1.0.9: what the profile page shows; laps_all = laps_accepted + laps_invalid + laps_review + laps_not_scored
     # (review: held or pending; invalid includes quarantined; accepted: valid and in neither)
     laps_accepted: Optional[int] = None
     laps_invalid: Optional[int] = None
     laps_review: Optional[int] = None
+    laps_not_scored: Optional[int] = None      # V1.1: left the track and no best (server/laps/scoring.py)
     # V1.0.5 WP-E: with ?include=progress: the answer of /drivers/{id}/progress (combos, selected, days)
     progress: Optional[dict] = None
 
@@ -393,3 +397,7 @@ class AccountExport(BaseModel):
     api_keys: List[dict] = []   # V1.0.4: LLM interface keys (name, prefix, dates — never the key)
     session_notes: List[dict] = []   # V1.0.5: set-up diary (notes on sessions)
     track_goals: List[dict] = []     # V1.0.5: lap-time goals
+    reference_laps: List[dict] = []  # V1.1
+    # V1.1: linked sign-in services (service, its user id, dates), and PCs confirmed in the browser in the last hours
+    sign_in_services: List[dict] = []
+    client_sign_ins: List[dict] = []

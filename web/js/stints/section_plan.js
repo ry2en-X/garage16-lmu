@@ -7,6 +7,7 @@ import { el, formatLapTime } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import * as S from "./stats.js";
 import { card, chart, ciText, dash, estimateTag, f, fin, lapTime, measuredTag, note, signed, stintColor, table } from "./ui.js";
+import { lapCounts } from "../core/lap_mark.js";
 
 // V1.0.5: the lower limit of a forecast — the driver's best lap on this track with this car (from
 // the server: summary.combination_best), else at least the best lap of this session.
@@ -14,7 +15,7 @@ export function forecastFloor(data, clean) {
   const s = data.summary || {};
   if (fin(s.combination_best) && s.combination_best > 0) return { value: s.combination_best, combination: true };
   const timesOf = (laps) => laps.map((l) => l.lap_time).filter((v) => fin(v) && v > 0);
-  const valid = timesOf(data.laps.filter((l) => l.is_valid));
+  const valid = timesOf(data.laps.filter(lapCounts));
   const pool = valid.length ? valid : timesOf(data.laps.filter((l) => clean && clean.has(l.id)));
   const best = fin(s.best) && s.best > 0 ? s.best : (pool.length ? Math.min(...pool) : null);
   return { value: fin(best) ? best : null, combination: false };

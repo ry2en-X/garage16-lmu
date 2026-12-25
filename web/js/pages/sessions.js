@@ -20,13 +20,14 @@ import { renderSignInPrompt } from "./auth.js";
 import { locale, t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { link } from "../core/link.js";
+import { lapCounts, lapStateText } from "../core/lap_mark.js";
 
 const fmtSigned = (v, digits = 3) => (v === null || v === undefined ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(digits)}`);
 const dateOf = (unix) => (unix ? formatDate(new Date(unix * 1000).toISOString()) : "—");
 
 // Pure: the bars of a session's lap-time chart (heights relative to the clean range).
 export function lapBars(laps, consistency) {
-  const valid = laps.filter((l) => l.is_valid && l.lap_time > 0);
+  const valid = laps.filter((l) => lapCounts(l) && l.lap_time > 0);
   if (!valid.length) return laps.map((l) => ({ ...l, height: 0 }));
   const best = Math.min(...valid.map((l) => l.lap_time));
   const cap = consistency && consistency.median ? consistency.median * 1.07 : Math.max(...valid.map((l) => l.lap_time));
@@ -35,7 +36,7 @@ export function lapBars(laps, consistency) {
     if (!(l.lap_time > 0)) return { ...l, height: 0 };
     const over = l.lap_time > cap;
     const height = over ? 1 : 0.15 + 0.85 * Math.min((l.lap_time - best) / span, 1);
-    return { ...l, height, best: l.is_valid && l.lap_time === best, outlier: over };
+    return { ...l, height, best: lapCounts(l) && l.lap_time === best, outlier: over };
   });
 }
 
@@ -52,7 +53,7 @@ function lapChart(session) {
     if (b.outlier) classes.push("sess__bar--outlier");
     return el("a", {
       class: classes.join(" "), role: "listitem", href: link.analysis({ a: b.id }),
-      title: `${t("Lap {0}", [b.lap_number])}: ${formatLapTime(b.lap_time)}${b.is_valid ? "" : ` (${t("invalid")})`}`,
+      title: [`${t("Lap {0}", [b.lap_number])}: ${formatLapTime(b.lap_time)}${b.is_valid ? "" : ` (${t("invalid")})`}`, lapStateText(b)].filter(Boolean).join("\n"),
       style: `height:${Math.round(8 + 72 * b.height)}px;`,
     });
   }));

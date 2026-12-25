@@ -98,12 +98,19 @@ async function tokenWarning(token) {
   } catch {
     return null;   // a server before 1.0.9
   }
-  if (access.token_problem !== "short") return null;
-  return el("div", { class: "notice notice--error", role: "alert", "data-token-warning": "" }, [
+  const notices = [];
+  if (access.token_problem === "short") notices.push(el("div", { class: "notice notice--error", role: "alert", "data-token-warning": "" }, [
     el("strong", {}, t("Your admin token is too short.")), " ",
     t("Somebody could guess it. Set GARAGE16_ADMIN_TOKEN in the .env to a random value of at least {0} characters, then run \"docker compose up -d server\". This command makes one:", [access.min_length]), " ",
     el("code", {}, 'python3 -c "import secrets; print(secrets.token_urlsafe(32))"'),
-  ]);
+  ]));
+  // V1.1: links copied from a guide are hidden on the website (the website's own address is only reported)
+  const placeholders = access.placeholder_settings || [];
+  if (placeholders.length) notices.push(el("div", { class: "notice notice--error", role: "alert", "data-placeholder-warning": "" }, [
+    el("strong", {}, t("Placeholder in the .env.")), " ",
+    t("These settings still hold an example value: {0}. Links like this are not shown (GARAGE16_FRONTEND_URL stays in use). Put your own address there or remove the line, then run \"docker compose up -d server\".", [placeholders.join(", ")]),
+  ]));
+  return notices.length ? el("div", {}, notices) : null;
 }
 
 function renderTokenGate(container) {
@@ -508,7 +515,7 @@ async function renderReviewTab(token) {
   wrap.appendChild(el("p", { class: "subtitle", style: "margin-top:16px;" }, t("Laps the automatic check could not decide on its own. \"Waiting\": not counted until you decide (since V0.9.9). \"Counts provisionally\": flagged before V0.9.9. Every finding says what was seen, where on the lap and from which signal.")));
   wrap.appendChild(rulesBlock(token));
   // V1.0.5: by session and place, with the map and the decision for a whole group
-  wrap.appendChild(await renderReviewGroups(token));
+  wrap.appendChild(await renderReviewGroups(token, () => refresh()));
   wrap.appendChild(el("h2", {}, t("Single laps")));
   const list = el("div");
   wrap.appendChild(list);

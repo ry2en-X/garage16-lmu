@@ -51,6 +51,7 @@ export async function renderSetup(container) {
   ] : [
     p(t("On the Account page, under \"New driver\": choose a driver name, enter your email and a password, confirm your age and the terms.")),
     p(t("Then open the confirmation link in the email we send you — the desktop client connects only with a confirmed email.")),
+    p(t("Where the Account page offers it, you can also sign up and sign in with Google, Discord or Steam instead of a password.")),
     el("a", { class: "btn", href: "/account" }, t("Create account")),
   ], { done: signedIn }));
 
@@ -92,6 +93,7 @@ export async function renderSetup(container) {
     ]),
     el("div", { class: "notice" },
       t("Several PCs (for example the sim rig and a laptop) can be connected at the same time. You see them under Account → My PCs, where you can also disconnect one.")),
+    el("p", {}, t("Without a password: click \"Sign in in the browser\" in the client, type the code it shows on the website and confirm. Never confirm a code somebody sent you.")),
   ]));
 
   container.appendChild(step(5, t("Start Le Mans Ultimate and drive"), [
@@ -101,6 +103,7 @@ export async function renderSetup(container) {
       t("Drive. Every completed lap is uploaded automatically. The window shows whether it is valid, invalid (for example track limits) or in review."),
       t("No internet for a moment? Your laps are kept on your PC and uploaded later."),
     ]),
+    el("p", { class: "subtitle" }, t("Overlays (Beta) are off at first: switch them on in the client's settings, tab \"Overlays (Beta)\". They are probably not visible in exclusive fullscreen or VR. Check your league's rules; we have not checked them.")),
   ]));
 
   container.appendChild(step(6, t("See your times"), [
@@ -124,7 +127,7 @@ export async function renderSetup(container) {
     [t("\"Couldn't reach that server\""), t("Check your internet connection and that the server address is {0}.", [serverAddress()])],
     [t("The window stays at \"Waiting for LMU to start...\""), t("Le Mans Ultimate is not running yet, or its shared memory is switched off in the game settings.")],
     [t("No confirmation email"), t("Look in the spam folder. On the Account page you can send it again.")],
-    [t("A lap is invalid"), t("Garage16 checks every lap (track limits, data quality). Only valid laps count in the leaderboards; the reason is shown next to the lap.")],
+    [t("A lap is invalid"), t("Garage16 checks every lap (track limits, data quality). Only valid laps count in the leaderboards; the reason is shown next to the lap. You can still analyse it.")],
     [t("A lap is \"in review\""), t("The automatic check was not certain, so an admin takes a look. The lap counts once it is approved. You do not need to do anything.")],
   ];
   container.appendChild(el("div", { class: "card setup-faq" }, problems.map(([q, a]) =>

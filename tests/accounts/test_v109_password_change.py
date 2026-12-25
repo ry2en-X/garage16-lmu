@@ -40,6 +40,13 @@ def _account(client, name="Driver", email=EMAIL):
     account = client.post("/api/v1/accounts/register", params={"display_name": name}).json()
     bearer = {"Authorization": f"Bearer {account['auth_token']}"}
     assert client.post("/api/v1/accounts/set-password", json={"email": email, "new_password": OLD}, headers=bearer).status_code == 200
+    # a confirmed address: an account whose address nobody confirmed loses more (V1.1, test_v110_review_fixes.py)
+    from server.core.database import SessionLocal
+    from server.core.models import Driver
+
+    with SessionLocal() as db:
+        db.query(Driver).filter(Driver.id == account["driver_id"]).update({"email_verified": True})
+        db.commit()
     return account, bearer
 
 

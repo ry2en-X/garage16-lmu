@@ -21,8 +21,9 @@ from math import sqrt
 from typing import List, Optional, Sequence
 import logging
 
-from . import lap_verdict
+from . import lap_clock, lap_verdict
 from .channels import EXTENDED_COLUMNS, extract_extended
+from .lap_clock import LapGap, LapSpan
 from .reader import Frame, _text, model_text
 from client.env import env
 
@@ -112,6 +113,10 @@ class Lap:
     # The car and the session at the end of the lap, for the Stint Analyzer: pit
     # stops so far, tyre compound, damage, tank size, position, time left (see lap_context()).
     lap_context: dict = field(default_factory=dict)
+    # V1.1: "measured" = LMU gave no lap time, lap_time comes from the recording (lap_clock.py)
+    lap_time_source: str = lap_clock.LMU
+    # V1.1: LMU's own version number while the lap was driven (reader.game_version), None = not known
+    game_version: Optional[int] = None
 
 
 class LapParser:
@@ -170,7 +175,18 @@ class LapParser:
         # changed (LMU reset the distance first) — they start the next lap
         self._carry: Optional[list] = None
         self._force_reset = False
-        self._previous_lmu_time: Optional[float] = None
+        self._line_t: Optional[float] = None    # V1.1: when the line was crossed, seen from the first sample after it
+        # The time LMU shows for the last lap, and since when (session time): an old one that stays is not this lap's
+        self._shown_time: Optional[float] = None
+        self._shown_since = 0.0
+        # V1.1. LMU's version number, set by the telemetry loop
+        self.game_version: Optional[int] = None
+        # Driven lap numbers without a saved lap: the telemetry loop tells the driver (take_gaps)
+        self._gaps: List[LapGap] = []
+        self._pending_span: Optional[LapSpan] = None     # to measure the held lap when LMU gives no time
+        self._from_line = False                          # the running lap was seen beginning at the line
+        self._context: Optional[tuple] = None            # session and track of the last frame ...
+        self._context_et = 0.0                           # ... and its session time
 
     MAX_GRID_VEHICLES = 128
 
@@ -189,7 +205,43 @@ class LapParser:
                 "class": (entry.get("class") or "").strip()[:64],
             }
 
-    def reset(self) -> None:
+    # ------------------------------------------------------------------ laps that are not saved
+
+    def take_gaps(self) -> List[LapGap]:
+        """The driven laps that could not be saved since the last call, with the reason."""
+        gaps, self._gaps = self._gaps, []
+        return gaps
+
+    def _add_gap(self, lap_number: Optional[int], reason: str, more: tuple = ()) -> None:
+        if lap_number is not None:
+            self._gaps.append(LapGap(lap_number, reason, more))
+
+    def running_gap(self, reason: str, more: tuple = ()) -> Optional[LapGap]:
+        """The lap that is being driven, as one that will not be finished. None: the car did not drive."""
+        number = self._current_lap_number
+        if number is None or not self._buffer:
+            return None
+        gap = LapGap(number, reason, more)
+        # At the line (waiting for the lap distance) the lap was driven for certain
+        if not self._awaiting_lap_dist_reset and lap_clock.driven_metres(self._buffer) < lap_clock.DRIVEN_MIN_M:
+            logger.info("%s (the car hardly moved)", gap)
+            return None
+        return gap
+
+    def _drop_running(self, reason: str, more: tuple = ()) -> None:
+        gap = self.running_gap(reason, more)
+        if gap is not None:
+            self._gaps.append(gap)
+
+    def reset(self, reason: str = lap_clock.GAP_LMU_CLOSED) -> None:
+        """`reason` (lap_clock.GAP_…): why the running lap ends here."""
+        self._drop_running(reason)
+        if self._pending is not None:
+            self._add_gap(self._pending.lap_number, reason)
+        self._context = None
+        self._from_line = False
+        self._line_t = None
+        self._pending_span = None
         self._current_lap_number = None
         self._lap_start_time = None
         self._buffer = []
@@ -202,11 +254,11 @@ class LapParser:
         self._tail_start = None
         self._grid = {}  # a new session may have a different grid
         # A held lap is NOT silently dropped here: callers take it with flush_pending()
-        # first (client/main.py does). Whatever is still held now is discarded.
+        # first (client/main.py does). Whatever is still held now is discarded, and named above.
         self._late = None
         self._pending = None
         self._pending_fix = None
-        self._previous_lmu_time = None
+        self._shown_time = None
         self._carry = None
         self._force_reset = False
 
@@ -227,22 +279,73 @@ class LapParser:
             return self._release(complete=False)
         return None
 
-    def _release(self, complete: bool) -> Lap:
+    def _release(self, complete: bool) -> Optional[Lap]:
+        """The held lap with its report. None: LMU gave no time and it is no whole lap (see _with_time)."""
         lap, late = self._pending, self._late
         self._pending, self._late = None, None
-        if self._pending_fix is not None and self._pending_fix.get("time", True):
-            # LMU never reported a matching time: the lap goes out with what LMU said at the
-            # line, and the report says so (the server's plausibility check then decides)
+        if self._pending_fix is not None and self._pending_fix.get("time", True) and not self._written_again(self._pending_fix, late):
+            # LMU never reported a time of this lap: it goes out with what LMU said at the line, and the report says so.
+            # Whole late window and still the time from before: the server holds the lap (lap_check.py lap_time_repeated)
             report = dict(lap.lap_report or {})
             measured = self._pending_fix["measured"]
             report["lap_time_unconfirmed"] = {"lmu": round(self._pending_fix["stale"], 4),
                                               "measured": round(measured, 3) if measured is not None else -1.0}
             lap.lap_report = report
+            if self._no_time_at_all(self._pending_fix, late, complete):
+                lap.lap_time = 0.0
         self._pending_fix = None
         report = dict(lap.lap_report or {})
         if late is not None:
             report["late"] = late.report(complete)
         lap.lap_report = report
+        span, self._pending_span = self._pending_span, None
+        return self._with_time(lap, span)
+
+    # A change of the shown time this long before the line, or later, belongs to the lap that ends there
+    _WRITTEN_BEFORE_LINE_S = 2.0
+
+    def _watch_lmu_time(self, frame: Frame) -> None:
+        value = float(frame.scoring.last_lap_time)
+        if self._shown_time is None or abs(value - self._shown_time) >= 1e-4:
+            self._shown_time, self._shown_since = value, float(frame.telemetry.elapsed_time)
+
+    def _unwritten(self, line_et: float) -> bool:
+        """LMU still shows the time it showed during the lap: that of an earlier lap, saved or not. Two laps with the same
+        time are told apart only when LMU showed something else in between."""
+        return self._shown_since < line_et - self._WRITTEN_BEFORE_LINE_S
+
+    def _written_again(self, fix: dict, late: Optional[lap_verdict.LateWindow]) -> bool:
+        """After the line LMU took the old time away and wrote the same one: it is this lap's."""
+        return (fix["repeated"] and late is not None and not self._unwritten(fix["line_et"])
+                and abs(late.last_lap_time - fix["stale"]) < 1e-4 and self._time_matches(fix["stale"], fix["measured"]))
+
+    def _no_time_at_all(self, fix: dict, late: Optional[lap_verdict.LateWindow], complete: bool) -> bool:
+        """V1.1: at the line LMU still showed the time of the lap before. Then it gave no time for this one (0 or -1),
+        or nothing else in the whole window although the old time does not fit: it must not go out as this lap's."""
+        if not fix["repeated"] or late is None:
+            return False
+        return late.last_lap_time <= 0 or (complete and not self._time_matches(fix["stale"], fix["measured"]))
+
+    def _with_time(self, lap: Lap, span: Optional[LapSpan]) -> Optional[Lap]:
+        """V1.1: a lap without a time from LMU gets the measured one, marked and never valid. A fragment
+        cannot be measured: None, and the reason goes to the driver."""
+        if lap.lap_time > 0:
+            return lap
+        result = lap_clock.measure(lap.samples, span or LapSpan(end=len(lap.samples) - lap.tail_samples))
+        if result.seconds is None:
+            self._add_gap(lap.lap_number, result.gap, result.more)
+            return None
+        if result.first:                       # the grid before the line is not part of the measured lap
+            base = lap.samples[result.first].t
+            lap.samples = [replace(sample, t=sample.t - base) for sample in lap.samples[result.first:]]
+            lap.started_at += base
+        reasons = list((lap.lap_report or {}).get("reasons") or ())
+        if "no_lap_time" not in reasons:
+            reasons.insert(0, "no_lap_time")
+        lap.lap_report = {**(lap.lap_report or {}), "reasons": reasons}
+        lap.lap_time, lap.lap_time_source, lap.is_valid = result.seconds, lap_clock.MEASURED, False
+        lap.sector_times = [0.0, 0.0, 0.0]     # what LMU reports there belongs to another lap
+        logger.info("Lap %d: no lap time from LMU, measured %.3f s from the recording.", lap.lap_number, lap.lap_time)
         return lap
 
     def _start_late_window(self, frame: Frame) -> Optional[Lap]:
@@ -308,7 +411,6 @@ class LapParser:
         lap.lap_report = report
         lap.lap_time = value
         lap.is_valid = lap_verdict.is_valid(reasons)
-        self._previous_lmu_time = value
         if self._late is not None:
             self._late.set_lap_time(value)
         if fix.get("time", True) and not sectors_ok:
@@ -346,6 +448,52 @@ class LapParser:
     # warning, not routine.
     _MAX_RESET_WAIT_FRAMES = 30
 
+    def _context_changed(self, frame: Frame) -> bool:
+        """V1.1: another session or track, or the session clock went back (a restart). The lap number alone does
+        not show it when both sessions are in the same lap: one lap would hold samples of two sessions."""
+        now = (frame.session.session, frame.session.track_name)
+        et = float(frame.telemetry.elapsed_time)
+        changed = self._context is not None and (now != self._context or et < self._context_et - self._CLOCK_BACK_S)
+        self._context, self._context_et = now, et
+        return changed
+
+    _CLOCK_BACK_S = 1.0
+
+    def _new_context(self, frame: Frame) -> Optional[Lap]:
+        """Ends the running lap; the frame begins the first lap of the new session. Returns the finished lap still held."""
+        held = self.flush_pending()
+        self._drop_running(lap_clock.GAP_SESSION)
+        self._begin_anew(None)
+        self._shown_time = None
+        return held
+
+    def _begin_anew(self, lap_number: Optional[int]) -> None:
+        self._current_lap_number = lap_number
+        self._awaiting_lap_dist_reset = False
+        self._pending_lap_number = None
+        self._lap_start_time = None
+        self._buffer = []
+        self._tail_start = None
+        self._pit_this_lap = False
+        self._from_line = False
+        self._carry = None
+        self._force_reset = False
+        self._line_t = None
+
+    def _jumped(self, lap_number: int) -> Optional[Lap]:
+        """The lap number did not go up by one: what is in the buffer is no whole lap. Returns the lap still held."""
+        held, last = self.flush_pending(), self._current_lap_number
+        if lap_number < last:
+            self._drop_running(lap_clock.GAP_SESSION)
+        else:
+            self._drop_running(lap_clock.GAP_JUMP, (lap_number,))
+            if lap_number - last == 2:
+                self._add_gap(last + 1, lap_clock.GAP_SKIPPED)
+            elif lap_number - last > 2:
+                self._add_gap(last + 1, lap_clock.GAP_SKIPPED_RANGE, (lap_number - 1,))
+        self._begin_anew(lap_number)
+        return held
+
     def feed(self, frame: Frame) -> Optional[Lap]:
         tele = frame.telemetry
         scoring = frame.scoring
@@ -354,6 +502,8 @@ class LapParser:
         completed: Optional[Lap] = None
         # A lap released from its late window in this frame (see below)
         released: Optional[Lap] = None
+        before = self._new_context(frame) if self._context_changed(frame) else None
+        self._watch_lmu_time(frame)
         if self._late is not None:
             self._observe_late(frame)
 
@@ -399,14 +549,7 @@ class LapParser:
                     self._current_lap_number, tele.lap_number, self._current_lap_number,
                     self._pending_lap_number, len(self._buffer),
                 )
-                self._current_lap_number = tele.lap_number
-                self._awaiting_lap_dist_reset = False
-                self._pending_lap_number = None
-                self._lap_start_time = None
-                self._buffer = []
-                self._tail_start = None
-                self._pit_this_lap = False
-                released = self.flush_pending()
+                released = self._jumped(tele.lap_number)
                 # Falls through to the common tail.
             else:
                 self._reset_wait_frames += 1
@@ -455,7 +598,11 @@ class LapParser:
                     grid_vehicles=list(self._grid.values()),
                     lap_report={"reasons": reasons},
                     lap_context=lap_context(tele, scoring, session),
+                    game_version=self.game_version,
                 )
+                span = LapSpan(end=len(self._buffer) - tail, from_line=self._from_line, track_m=lap_clock.track_length(session),
+                               line_t=self._line_t)
+                self._line_t = None
                 if _DEBUG:
                     actual_duration = tele.elapsed_time - (self._lap_start_time or 0.0)
                     logger.debug(
@@ -471,24 +618,24 @@ class LapParser:
                 measured = None
                 if self._late is not None and self._lap_start_time is not None:
                     measured = self._late.line_et - self._lap_start_time
-                # stale: does not fit the measured duration, or is exactly the previous lap's time
-                # (LMU had not updated it yet — two laps never match to 0.1 ms)
-                previous_time = self._previous_lmu_time
-                stale = (not self._time_matches(float(scoring.last_lap_time), measured)
-                         or (previous_time is not None and float(scoring.last_lap_time) > 0
-                             and abs(float(scoring.last_lap_time) - previous_time) < 1e-4))
-                self._previous_lmu_time = float(scoring.last_lap_time) if scoring.last_lap_time > 0 else previous_time
+                # stale: does not fit the measured duration, or is still the time LMU showed during the lap
+                # (it had not updated it yet)
+                repeated = self._late is not None and float(scoring.last_lap_time) > 0 and self._unwritten(self._late.line_et)
+                stale = repeated or not self._time_matches(float(scoring.last_lap_time), measured)
                 if self._late is not None:
                     self._late.set_lap_time(scoring.last_lap_time)
-                    self._pending = completed
+                    self._pending, self._pending_span = completed, span
                     # Also when only the sector times are not there yet (LMU writes them late)
                     sectors_missing = "sector_times_implausible" in reasons and float(scoring.last_lap_time) > 0
                     self._pending_fix = {"stale": float(scoring.last_lap_time), "measured": measured,
                                          "pit": self._pit_this_lap, "game_state": game_state,
-                                         "line_et": self._late.line_et,
+                                         "line_et": self._late.line_et, "repeated": repeated,
                                          "time": stale} if (stale or sectors_missing) else None
                     completed = None
+                else:
+                    completed = self._with_time(completed, span)
                 self._current_lap_number = self._pending_lap_number
+                self._from_line = reset_detected
                 self._awaiting_lap_dist_reset = False
                 self._pending_lap_number = None
                 self._tail_start = None
@@ -539,10 +686,16 @@ class LapParser:
                 # LMU sometimes resets the lap distance a few frames BEFORE the lap
                 # number changes (seen on Fuji, Spa, Silverstone). The reset this branch waits
                 # for has then already happened: the samples after it belong to the new lap.
+                # V1.1: or in exactly this frame. Waiting for a further drop then took 0.5 s of the new lap into
+                # the old one.
                 early = self._early_reset_index()
-                if early is not None:
-                    self._carry = self._buffer[early:]
-                    self._buffer = self._buffer[:early]
+                at_once = early is None and bool(self._buffer) and \
+                    scoring.lap_dist < self._buffer[-1].lap_dist - self._RESET_DROP_THRESHOLD_METERS
+                if early is not None or at_once:
+                    if early is not None:
+                        self._carry = self._buffer[early:]
+                        self._buffer = self._buffer[:early]
+                    self._line_t = lap_clock.line_before(self._carry[0] if self._carry else self._build_sample(frame))
                     released = self._start_late_window(frame)
                     self._observe_late(frame)
                     self._awaiting_lap_dist_reset = True
@@ -568,12 +721,7 @@ class LapParser:
                     "Lap number jumped %d → %d (not +1) — discarding buffer (%d samples)",
                     self._current_lap_number, tele.lap_number, len(self._buffer),
                 )
-                self._current_lap_number = tele.lap_number
-                self._lap_start_time = None
-                self._buffer = []
-                self._tail_start = None
-                self._pit_this_lap = False
-                released = self.flush_pending()
+                released = self._jumped(tele.lap_number)
                 # Falls through to the common tail: this frame becomes the
                 # first sample of whatever context we're in now (same as
                 # the discard branch has always done).
@@ -592,7 +740,7 @@ class LapParser:
         if completed is None and self._pending is not None and self._late is not None \
                 and self._late.done(tele.elapsed_time):
             completed = self._release(complete=True)
-        return released or completed
+        return before or released or completed
 
     _EARLY_RESET_LOOKBACK = 300   # samples (5 s at 60 Hz)
 

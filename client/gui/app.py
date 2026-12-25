@@ -31,8 +31,8 @@ from client.gui.feed import ActivityFeed, FeedEntry
 from client.gui.record_popup import RecordPopup
 from client.gui.status import (
     LMU_DRIVING, LMU_HINTS, LMU_NO_DATA, LMU_STARTING, LMU_STATES, LMU_WAITING, MAX_BANNERS,
-    REVIEW_APPROVED, REVIEW_OPEN, REVIEW_REFUSED, SERVER_STATES, UPLOAD_DONE, UPLOAD_RUNNING, UPLOAD_STATES, UPLOAD_WAITING,
-    LapResult, Notice, ServerStatus, ServerVerdict, StatusUpdate, best_hint, format_time, invalid_reason, ordered_notices, session_label,
+    REVIEW_APPROVED, REVIEW_NOT_SCORED, REVIEW_OPEN, REVIEW_REFUSED, SERVER_STATES, UPLOAD_DONE, UPLOAD_RUNNING, UPLOAD_STATES, UPLOAD_WAITING,
+    LapResult, Notice, ServerStatus, ServerVerdict, StatusUpdate, best_hint, format_time, invalid_reason, ordered_notices, queue_line, session_label,
     should_update_last_lap, should_update_telemetry_fields,
 )
 from client.gui.theme import install
@@ -106,8 +106,8 @@ class GarageApp:
     """Runs on the main thread; the telemetry/upload loops run in background
     threads and push StatusUpdate objects through a thread-safe queue."""
 
-    def __init__(self, on_reconnect=None, on_open_analysis=None, analysis_choice=None, start_minimized=False,
-                 setup_url: Optional[Callable[[], Optional[str]]] = None, debug_recording=None, make_diagnostics=None):
+    def __init__(self, on_reconnect=None, on_open_analysis=None, analysis_choice=None, start_minimized=False, on_try_now: Optional[Callable[[], None]] = None,
+                 setup_url: Optional[Callable[[], Optional[str]]] = None, debug_recording=None, make_diagnostics=None, overlays=None):
         """on_open_analysis(lap_id or None): opens the analysis (V0.9.2, see
         client/main.py open_analysis). analysis_choice: None in the standard
         edition; in the "Client + analysis app" edition a pair
@@ -116,12 +116,14 @@ class GarageApp:
         autostart): the window starts as a button in the taskbar instead of opening.
         setup_url() -> the website's setup page (the hint while LMU is not found links to it); debug_recording: the
         client/telemetry/debug_recording.py switch that the settings window shows (V1.0.6); make_diagnostics() -> path of a new
-        diagnostics file (client/diagnostics.py, V1.0.7)."""
+        diagnostics file (client/diagnostics.py, V1.0.7); overlays: client/overlays/manager.py, with a tab in the settings (V1.1)."""
         self.browser_var = None             # the analysis choice (Client + analysis app); its checkbox is in the settings
         self._setup_url = setup_url
         self.debug_recording = debug_recording
         self.make_diagnostics = make_diagnostics
+        self.overlays = overlays
         self._on_reconnect = on_reconnect
+        self._on_try_now = on_try_now       # V1.1: the button beside the waiting laps (client/main.py wakes the uploader)
         self._on_open_analysis = on_open_analysis
         self._analysis_choice = analysis_choice
         self._state = _State()
@@ -225,10 +227,13 @@ class GarageApp:
         self._build_now(page).grid(row=1, column=0, sticky="ew", pady=gap)
         self.last_lap_card = self._build_last_lap(page)
         self.last_lap_card.grid(row=2, column=0, sticky="ew", pady=gap)
+        lower = ttk.Frame(page)
+        lower.grid(row=3, column=0, sticky="ew")
+        self._build_queue(lower).pack(fill="x")
         if self._on_open_analysis is not None:
-            self._build_actions(page).grid(row=3, column=0, sticky="ew")
+            self._build_actions(lower).pack(fill="x", pady=(px(8), 0))
         activity = self.activity = Card(page, t("Activity"))
-        self._activity_gap = px(8 if tight else 16) if self._on_open_analysis is not None else 0      # goes away together with it
+        self._activity_gap = px(8 if tight else 16)              # goes away together with it
         activity.grid(row=4, column=0, sticky="nsew", pady=(self._activity_gap, 0))
         button(activity.corner, t("Open log file"), self._open_log_file, kind="link").pack(side="right")
         self.log_box = ActivityFeed(activity.body, height=MIN_ROWS, on_open=self._open_feed_key)
@@ -328,6 +333,21 @@ class GarageApp:
         Tooltip(self.time_label, lambda: t("Click to open this lap's analysis.") if self._shown_lap_is_open() else "")
         return card
 
+    def _build_queue(self, page) -> ttk.Frame:
+        """V1.1: how many laps wait for their upload and why. Always there, so that nothing jumps when a lap is finished."""
+        px = self.theme.px
+        row = ttk.Frame(page)
+        self.queue_label = IconLabel(row)
+        self.queue_label.pack(side="left")
+        self.queue_reason = ttk.Label(row, style="Muted.TLabel")
+        self.queue_reason.pack(side="left", padx=(px(8), 0))
+        self.try_now_button = button(row, t("Try now"), self._try_now, kind="link")
+        if self._on_try_now is not None:
+            self.try_now_button.pack(side="right")
+        for label in (self.queue_label, self.queue_reason):
+            Tooltip(label, self._queue_hint)
+        return row
+
     def _build_actions(self, page) -> ttk.Frame:
         px = self.theme.px
         row = ttk.Frame(page)
@@ -344,6 +364,8 @@ class GarageApp:
     def _build_footer(self, page) -> ttk.Frame:
         footer = ttk.Frame(page)
         icon_button(footer, t("Compact view"), self.enter_compact, "compact", kind="link").pack(side="left")
+        if self.overlays is not None:
+            button(footer, t("Overlays (Beta)"), lambda: self.open_settings("overlays"), kind="link").pack(side="left", padx=(self.theme.px(16), 0))
         if self._on_reconnect is not None:
             button(footer, t("Reconnect account…"), self._on_reconnect, kind="link").pack(side="right")
         return footer
@@ -571,10 +593,10 @@ class GarageApp:
             self.browser_var.set(bool(prefers_browser))
             self._analysis_choice[1](bool(prefers_browser))
 
-    def open_settings(self) -> None:
+    def open_settings(self, tab: str = "") -> None:
         from client.gui.settings_dialog import open_settings
 
-        open_settings(self)
+        open_settings(self, tab)
 
     def enter_compact(self) -> None:
         self._save_window()
@@ -732,8 +754,8 @@ class GarageApp:
         if key is not None:
             if update.server_lap_id is not None:
                 state.lap_ids[key] = update.server_lap_id
-            if update.in_review and step == UPLOAD_DONE:
-                state.reviews.setdefault(key, REVIEW_OPEN)
+            if (update.in_review or update.not_scored) and step == UPLOAD_DONE:
+                state.reviews.setdefault(key, REVIEW_OPEN if update.in_review else REVIEW_NOT_SCORED)
                 while len(state.reviews) > LAPS_REMEMBERED:
                     state.reviews.pop(next(iter(state.reviews)))
             if step is not None:
@@ -883,7 +905,7 @@ class GarageApp:
             banner.notice_id = notice.id
             label = t(NOTICE_BUTTONS[notice.action]) if notice.action in NOTICE_BUTTONS else ""
             banner.show(t(notice.text, *notice.args), notice.level, label, self._notice_action(notice), closable=notice.closable,
-                        on_close=self._notice_closed(notice))
+                        on_close=self._notice_closed(notice), **self._notice_news(notice))
         self.more_hints.pack_forget()
         if len(everything) > len(shown):                    # the rest is one click away
             self.more_hints.configure(text=tp("+{0} more notice", "+{0} more notices", len(everything) - len(shown)))
@@ -900,7 +922,7 @@ class GarageApp:
             action = self._notice_action(notice)
             label = t(NOTICE_BUTTONS[notice.action]) if notice.action in NOTICE_BUTTONS else ""
             banner.show(t(notice.text, *notice.args), notice.level, label, (lambda a=action: (dialog.close(), a())) if action else None,
-                        closable=notice.closable, on_close=self._notice_closed(notice))
+                        closable=notice.closable, on_close=self._notice_closed(notice), **self._notice_news(notice))
         dialog.add_button(t("Close"), dialog.close, primary=True)
         dialog.run()
 
@@ -913,6 +935,12 @@ class GarageApp:
             # Re-validated at click time, not just when it was received: plain http(s) only
             return lambda: self._open_url(notice.url)
         return None
+
+    def _notice_news(self, notice: Notice) -> dict:
+        """V1.1: the link "What's new" of an update hint, as Banner.show takes it."""
+        if not notice.news_url:
+            return {}
+        return {"more": t("What's new"), "on_more": lambda: self._open_url(notice.news_url)}
 
     def _notice_closed(self, notice: Notice) -> Callable[[], None]:
         def closed() -> None:
@@ -930,6 +958,8 @@ class GarageApp:
     def _add_lap_line(self, lap: LapResult, upload_state: str = UPLOAD_WAITING) -> None:
         text = t("Lap {0}", lap.lap_number) if lap.lap_number is not None else t("Lap")
         text += " · " + format_time(lap.lap_time)
+        if lap.measured:
+            text += " (" + t("measured, not from LMU") + ")"
         if not lap.is_valid:
             reason = invalid_reason(lap.reasons)
             text += " · " + t("Invalid") + (f" – {reason}" if reason else "")
@@ -1012,15 +1042,17 @@ class GarageApp:
             self.verdict.set(t("Invalid") + (f" – {reason}" if reason else ""), "cross", "signal_text", role="Invalid")
         self.time_label.configure(text=format_time(lap.lap_time))
         self.time_label.state(["selected" if lap.is_new_best else "!selected", "!invalid" if lap.is_valid else "invalid"])
-        self.gap_label.configure(text=format_gap(lap.delta))
+        self.gap_label.configure(text="" if lap.measured else format_gap(lap.delta))
         self.gap_label.state(["selected" if lap.is_new_best else "!selected", "!invalid" if lap.is_valid else "invalid"])
-        self.gap_text.configure(text="" if lap.delta is None else t("faster than your best lap so far") if lap.is_new_best else t("to your best lap"))
+        self.gap_text.configure(text=t("measured, not from LMU") if lap.measured else "" if lap.delta is None else t("faster than your best lap so far") if lap.is_new_best else t("to your best lap"))
         self.sectors.set(lap.sectors, lap.sector_deltas, counts=lap.is_valid)
         self._draw_upload()
         self.compact.refresh()
 
     def _gap_hint(self) -> str:
         lap = self._state.lap
+        if lap is not None and lap.measured:
+            return t("LMU gave no time for this lap. Garage16 measured it from the recording, finish line to finish line. It never counts.")
         if lap is None or lap.best_time is None:
             return ""
         best = format_time(lap.best_time)
@@ -1040,8 +1072,28 @@ class GarageApp:
     def _draw_server(self) -> None:
         lamp, text, _ = SERVER_STATES[self._state.server.state]
         self.server_led.set(lamp, t(text), self._state.server.tooltip())
+        self._draw_queue()
         self.compact.refresh()
         self._draw_tray()
+
+    def _draw_queue(self) -> None:
+        server = self._state.server
+        text, reason, can_try = queue_line(server)
+        self.queue_label.set(text, "clock" if server.waiting else "check" if server.waiting == 0 else None, "muted" if server.waiting else "valid")
+        self.queue_reason.configure(text=reason)
+        self.try_now_button.configure(state="normal" if can_try else "disabled")
+
+    def _queue_hint(self) -> str:
+        held = self._state.server.held_back
+        if not held:
+            return ""
+        return tp("{0} lap without a lap time from LMU waits until the server runs version 1.1. Other laps are not held up.",
+                  "{0} laps without a lap time from LMU wait until the server runs version 1.1. Other laps are not held up.", held)
+
+    def _try_now(self) -> None:
+        if self._on_try_now is not None:
+            self.try_now_button.configure(state="disabled")          # until the uploader says what came of it
+            self._on_try_now()
 
     def _draw_actions(self) -> None:
         if self._on_open_analysis is not None:

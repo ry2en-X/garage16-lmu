@@ -42,7 +42,16 @@ from server.core.database import get_db
 from server.core.models import Driver, Lap
 from server.core.rate_limit import rate_limit
 from server.core.versioning import data_level_for_client_version
-from server.laps.official import official_filter, visible_filter
+from server.laps.lap_marks import marks_for_ids, marks_for_laps
+from server.laps.official import (
+    VALIDITY_HELP,
+    VALIDITY_PATTERN,
+    is_official,
+    matches_validity,
+    official_filter,
+    validity_filter,
+    visible_filter,
+)
 
 router = APIRouter(tags=["analysis"])
 logger = logging.getLogger("garage16.circuits")
@@ -62,6 +71,7 @@ def _lap_row(lap: Lap) -> dict:
         "track_name": lap.track_name, "car_name": lap.car_name, "car_model": lap.car_model,
         "car_class": lap.car_class, "uploaded_at": lap.uploaded_at.isoformat() if lap.uploaded_at else None,
         "data_level": data_level_for_client_version(lap.client_version),
+        "lap_time_source": lap.lap_time_source or "lmu", "game_version": lap.game_version,      # V1.1
     }
 
 
@@ -72,6 +82,7 @@ def driver_laps(
     car_model: Optional[str] = Query(default=None, max_length=100),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0, le=100_000, description="V1.0.6: skip the fastest laps already shown"),
+    validity: Optional[str] = Query(default=None, pattern=VALIDITY_PATTERN, description=VALIDITY_HELP),
     viewer: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
@@ -81,7 +92,7 @@ def driver_laps(
     target = db.get(Driver, driver_id)
     if target is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Driver not found.")
-    stmt = select(Lap).where(Lap.driver_id == driver_id)
+    stmt = select(Lap).where(Lap.driver_id == driver_id, *validity_filter(validity))
     if driver_id != viewer.id:
         stmt = stmt.where(visible_filter())
     if track_name:
@@ -90,10 +101,11 @@ def driver_laps(
         stmt = stmt.where(Lap.car_model == car_model)
     off = offset if isinstance(offset, int) else 0
     laps = db.execute(stmt.order_by(Lap.lap_time.asc(), Lap.id.asc()).offset(off).limit(limit + 1)).scalars().all()
+    marks = marks_for_laps(db, laps[:limit]) if driver_id == viewer.id else {}      # V1.1: your own laps say why they do not count
     return {
         "driver_id": driver_id,
         "driver_name": target.display_name,
-        "laps": [_lap_row(lap) for lap in laps[:limit]],
+        "laps": [{**_lap_row(lap), **marks.get(lap.id, {})} for lap in laps[:limit]],
         "has_more": len(laps) > limit,   # V1.0.6: the next page starts at offset + limit
     }
 
@@ -189,7 +201,7 @@ def _outline_from_lap(lap: Lap, points: int = OUTLINE_POINTS) -> dict:
     path = _telemetry_file(lap)
     series = load_lap(path, ["speed"])
     if "pos_x" not in series.raw or "pos_z" not in series.raw:
-        raise AnalysisError("This lap has no position data.")
+        raise AnalysisError("This lap has no position data.", "no_position_data")
     grid, step = make_grid(float(series.dist[0]), float(series.dist[-1]), series.length / (points - 1))
     mirror, info = resolve_mirror(series)
     xy = track_xy(series, grid, mirror)
@@ -346,7 +358,7 @@ def circuit_cards(
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
     """V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per
-    layout) — the outline (a small one, 240 points) and the signed-in driver's own best valid lap there.
+    layout) — the outline (a small one, 240 points) and the signed-in driver's own best official lap there.
     {"tracks": {track_name: {"outline": {...} | null, "error": str | null, "status": int | null,
     "my_best": lap row | null, "my_class_bests": {class: lap row}}}}. V1.0.7: my_class_bests is the driver's best OFFICIAL
     lap per class (what the class records are compared with; a lap held for review is not in it)."""
@@ -355,12 +367,12 @@ def circuit_cards(
     if names:
         fastest = (
             select(Lap.track_name.label("track_name"), func.min(Lap.lap_time).label("best"))
-            .where(Lap.driver_id == viewer.id, Lap.is_valid.is_(True), Lap.track_name.in_(names))
+            .where(Lap.driver_id == viewer.id, official_filter(), Lap.track_name.in_(names))
             .group_by(Lap.track_name).subquery()
         )
         rows = db.execute(
             select(Lap).join(fastest, (Lap.track_name == fastest.c.track_name) & (Lap.lap_time == fastest.c.best))
-            .where(Lap.driver_id == viewer.id, Lap.is_valid.is_(True)).order_by(Lap.id.desc())
+            .where(Lap.driver_id == viewer.id, official_filter()).order_by(Lap.id.desc())
         ).scalars().all()
         for lap in rows:   # newest first, so the earliest of equal times wins
             mine[lap.track_name] = lap
@@ -383,12 +395,11 @@ def circuit_cards(
     return {"tracks": tracks}
 
 
-def _driver_laps_for(db: Session, driver_id: int, track_name: str, car_model: Optional[str], valid_only: bool):
-    stmt = select(Lap).where(Lap.driver_id == driver_id, Lap.track_name == track_name)
+def _driver_laps_for(db: Session, driver_id: int, track_name: str, car_model: Optional[str]):
+    """Official laps only: what a theoretical best may be made of."""
+    stmt = select(Lap).where(Lap.driver_id == driver_id, Lap.track_name == track_name, official_filter())
     if car_model:
         stmt = stmt.where(Lap.car_model == car_model)
-    if valid_only:
-        stmt = stmt.where(visible_filter())
     return db.execute(stmt.order_by(Lap.id.asc()).limit(2000)).scalars().all()
 
 
@@ -404,7 +415,7 @@ def theoretical_best_lap(
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
     """A driver's theoretical best on a layout with one car model: the sector-based ideal (best
-    S1 + S2 + S3 of their VALID laps, the main figure since V1.0.5) and the finer figure over 10–25
+    S1 + S2 + S3 of their OFFICIAL laps, the main figure since V1.0.5) and the finer figure over 10–25
     mini-sectors at the corners — per mini-sector the second-best time of the fastest laps (within
     1.5 % of the best, at most 10; server/analysis/lap_insights.py theoretical_best), shown as an upper
     bound. A CALCULATED figure: stretches of different laps, never driven as one lap.
@@ -421,7 +432,7 @@ def theoretical_best_lap(
     target = db.get(Driver, target_id)
     if target is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Driver not found.")
-    laps = _driver_laps_for(db, target_id, track_name, car_model, valid_only=True)
+    laps = _driver_laps_for(db, target_id, track_name, car_model)
     described = []
     for lap in laps:
         stats = lap.lap_stats if isinstance(lap.lap_stats, dict) else {}
@@ -468,6 +479,7 @@ def driving_sessions(
     track_name: Optional[str] = Query(default=None, max_length=200),
     car_model: Optional[str] = Query(default=None, max_length=100),
     limit: int = Query(default=10, ge=1, le=50),
+    validity: Optional[str] = Query(default=None, pattern=VALIDITY_PATTERN, description=VALIDITY_HELP),
     viewer: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
@@ -479,6 +491,10 @@ def driving_sessions(
     # V1.0.6 (A2): the sessions are cut over all of your laps, then the track / car filter acts
     rows = read_cut(db, (Lap.lap_stats,), viewer.id, track_name=track_name, car_model=car_model, limit=1500)
     sessions = group_sessions([{**lap, "stats": row.lap_stats} for lap, row in zip(lap_dicts(rows), rows)])
+    sessions = [s for s in sessions if any(matches_validity(lap, validity) for lap in s["laps"])]
+    marks = marks_for_ids(db, [lap["id"] for s in sessions[:limit] for lap in s["laps"]])
+    for session in sessions[:limit]:
+        session["laps"] = [{**lap, **marks[lap["id"]]} for lap in session["laps"] if matches_validity(lap, validity)]
     return {"sessions": sessions[:limit], "total": len(sessions)}
 
 
@@ -493,11 +509,11 @@ def corner_history(
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
-    """The corners of the same driver's EARLIER valid laps on the same layout with the same car
+    """The corners of the same driver's EARLIER laps that count (official_filter) on the same layout with the same car
     model, as stored at upload (server/analysis/lap_insights.py "corners": [apex, braking point, min
     speed, full-throttle point, exit speed] per corner). From the database only — the coach
     compares a corner of Lap 1 with how the driver usually drives it ("in 4 of your last 5
-    laps ..."). Another driver's laps: valid laps only, like everywhere."""
+    laps ..."). A lap in review or not scored says nothing about how he usually drives."""
     return corner_history_data(db, _lap_for_viewer(db, lap_id, viewer), limit)
 
 
@@ -509,7 +525,7 @@ def corner_history_data(db: Session, lap: Lap, limit: int = 10) -> dict:
     that repeats from session to session."""
     stmt = (
         select(Lap).where(Lap.driver_id == lap.driver_id, Lap.track_name == lap.track_name,
-                          Lap.car_model == lap.car_model, visible_filter(), Lap.id != lap.id,
+                          Lap.car_model == lap.car_model, official_filter(), Lap.id != lap.id,
                           Lap.lap_stats.is_not(None))
         .where((Lap.recorded_at < lap.recorded_at) | ((Lap.recorded_at == lap.recorded_at) & (Lap.id < lap.id)))
         .order_by(Lap.recorded_at.desc(), Lap.id.desc()).limit(limit * 3)
@@ -538,7 +554,7 @@ def corner_history_body(db: Session, lap: Lap, limit: int = 10) -> bytes:
 
 
 def _best_sectors(laps: Sequence[Lap]) -> Optional[List[dict]]:
-    usable = [lap for lap in laps if lap.is_valid and isinstance(lap.sector_times, list) and len(lap.sector_times) == 3
+    usable = [lap for lap in laps if is_official(lap) and isinstance(lap.sector_times, list) and len(lap.sector_times) == 3
               and all(isinstance(s, (int, float)) and s > 0 for s in lap.sector_times)]
     if not usable:
         return None
@@ -558,7 +574,7 @@ def lap_sectors(
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
     """Sector times of every lap of the SESSION this lap belongs to (same grouping as the Stint
-    Analyzer), the fastest DRIVEN sector of the session and of all the driver's valid laps on this
+    Analyzer), the fastest DRIVEN sector of the session and of all the driver's official laps on this
     layout and car model — each with the lap it comes from — and this lap's potential per sector
     (its sector minus the best). The sum of best sectors is a calculated figure, labelled so."""
     lap = _lap_for_viewer(db, lap_id, viewer)
@@ -570,6 +586,7 @@ def lap_sectors(
     # V1.0.6 (A2): the session is cut over ALL the driver's laps, not only the ones of this track and car
     cut = read_session(db, (Lap.sector_times,), lap.driver_id, lap.id, visible_only=lap.driver_id != viewer.id)
     session_rows = cut or [lap]
+    marks = marks_for_ids(db, [row.id for row in session_rows]) if lap.driver_id == viewer.id else {}
     session_best = _best_sectors(session_rows)
     personal_best = _best_sectors(laps)
 
@@ -583,7 +600,7 @@ def lap_sectors(
     return {
         "lap_id": lap.id,
         "laps": [{"id": row.id, "lap_number": row.lap_number, "lap_time": row.lap_time, "is_valid": row.is_valid,
-                  "sector_times": row.sector_times} for row in session_rows],
+                  "sector_times": row.sector_times, **marks.get(row.id, {})} for row in session_rows],
         "session_best": session_best, "session_ideal": ideal(session_best),
         "personal_best": personal_best, "personal_ideal": ideal(personal_best),
         "potential_session": potential(session_best), "potential_personal": potential(personal_best),

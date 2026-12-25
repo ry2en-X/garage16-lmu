@@ -33,6 +33,7 @@
   --class-lmp3: #B276E0;
   --class-gte: #F2994A;
   --class-gt3: #4CA771;
+  --class-nascar: #A3A9AF;
   color-scheme: dark;
 
   --font-display: "Oswald", sans-serif;
@@ -70,6 +71,7 @@
   --class-lmp3: #7A3DC2;
   --class-gte: #A85200;
   --class-gt3: #22734A;
+  --class-nascar: #5B6268;
   color-scheme: light;
 }
 
@@ -510,6 +512,8 @@ h2 {
 .analysis-lap__tag { font-family: var(--font-display); font-size: 12px; letter-spacing: 0.1em; color: var(--text-muted); margin-bottom: 4px; }
 .analysis-lap__who { font-size: 17px; font-weight: 600; }
 .analysis-lap__time { font-size: 30px; line-height: 1.2; }
+.analysis-lap__source { font-size: 12px; color: var(--text); }
+.analysis-lap__version { margin-top: 6px; font-size: 12px; color: var(--text-muted); }
 .analysis-lap__sectors { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--text-muted); }
 .analysis-diff--loss { color: var(--signal); }
 .analysis-diff--gain { color: var(--valid); }
@@ -595,6 +599,15 @@ h2 {
 .circuit__mine > span, .circuit__mine > a { white-space: nowrap; }
 .circuit__compare { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--class); }
 .circuit__own-record { color: var(--gold); }
+/* V1.1: reference times (Ohne Speed): plain text, never the look of a record */
+.circuit__reference { margin-top: 10px; }
+.ref-table .ref-own { text-align: right; white-space: nowrap; }
+.ref-patch, .ref-source { font-size: 11px; color: var(--text-muted); white-space: normal; }
+.ref-source { margin: 4px 0 0; }
+.ref-line { margin: 0; font-size: 13px; }
+.ref-block { margin: 8px 0 12px; }
+.whats-new { margin: 0; padding-left: 18px; }
+.whats-new li + li { margin-top: 6px; }
 .circuit__open { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 /* the colour of a class: --class for everything inside an element with data-color */
 [data-color] { --class: var(--text-muted); }
@@ -604,6 +617,7 @@ h2 {
 [data-color="lmp3"] { --class: var(--class-lmp3); }
 [data-color="gte"] { --class: var(--class-gte); }
 [data-color="gt3"] { --class: var(--class-gt3); }
+[data-color="nascar"] { --class: var(--class-nascar); }
 .class-badge { display: inline-block; padding: 1px 6px; background: var(--class); color: var(--on-signal); font-size: 12px; text-decoration: none; }
 a.class-badge:hover { color: var(--on-signal); text-decoration: underline; }
 .class-dot { white-space: nowrap; }
@@ -649,6 +663,11 @@ a.class-badge:hover { color: var(--on-signal); text-decoration: underline; }
   .awin-grid { display: flex; flex-direction: column; gap: var(--gap); }
   .awin { height: auto; overflow: visible; }
   .awin__body { overflow-y: visible; }
+  .awin__fold-title { margin: 0; font-size: 15px; }
+  .awin__fold { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 6px 8px; background: none; border: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .awin--folded .stint-card__chevron::before { transform: rotate(-90deg); }
+  .awin:has(> .awin__fold-title) .awin__body > .card > h2:first-child, .awin:has(> .awin__fold-title) .corners__head > h2 { display: none; }
+  .awin--folded { flex: 0 0 auto; }
   .awin-cells, .awin-ghost, .awin__resize { display: none !important; }
 }
 
@@ -1227,6 +1246,27 @@ select, input, textarea { max-width: 100%; }
 .advanced-signin[open] > summary { margin-bottom: 12px; }
 .advanced-signin > .card { margin: 0; padding: 0; border: 0; background: none; }
 
+/* V1.1: password boxes with their show button, Google / Discord / Steam, the PC's code */
+.pw-row { display: flex; min-width: 0; }
+.field .pw-row input { flex: 1 1 auto; min-width: 0; }
+/* not a .btn: a small control of the box, not one of the form's actions */
+.pw-toggle { flex: 0 0 auto; margin-left: -1px; padding: 0 12px; background: transparent; border: 1px solid var(--hairline);
+  border-radius: var(--radius); color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.pw-toggle:hover { background: var(--panel-raised); color: var(--text); }
+.pw-toggle[aria-pressed="true"] { border-color: var(--signal); color: var(--signal); position: relative; }
+.sso { display: flex; flex-direction: column; gap: 8px; max-width: 360px; margin-top: 16px; }
+.sso__or { display: flex; align-items: center; gap: 12px; color: var(--text-muted); font-size: 13px; }
+.sso__or::before, .sso__or::after { content: ""; flex: 1; border-top: 1px solid var(--hairline); }
+.sso .btn { display: block; text-align: center; text-decoration: none; margin: 0; }
+.sso__hint { color: var(--text-muted); font-size: 13px; margin: 0; }
+.pending-card, .connect-card { margin-bottom: 16px; }
+.pending-card__way { border-top: 1px solid var(--hairline); padding-top: 12px; margin-top: 12px; }
+.pending-card__cancel { margin-top: 12px; }
+.pending-card form > .btn, .pending-card > .btn { margin-top: 8px; }
+.connect-code { font-family: var(--font-mono); font-size: 32px; letter-spacing: 0.12em; }
+.way__side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.reauth-prompt { margin-top: 12px; }
+
 .setup-step h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; }
 .setup-step__num { flex: 0 0 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--signal); color: var(--signal); font-family: var(--font-mono); font-size: 0.95rem; }
 .setup-step--done .setup-step__num { border-color: var(--valid); color: var(--valid); }
@@ -1568,3 +1608,69 @@ select.input, .training-pick select, .driver-progress__pick select, .board-filte
 .account .card-row > :only-child { margin-left: 0; }
 .account-verification { margin-bottom: 16px; }
 #llmCard .inline-form { margin-top: 12px; }
+
+/* ---- V1.1 (B1): the mark of a lap that does not count (core/lap_mark.js) ----
+   Each state has its own symbol, text and border, not only a colour: red is also the Hypercar colour, which is a
+   small square next to the class name and never a bordered badge. */
+.lapmark-line { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.lapmark { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1.5; padding: 1px 7px; white-space: nowrap; border: 1px solid var(--hairline); color: var(--text-muted); text-transform: none; letter-spacing: normal; }
+.lapmark__sym { font-family: var(--font-mono); font-weight: 700; }
+.lapmark__why { font-size: 12px; color: var(--text-muted); white-space: normal; }
+.lapmark--invalid { color: var(--bad); border: 2px solid var(--bad); font-weight: 600; }
+.lapmark--review { color: var(--warn); border: 1px dashed var(--warn); }
+.lapmark--not_scored, .lapmark--not_counted { color: var(--text-muted); border: 1px solid var(--text-muted); }
+.lapmark--measured { color: var(--team); border: 1px dotted var(--team); }
+.lapmark--set_aside { color: var(--warn); border: 3px double var(--warn); }
+.lap-time--muted, .picker__row--best .lap-time--muted, .lap-time--muted.lap-time--best { color: var(--text-muted); font-weight: 400; }
+.validity-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.stint-toolbar .validity-filter { margin: 0; }
+.lap-cell, .lap-cell .lapmark-line { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.lap-cell .lapmark__why { max-width: 24ch; }
+@media (max-width: 700px) { .lap-cell .lapmark__why { max-width: 14ch; } }
+.quick-action .lapmark { align-self: flex-start; margin-top: 4px; font-size: 11px; }
+.quick-action span.lapmark--invalid { color: var(--bad); }
+.quick-action span.lapmark--review, .quick-action span.lapmark--set_aside { color: var(--warn); }
+.quick-action span.lapmark--measured { color: var(--team); }
+.notice--lap { color: var(--text); }
+.notice--lap .subtitle { margin: 4px 0 0; }
+.delta-marks { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; margin: 0; }
+.analysis-lap__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; }
+.delta-widget__bar { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.delta-widget__bar .delta-marks { order: -1; margin: 0 auto 0 0; }
+.trackmap__places { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; }
+.trackmap__places li { margin: 2px 0; }
+.driver-stats__own { color: inherit; text-decoration: underline dotted; text-underline-offset: 4px; }
+@media (max-width: 700px) {
+  /* room for the mark under the time without scrolling sideways */
+  .timing-table:has(.lap-cell) th, .timing-table:has(.lap-cell) td { padding-left: 3px; padding-right: 3px; }
+  .picker .timing-table td:first-child { white-space: normal; }
+}
+
+/* V1.1 P6: driven laps (driver page, dashboard) and the reference lap (LapTime Analyzer) */
+.lap-counts { margin: 28px 0; }
+.lap-counts__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.lap-counts__switch { display: flex; gap: 6px; }
+.lap-counts__switch .active { border-color: var(--text); color: var(--text); }
+.lap-counts__list { margin-top: 8px; }
+.lap-counts__line { display: grid; grid-template-columns: minmax(0, 1fr) 5rem 32rem; align-items: baseline; gap: 12px; padding: 6px 0 6px 10px; }
+.lap-counts__line--class { cursor: pointer; border-left: 3px solid var(--class, var(--text-muted)); }
+.lap-counts__group + .lap-counts__group { border-top: 1px solid var(--hairline); }
+.lap-counts__line--class .lap-counts__name::before { content: "▸ "; color: var(--text-muted); }
+details[open] > .lap-counts__line--class .lap-counts__name::before { content: "▾ "; }
+.lap-counts__total { text-align: right; font-size: 1.5em; font-weight: 700; }
+.lap-counts__figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-size: 0.85em; }
+.lap-counts__figure--none { color: var(--text-muted); }
+.lap-counts__label { color: var(--text-muted); }
+.lap-counts__sub { margin-left: 16px; }
+.lap-counts__line--car .lap-counts__name, .lap-counts__line--car .lap-counts__figures { font-size: 0.9em; }
+.lap-counts__line--car .lap-counts__name { padding-left: 14px; }
+.lap-counts__line--car .lap-counts__total { font-size: 1.1em; }
+.lap-counts__line--sum { border-top: 2px solid var(--hairline); border-left: 3px solid transparent; font-weight: 700; }
+.lap-counts__brief { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; }
+.reference-lap__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0; }
+.reference-lap__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 1000px) {
+  .lap-counts__line { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }
+  .lap-counts__figures { grid-column: 1 / -1; }
+  .lap-counts__figure { display: flex; flex-direction: column; }
+}

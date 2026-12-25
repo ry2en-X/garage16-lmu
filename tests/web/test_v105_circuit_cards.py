@@ -32,7 +32,7 @@ def test_my_best_matches_the_drivers_lap_list(client):
     listed = client.get(f"/api/v1/drivers/{me['driver_id']}/laps", params={"track_name": "Le Mans"}, headers=_headers(me)).json()["laps"]
     best = next(lap for lap in listed if lap["is_valid"])
     got = client.get(URL, params={"track_name": "Le Mans"}, headers=_headers(me)).json()["tracks"]["Le Mans"]["my_best"]
-    assert got == best
+    assert got == {k: best[k] for k in got}
 
 
 def test_cards_need_a_signed_in_driver_and_a_track(client):

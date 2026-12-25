@@ -56,6 +56,7 @@ from server.analysis.lap_access import (
     PAIR_CHANNELS,
     PRIVATE_REVALIDATE,
     VARY_AUTH,
+    LapDataError,
     _available_keys,
     _compact_json,
     _etag_matches,
@@ -140,17 +141,26 @@ def lap_info(
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
     """A lap's header plus which catalog channels its file actually contains
-    (laps recorded before V0.9.0 only have the basic ones)."""
+    (laps recorded before V0.9.0 only have the basic ones).
+
+    V1.1 `telemetry`: {"usable": true, "from_m", "to_m"} — the stretch an incomplete lap covers — or {"usable": false,
+    "code", "message"} when the views cannot draw it; the header (time, sectors, reasons) is there either way."""
     lap = _lap_for_viewer(db, lap_id, viewer)
     path = _telemetry_file(lap)
     owner = db.get(Driver, lap.driver_id)
     try:
         available = _available_keys(path)
     except AnalysisError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
+        raise LapDataError(exc.code, str(exc), lap.id)
+    try:
+        dist = load_lap(path, ["speed"]).dist
+        telemetry = {"usable": True, "from_m": round(float(dist[0]), 1), "to_m": round(float(dist[-1]), 1)}
+    except AnalysisError as exc:
+        telemetry = {"usable": False, "code": exc.code, "message": str(exc)}
     return {
         "lap": _lap_header(lap, owner.display_name if owner else "?"),
         "available_channels": available,
+        "telemetry": telemetry,
         "recording": _recording(logical_columns(path), lap),
     }
 
@@ -308,7 +318,7 @@ def _load(lap_id: int, path: Path, channels: List[str]) -> LapSeries:
     try:
         return load_lap(path, channels)
     except AnalysisError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Lap {lap_id}: {exc}")
+        raise LapDataError(exc.code, f"Lap {lap_id}: {exc}", lap_id)
 
 
 @router.get("/analysis/compare")
@@ -542,7 +552,7 @@ def racing_line(
         try:
             grid, used_step = make_grid(lo, hi, step, LINE_MAX_POINTS)
         except AnalysisError as exc:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
+            raise LapDataError(exc.code, str(exc))
         mirror, _info = resolve_mirror(series_a, series_b)
         out: dict = {"grid": {"start": round(float(grid[0]), 3), "step": round(float(used_step), 4), "count": int(len(grid))},
                      "mirrored": mirror}
@@ -550,7 +560,7 @@ def racing_line(
         for side, series in extras:
             xy[side] = track_xy(series, grid, mirror)
         if xy["a"] is None:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Lap 1 has no position data.")
+            raise LapDataError("no_position_data", "Lap 1 has no position data.", lap_a)
         for side, pair in xy.items():
             out[f"x_{side}"] = json_series(pair[0], 2) if pair else None
             out[f"y_{side}"] = json_series(pair[1], 2) if pair else None
@@ -622,9 +632,9 @@ def track_surface(
         for lap_id, _row, path in rows:
             try:
                 loaded[lap_id] = load_lap(path, list(SURFACE_COLUMNS_KEYS))
-            except AnalysisError:
+            except AnalysisError as exc:
                 if lap_id == lap_a:
-                    raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Lap {lap_id} cannot be analysed.")
+                    raise LapDataError(exc.code, f"Lap {lap_id} cannot be analysed.", lap_id)
         # the same mirror decision as /compare and /line, so the surface lies under the lines
         mirror, _info = resolve_mirror(loaded[lap_a], loaded.get(lap_b) if lap_b is not None else None)
         surface, reason = build_surface_why(list(loaded.values()), mirror)

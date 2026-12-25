@@ -89,7 +89,11 @@ MAX_STEP_M = 20.0
 
 class AnalysisError(Exception):
     """A lap file that cannot be analysed (unreadable, too short, no distance
-    axis). The message is safe to show to the user."""
+    axis). The message is safe to show to the user, `code` says the same for a program (V1.1)."""
+
+    def __init__(self, message: str, code: str = "telemetry_unreadable"):
+        super().__init__(message)
+        self.code = code
 
 
 # ---------------------------------------------------------------------------
@@ -197,7 +201,10 @@ def read_raw(path: Path, wanted: Sequence[str], parquet: "Optional[pq.ParquetFil
 
     out: Dict[str, np.ndarray] = {}
     for column in physical:
-        out[column] = np.asarray(table.column(column).to_numpy(zero_copy_only=False), dtype=float)
+        try:
+            out[column] = np.asarray(table.column(column).to_numpy(zero_copy_only=False), dtype=float)
+        except (TypeError, ValueError) as exc:        # V1.1: text where numbers belong was a 500
+            raise AnalysisError(f"Telemetry file could not be read: column {column} holds no numbers.") from exc
     expanded: Dict[str, np.ndarray] = {}
     for column, (nested, index) in virtual.items():
         if nested not in expanded:
@@ -339,27 +346,27 @@ def _load_lap_uncached(path: Path, wanted: Sequence[str]) -> LapSeries:
     parquet = _open(path)
     available = _logical_from_names(set(parquet.schema_arrow.names))
     if "lap_dist" not in available or "t" not in available:
-        raise AnalysisError("Telemetry file has no distance/time axis.")
+        raise AnalysisError("Telemetry file has no distance/time axis.", "telemetry_no_distance")
 
     raw = read_raw(path, wanted, parquet)
     if "lap_dist" not in raw or "t" not in raw or len(raw["t"]) < MIN_POINTS:
-        raise AnalysisError("Telemetry file has too few samples.")
+        raise AnalysisError("Telemetry file has too few samples.", "telemetry_too_few_samples")
     # Time that jumps BACK (a session restart, a rewind) means the file holds more than one
     # attempt. The distance axis would silently keep the first part only and show it as the lap —
     # refused instead (the upload check marks such a lap invalid for the same reason).
     t_raw = raw["t"][np.isfinite(raw["t"])]
     if len(t_raw) > 1 and float(np.min(np.diff(t_raw))) < -TIME_RESTART_S:
-        raise AnalysisError("Telemetry time jumps back inside the lap (a restart?) — not one continuous lap.")
+        raise AnalysisError("Telemetry time jumps back inside the lap (a restart?) — not one continuous lap.", "telemetry_restart")
 
     keep, dist, axis_stats = distance_axis(raw["lap_dist"], raw["t"], raw.get("speed"))
     if int(keep.sum()) < MIN_POINTS:
-        raise AnalysisError("Telemetry file has no usable distance axis.")
+        raise AnalysisError("Telemetry file has no usable distance axis.", "telemetry_no_distance")
     raw = {name: values[keep] for name, values in raw.items()}
     if float(dist[-1] - dist[0]) < 50.0:
-        raise AnalysisError("Lap is too short to analyse.")
+        raise AnalysisError("Lap is too short to analyse.", "telemetry_too_short")
     t = raw["t"]
     if np.any(np.diff(t) < -1e-6):
-        raise AnalysisError("Telemetry timestamps are not increasing.")
+        raise AnalysisError("Telemetry timestamps are not increasing.", "telemetry_restart")
 
     return LapSeries(dist=dist, raw=raw, orientation=calibrate_orientation(raw), available=available, axis=axis_stats,
                      clean_from=clean_start(dist, t))
@@ -378,7 +385,7 @@ def make_grid(lo: float, hi: float, step: float, max_points: int = MAX_GRID_POIN
     for roughly as many points as it can draw, the grid is widened to fit, and
     the raw data stays untouched in the file."""
     if not (math.isfinite(lo) and math.isfinite(hi)) or hi - lo < 10.0:
-        raise AnalysisError("The two laps share no common stretch of track.")
+        raise AnalysisError("The two laps share no common stretch of track.", "no_common_stretch")
     max_points = int(min(max(max_points, 50), MAX_GRID_POINTS))
     step = min(max(float(step), MIN_STEP_M), MAX_STEP_M)
     step = max(step, (hi - lo) / (max_points - 1))

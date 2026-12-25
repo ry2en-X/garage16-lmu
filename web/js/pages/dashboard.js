@@ -4,7 +4,7 @@
 //      fastest lap, the session in the Stint Analyzer
 //   2. your bests per track (each with "vs. Garage16 Best") and your team(s), side by side
 //   3. your recent records — one row per lap (activity.js)
-//   4. all your laps, filtered in the browser (track, valid only) — one request, no "Filter" button
+//   4. all your laps, filtered in the browser (track; V1.1: all / valid / invalid, ?validity=) — no "Filter" button
 //
 // V1.0.5 WP-F: the last session's report on top (dashboard_sessions.js), "Your Best" in one compact line
 // per entry (newest track first, the track once per group, no Garage16 Best column while every
@@ -19,6 +19,7 @@ import { store } from "../core/state.js";
 import { renderActivityList } from "../core/activity.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
 import { renderSignInPrompt } from "./auth.js";
+import { lapCountsCard } from "./lap_counts.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 
 import { t, tp } from "../core/i18n.js";
@@ -26,6 +27,8 @@ import { link } from "../core/link.js";
 import { classDot } from "../core/class_mark.js";
 import { renderSessionList, renderSessionReport, shortDate } from "./dashboard_sessions.js";
 import { goalsCard } from "../core/goal.js";
+import { hotlapPercent, loadReferencesOfTracks, patchText, percentText, referenceTime, sourceNote } from "../core/references.js";
+import { lapBadge, lapState, lapTimeCell, matchesValidity, readValidity, validityFilter, validityParam } from "../core/lap_mark.js";
 
 const LAPS_LIMIT = 200;
 const SESSIONS_PAGE = 10;
@@ -46,6 +49,7 @@ export async function renderDashboard(container) {
   container.appendChild(cockpitTop);
   // V1.0.5 (C2): your lap-time goals per track and car (hidden while there are none)
   container.appendChild(goalsCard());
+  container.appendChild(lapCountsCard());   // V1.1
   const cockpit = el("div");
   container.appendChild(cockpit);
 
@@ -71,35 +75,56 @@ export async function renderDashboard(container) {
   const head = el("div", { class: "dash-sessions__head" }, [el("h2", {}, haveSessions ? t("My Sessions") : t("My Laps"))]);
   container.appendChild(head);
   const body = el("div", { class: "dash-sessions__body" });
-  container.appendChild(body);
-  if (!haveSessions) {
-    drawLaps(body, lapsAtStart);
-    return;
-  }
-  let lapsData = null;
-  const modes = [["sessions", t("Sessions")], ["laps", t("Single laps")]];
-  const buttons = modes.map(([mode, label]) => el("button", { type: "button", class: `btn btn--ghost btn--sm${mode === "sessions" ? " active" : ""}`, "data-mode": mode }, label));
-  head.appendChild(el("div", { class: "dash-sessions__switch" }, buttons));
-  const show = async (mode) => {
-    buttons.forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  // V1.1: all / only valid / only invalid for both views; a linked filter shows the single laps with their reasons
+  let validity = readValidity();
+  const linked = validity !== "all";
+  let mode = haveSessions && !linked ? "sessions" : "laps";
+  let lapsData = lapsAtStart;
+  const filtered = {};   // validity -> the server's answer, only needed where the newest LAPS_LIMIT laps are not all
+  let asked = 0;
+  const show = async () => {
+    const mine = ++asked;
     head.querySelector("h2").textContent = mode === "sessions" ? t("My Sessions") : t("My Laps");
+    head.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+    const loading = () => { body.innerHTML = ""; body.appendChild(el("p", { class: "subtitle" }, t("Loading …"))); };
+    const wanted = validityParam(validity);
     if (mode === "sessions") {
-      renderSessionList(body, sessions);
+      let data = sessions;
+      if (wanted) {
+        loading();
+        data = await api.dashboardSessions({ limit: SESSIONS_PAGE, validity: wanted }).catch((err) => ({ error: err }));
+        if (mine !== asked) return;
+      }
+      if (data.error) { body.innerHTML = ""; body.appendChild(el("div", { class: "notice notice--error" }, data.error.message)); }
+      else renderSessionList(body, data, validity);
       return;
     }
-    body.innerHTML = "";
-    body.appendChild(el("p", { class: "subtitle" }, t("Loading …")));
-    if (lapsData === null) lapsData = await api.myLaps({ limit: LAPS_LIMIT }).catch((err) => ({ error: err }));
-    drawLaps(body, lapsData);
+    if (lapsData === null) { loading(); lapsData = await api.myLaps({ limit: LAPS_LIMIT }).catch((err) => ({ error: err })); }
+    let laps = lapsData;
+    if (wanted && Array.isArray(lapsData) && lapsData.length >= LAPS_LIMIT) {
+      if (!filtered[wanted]) { loading(); filtered[wanted] = await api.myLaps({ limit: LAPS_LIMIT, validity: wanted }).catch((err) => ({ error: err })); }
+      laps = filtered[wanted];
+    }
+    if (mine !== asked) return;
+    drawLaps(body, Array.isArray(laps) ? laps.filter((l) => matchesValidity(l, validity)) : laps);
   };
-  buttons.forEach((b) => b.addEventListener("click", () => show(b.dataset.mode)));
-  await show("sessions");
+  if (haveSessions) {
+    const modes = [["sessions", t("Sessions")], ["laps", t("Single laps")]];
+    const buttons = modes.map(([id, label]) => el("button", { type: "button", class: "btn btn--ghost btn--sm", "data-mode": id }, label));
+    buttons.forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; show(); }));
+    head.appendChild(el("div", { class: "dash-sessions__switch" }, buttons));
+  }
+  container.appendChild(validityFilter(validity, (next) => { validity = next; show(); }));
+  container.appendChild(body);
+  await show();
+  if (linked && head.scrollIntoView) head.scrollIntoView({ block: "start" });
 }
 
 function drawLaps(host, laps) {
+  const track = host.querySelector("#fTrack")?.value || "";   // the chosen track stays over a change of validity
   host.innerHTML = "";
   if (laps && laps.error) host.appendChild(el("div", { class: "notice notice--error" }, laps.error.message));
-  else renderLapsBrowser(host, laps);
+  else renderLapsBrowser(host, laps, track);
 }
 
 // the newest lap, as the quick action needs it: the last lap of the newest session
@@ -107,7 +132,7 @@ function lastLapOf(sessions) {
   const newest = sessions.sessions[0];
   if (!newest || !newest.laps.length) return null;
   const lap = newest.laps[newest.laps.length - 1];
-  return { id: lap.id, track_name: newest.track_name, lap_time: lap.t };
+  return { ...lap, track_name: newest.track_name, lap_time: lap.t };
 }
 
 // ---------------------------------------------------------------- 1. quick actions
@@ -119,6 +144,8 @@ function renderQuickActions(host, last) {   // last: the newest lap (or null)
   host.appendChild(last
     ? action(link.analysis({ a: last.id }), t("Analyse last lap"), `${trackLabel(last.track_name)} · ${formatLapTime(last.lap_time)}`, true)
     : action("/download", t("Record your first lap"), t("Install the desktop client and drive"), true));
+  const lastBadge = last && lapBadge(last);
+  if (lastBadge) host.firstChild.appendChild(lastBadge);
   host.appendChild(action(link.analysis({ quick: "wr", track: last ? last.track_name : null }), t("You vs. Garage16 Best"), t("Your best lap against the fastest one")));
   host.appendChild(action("/stints", t("Stint Analyzer"), t("Whole sessions: pace, tyres, fuel")));
 }
@@ -147,13 +174,16 @@ async function renderCockpit(container, profile, teams) {
       : t("One row per track and class — every one of them is also the Garage16 Best of its class.")));
     const columns = [t("Class"), t("Car"), t("Your time"), ...(showBest ? [t("Garage16 Best")] : []), t("Set"), ""];
     const body = [];
+    const timeCells = [];   // [row, its "Your time" cell] for the reference percent
     for (const group of groupByTrack(rows)) {
       body.push(el("tr", { class: "best-table__group" }, el("th", { colspan: String(columns.length), scope: "colgroup" }, trackLabel(group.track_name))));
       for (const r of group.rows) {
+        const timeCell = el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time)));
+        timeCells.push([r, timeCell]);
         body.push(el("tr", {}, [
           el("td", {}, classDot(r.car_class)),
           el("td", { class: "best-table__car", title: r.car_name }, r.car_model || r.car_name),
-          el("td", {}, el("span", { class: "lap-time" }, formatLapTime(r.lap_time))),
+          timeCell,
           ...(showBest ? [el("td", {}, classBestCell(r))] : []),
           el("td", { class: "best-table__when" }, shortDate(Date.parse(r.set_at) / 1000)),
           el("td", { class: "best-table__link" }, el("a", { class: "small-link", href: compareHref(r) }, t("vs. Garage16 Best →"))),
@@ -164,6 +194,9 @@ async function renderCockpit(container, profile, teams) {
       el("thead", {}, el("tr", {}, columns.map((h) => el("th", {}, h)))),
       el("tbody", {}, body),
     ])));
+    const note = el("div");
+    bestCol.appendChild(note);
+    addReferences(timeCells, note);   // not awaited: the page does not wait for it
   }
 
   // --- Your Team(s): records held + closest gap to one you don't hold (records in parallel)
@@ -199,31 +232,52 @@ async function renderCockpit(container, profile, teams) {
   container.appendChild(renderActivityList(profile.recent_activity, { limit: 8, collapse: true }));
 }
 
+// V1.1: under each best its percent of the reference hotlap (Ohne Speed), with the patch; the source once below
+// the table. A class without a reference stays as it was.
+export async function addReferences(timeCells, note) {
+  const found = await loadReferencesOfTracks(timeCells.map(([r]) => r.track_name));
+  const shown = [];
+  let source = null;
+  for (const [r, cell] of timeCells) {
+    const refs = found.get(r.track_name);
+    const ref = refs && refs.byClass[r.car_class];
+    if (!ref) continue;
+    const percent = hotlapPercent(r.lap_time, ref);
+    source = refs.source;
+    shown.push(ref);
+    cell.appendChild(percent === null
+      ? el("div", { class: "ref-patch" }, `${t("Calculated only, no driven hotlap")} · ${patchText(ref)}`)
+      : el("div", { class: "ref-patch", title: `${t("Reference (Hotlap/Q)")}: ${referenceTime(ref.hotlap)}` },
+          [el("span", { class: "ref-own" }, percentText(percent)), ` · ${patchText(ref)}`]));
+  }
+  if (!source) return;
+  note.appendChild(el("p", { class: "ref-source" }, t("Percent: your time against the reference hotlap of the class.")));
+  note.appendChild(sourceNote(source, shown));
+}
+
 // ---------------------------------------------------------------- 4. all laps
 
-function renderLapsBrowser(container, laps) {
+function renderLapsBrowser(container, laps, chosen = "") {
   const tracks = [...new Set(laps.map((l) => l.track_name))].sort((a, b) => trackLabel(a).localeCompare(trackLabel(b)));
   const trackSelect = el("select", { id: "fTrack", "aria-label": t("Track") }, [
     el("option", { value: "" }, t("All tracks")),
     ...tracks.map((name) => el("option", { value: name }, trackLabel(name))),
   ]);
-  const validOnly = el("input", { type: "checkbox", id: "fValid" });
+  if (tracks.includes(chosen)) trackSelect.value = chosen;
   const count = el("span", { class: "subtitle laps-filter__count" });
   container.appendChild(el("div", { class: "inline-form laps-filter" }, [
     el("div", { class: "field" }, [el("label", { for: "fTrack" }, t("Track")), trackSelect]),
-    el("label", { class: "laps-filter__check", for: "fValid" }, [validOnly, ` ${t("Valid laps only")}`]),
     count,
   ]));
   const resultsBox = el("div");
   container.appendChild(resultsBox);
   const draw = () => {
-    const shown = laps.filter((l) => (!trackSelect.value || l.track_name === trackSelect.value) && (!validOnly.checked || l.is_valid));
+    const shown = laps.filter((l) => !trackSelect.value || l.track_name === trackSelect.value);
     count.textContent = tp("{0} lap", "{0} laps", shown.length, [shown.length]);
     resultsBox.innerHTML = "";
     resultsBox.appendChild(renderLapsTable(shown));
   };
   trackSelect.addEventListener("change", draw);
-  validOnly.addEventListener("change", draw);
   draw();
 }
 
@@ -237,26 +291,12 @@ function renderLapsTable(laps) {
       el("td", {}, trackLabel(lap.track_name)),
       el("td", { title: lap.car_name }, lap.car_model || lap.car_name),
       el("td", {}, `#${lap.lap_number}`),
-      el("td", {}, el("span", { class: "lap-time" }, formatLapTime(lap.lap_time))),
+      el("td", {}, lapTimeCell(lap)),   // V1.1: the one mark of every list (core/lap_mark.js) with the reason
       el(
         "td",
         {},
         [
-          el("span", {
-            class: `tag ${lap.is_valid ? "tag--valid" : "tag--invalid"}`,
-            title: !lap.is_valid && lap.invalid_reason ? lap.invalid_reason.join(" · ") : null,
-          }, lap.is_valid ? t("valid") : t("invalid")),
-          // The track-limits check left this lap to an admin; it counts until then
-          lap.review_status === "pending"
-            ? el("span", { class: "tag tag--basic", style: "margin-left:6px;", title: t("The automatic track-limits check asked an admin to look at this lap. It counts until then.") }, t("under review"))
-            : null,
-          // Held = waiting for an admin, not counted yet; quarantined = the file failed its check
-          lap.review_status === "held"
-            ? el("span", { class: "tag tag--basic", style: "margin-left:6px;", "data-review": "held", title: t("The check could not confirm this lap on its own (see the analysis: track limits & events). It is stored and can be analysed, but it counts for leaderboards and records only after an admin has looked at it.") }, t("waiting for review"))
-            : null,
-          lap.review_status === "quarantined"
-            ? el("span", { class: "tag tag--invalid", style: "margin-left:6px;", "data-review": "quarantined", title: t("The stored telemetry file no longer matches what was uploaded. The lap was set aside until an admin has checked it.") }, t("set aside"))
-            : null,
+          lapState(lap) ? null : el("span", { class: "tag tag--valid" }, t("valid")),
           lap.data_level === "basic"
             ? el("span", { class: "tag tag--basic", style: "margin-left:6px;", title: t("Recorded by a client older than 0.9.0 — only the basic channels in the analysis") }, t("basic data"))
             : null,
@@ -282,7 +322,7 @@ function renderLapsTable(laps) {
 
 
 // Order of the classes in the UI — the same as the leaderboard (server/catalog/catalog.py CLASSES).
-const CLASS_ORDER = ["Hypercar", "LMP2 WEC", "LMP2 ELMS", "LMP3", "GTE", "GT3"];
+const CLASS_ORDER = ["Hypercar", "LMP2 WEC", "LMP2 ELMS", "LMP3", "GTE", "GT3", "NASCAR"];
 const classRank = (name) => {
   const i = CLASS_ORDER.indexOf(name);
   return i === -1 ? CLASS_ORDER.length : i;

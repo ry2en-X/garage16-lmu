@@ -21,7 +21,8 @@ What this module decides, and from what
       damage       LMU reported more body damage than on the lap before
       gap_before   laps are missing before this one (not recorded / not uploaded)
       outlier      slower than 107 % of the median of the otherwise clean laps
-    "clean" = none of invalid, outlap, inlap, pit_stop, traffic, blue_flag, race_start,
+    not_counted  V1.1: valid, but not official (in review, not scored, set aside)
+    "clean" = none of invalid, not_counted, outlap, inlap, pit_stop, traffic, blue_flag, race_start,
     outlier. The web page lets the user change that set; this is only the default.
   * Stints — a new stint starts after a pit stop (pit lane + standing still, or LMU's pit
     stop counter rising), and — for laps of older clients without pit lane data — when new
@@ -46,6 +47,7 @@ import statistics
 from typing import Iterable, List, Optional, Sequence
 
 from server.analysis.lap_insights import OUTLIER_FRACTION, WHEELS, condition_class
+from server.laps.official import lap_counts
 
 STATIONARY_STOP_S = 1.0       # standing still this long in the pit lane = a pit stop
 TRAFFIC_LAP_SHARE = 0.10      # share of the lap closer than 1 s behind a car = traffic lap
@@ -58,8 +60,8 @@ RACE_SESSIONS = range(10, 14)  # LMU mSession 10..13 = race
 WARMUP_TYRE_AGE = 2           # V1.0.5: laps 1 and 2 on a tyre set are warm-up laps, not in a trend
 MIN_TREND_LAPS = 4            # the same minimum as the web page (stats.js MIN_DEGRADATION_LAPS)
 
-NOT_CLEAN = ("invalid", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "outlier")
-FLAGS = ("invalid", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "wet", "damage",
+NOT_CLEAN = ("invalid", "not_counted", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "outlier")
+FLAGS = ("invalid", "not_counted", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "wet", "damage",
          "gap_before", "outlier")
 
 
@@ -161,6 +163,7 @@ def lap_row(lap: dict) -> dict:
         "lap_number": lap.get("lap_number"),
         "lap_time": _num(lap.get("lap_time")),
         "is_valid": bool(lap.get("is_valid")),
+        "counts": lap_counts(lap),
         "invalid_reason": lap.get("invalid_reason") if isinstance(lap.get("invalid_reason"), list) else None,
         "recorded_at": lap.get("recorded_at"),
         "sector_times": [round(float(s), 3) for s in sectors] if isinstance(sectors, list) and len(sectors) == 3
@@ -213,6 +216,8 @@ def _flags(rows: List[dict], session_type: Optional[int]) -> None:
         pit = row["pit"]
         if not row["is_valid"]:
             flags.append("invalid")
+        elif not row["counts"]:
+            flags.append("not_counted")
         if pit and pit["starts_in_pits"]:
             flags.append("outlap")
         if pit and pit["ends_in_pits"]:
@@ -395,8 +400,8 @@ def analyse_session(laps: Sequence[dict], session_type: Optional[int] = None) ->
         "laps": len(rows),
         "clean_laps": len(clean_times),
         "valid_laps": sum(1 for r in rows if r["is_valid"]),
-        "best": round(min(r["lap_time"] for r in rows if r["is_valid"] and r["lap_time"]), 3)
-        if any(r["is_valid"] and r["lap_time"] for r in rows) else None,
+        "best": round(min(r["lap_time"] for r in rows if r["counts"] and r["lap_time"]), 3)
+        if any(r["counts"] and r["lap_time"] for r in rows) else None,
         "median_clean": round(statistics.median(clean_times), 3) if clean_times else None,
         "fuel_per_lap_l": _median((r["fuel_used_l"] for r in rows if r["clean"]), 2),
         "energy_per_lap_pct": _median((r["energy_used_pct"] for r in rows if r["clean"]), 2),

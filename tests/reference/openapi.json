@@ -39,6 +39,15 @@
       "title": "Audit Events",
       "type": "array"
      },
+     "client_sign_ins": {
+      "default": [],
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Client Sign Ins",
+      "type": "array"
+     },
      "created_at": {
       "title": "Created At",
       "type": "string"
@@ -111,6 +120,15 @@
       "title": "Records",
       "type": "array"
      },
+     "reference_laps": {
+      "default": [],
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Reference Laps",
+      "type": "array"
+     },
      "session_notes": {
       "default": [],
       "items": {
@@ -127,6 +145,15 @@
        "type": "object"
       },
       "title": "Sessions",
+      "type": "array"
+     },
+     "sign_in_services": {
+      "default": [],
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Sign In Services",
       "type": "array"
      },
      "teams": {
@@ -614,6 +641,25 @@
     "title": "AdminReviewBatch",
     "type": "object"
    },
+   "AdminReviewCleanup": {
+    "description": "POST /admin/review/cleanup: the laps of the preview (V1.1; scoring.CLEANUP_MAX).",
+    "properties": {
+     "lap_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 5000,
+      "minItems": 1,
+      "title": "Lap Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "lap_ids"
+    ],
+    "title": "AdminReviewCleanup",
+    "type": "object"
+   },
    "AdminReviewDecision": {
     "description": "POST /admin/laps/{id}/review: the admin's decision on a lap the\ntrack-limits check could not decide on its own.",
     "properties": {
@@ -796,6 +842,196 @@
      "new_password"
     ],
     "title": "ChangePasswordRequest",
+    "type": "object"
+   },
+   "ClientLookupOut": {
+    "properties": {
+     "client_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Version"
+     },
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "device_name": {
+      "title": "Device Name",
+      "type": "string"
+     },
+     "expires_in": {
+      "title": "Expires In",
+      "type": "integer"
+     },
+     "hint": {
+      "title": "Hint",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "device_name",
+     "expires_in",
+     "hint"
+    ],
+    "title": "ClientLookupOut",
+    "type": "object"
+   },
+   "ClientPollOut": {
+    "description": "`status`: pending | denied | expired | connected. The other fields only with \"connected\", and only once; they are\nthose of POST /accounts/desktop-login.",
+    "properties": {
+     "auth_token": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auth Token"
+     },
+     "client_secret": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Secret"
+     },
+     "display_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "driver_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Id"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "ClientPollOut",
+    "type": "object"
+   },
+   "ClientPollRequest": {
+    "properties": {
+     "poll_token": {
+      "maxLength": 200,
+      "minLength": 16,
+      "title": "Poll Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "poll_token"
+    ],
+    "title": "ClientPollRequest",
+    "type": "object"
+   },
+   "ClientStartOut": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "expires_in": {
+      "title": "Expires In",
+      "type": "integer"
+     },
+     "interval": {
+      "title": "Interval",
+      "type": "integer"
+     },
+     "poll_token": {
+      "title": "Poll Token",
+      "type": "string"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "poll_token",
+     "code",
+     "url",
+     "expires_in",
+     "interval"
+    ],
+    "title": "ClientStartOut",
+    "type": "object"
+   },
+   "ClientStartRequest": {
+    "properties": {
+     "client_version": {
+      "anyOf": [
+       {
+        "maxLength": 32,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Client Version"
+     },
+     "device_name": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Device Name"
+     }
+    },
+    "title": "ClientStartRequest",
+    "type": "object"
+   },
+   "CodeRequest": {
+    "properties": {
+     "code": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "title": "CodeRequest",
     "type": "object"
    },
    "DesktopLoginRequest": {
@@ -1230,6 +1466,17 @@
       ],
       "title": "Laps Invalid"
      },
+     "laps_not_scored": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Laps Not Scored"
+     },
      "laps_review": {
       "anyOf": [
        {
@@ -1529,6 +1776,90 @@
     "title": "HTTPValidationError",
     "type": "object"
    },
+   "IdentitiesOut": {
+    "properties": {
+     "can_link": {
+      "items": {
+       "$ref": "#/components/schemas/ProviderOut"
+      },
+      "title": "Can Link",
+      "type": "array"
+     },
+     "has_password": {
+      "title": "Has Password",
+      "type": "boolean"
+     },
+     "linked": {
+      "items": {
+       "$ref": "#/components/schemas/IdentityOut"
+      },
+      "title": "Linked",
+      "type": "array"
+     },
+     "proven": {
+      "title": "Proven",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "has_password",
+     "proven",
+     "linked",
+     "can_link"
+    ],
+    "title": "IdentitiesOut",
+    "type": "object"
+   },
+   "IdentityOut": {
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "can_unlink": {
+      "title": "Can Unlink",
+      "type": "boolean"
+     },
+     "last_used_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Used At"
+     },
+     "linked_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Linked At"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "provider": {
+      "title": "Provider",
+      "type": "string"
+     }
+    },
+    "required": [
+     "provider",
+     "name",
+     "available",
+     "can_unlink"
+    ],
+    "title": "IdentityOut",
+    "type": "object"
+   },
    "KeyCreate": {
     "properties": {
      "name": {
@@ -1640,6 +1971,17 @@
       "title": "Car Name",
       "type": "string"
      },
+     "counts": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Counts"
+     },
      "data_level": {
       "anyOf": [
        {
@@ -1650,6 +1992,17 @@
        }
       ],
       "title": "Data Level"
+     },
+     "game_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Game Version"
      },
      "id": {
       "title": "Id",
@@ -1680,6 +2033,19 @@
      "lap_time": {
       "title": "Lap Time",
       "type": "number"
+     },
+     "lap_time_source": {
+      "default": "lmu",
+      "title": "Lap Time Source",
+      "type": "string"
+     },
+     "reasons": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Reasons",
+      "type": "array"
      },
      "review_status": {
       "anyOf": [
@@ -2089,8 +2455,36 @@
     "title": "OperatorOut",
     "type": "object"
    },
+   "PaceStepOut": {
+    "properties": {
+     "lap_time": {
+      "title": "Lap Time",
+      "type": "number"
+     },
+     "level": {
+      "title": "Level",
+      "type": "string"
+     },
+     "percent": {
+      "title": "Percent",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "percent",
+     "level",
+     "lap_time"
+    ],
+    "title": "PaceStepOut",
+    "type": "object"
+   },
    "PasswordResetConfirmRequest": {
     "properties": {
+     "end_all_access": {
+      "default": false,
+      "title": "End All Access",
+      "type": "boolean"
+     },
      "new_password": {
       "maxLength": 200,
       "minLength": 1,
@@ -2124,6 +2518,245 @@
      "email"
     ],
     "title": "PasswordResetRequestRequest",
+    "type": "object"
+   },
+   "PendingOut": {
+    "description": "`stage`: \"signup\" (fill in the form), \"code\" (enter the emailed code), \"existing_account\" (there is an account\nalready: sign in to it, or have a code sent to its mailbox).",
+    "properties": {
+     "bot_link": {
+      "default": false,
+      "title": "Bot Link",
+      "type": "boolean"
+     },
+     "code_possible": {
+      "default": false,
+      "title": "Code Possible",
+      "type": "boolean"
+     },
+     "code_sent": {
+      "default": false,
+      "title": "Code Sent",
+      "type": "boolean"
+     },
+     "display_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email"
+     },
+     "email_needed": {
+      "default": false,
+      "title": "Email Needed",
+      "type": "boolean"
+     },
+     "expires_in": {
+      "title": "Expires In",
+      "type": "integer"
+     },
+     "provider": {
+      "title": "Provider",
+      "type": "string"
+     },
+     "return_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Return To"
+     },
+     "stage": {
+      "title": "Stage",
+      "type": "string"
+     }
+    },
+    "required": [
+     "stage",
+     "provider",
+     "expires_in"
+    ],
+    "title": "PendingOut",
+    "type": "object"
+   },
+   "PendingResult": {
+    "properties": {
+     "created": {
+      "default": false,
+      "title": "Created",
+      "type": "boolean"
+     },
+     "display_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "driver_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driver Id"
+     },
+     "linked": {
+      "default": false,
+      "title": "Linked",
+      "type": "boolean"
+     },
+     "return_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Return To"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "PendingResult",
+    "type": "object"
+   },
+   "PendingSignupRequest": {
+    "properties": {
+     "accept_terms": {
+      "default": false,
+      "title": "Accept Terms",
+      "type": "boolean"
+     },
+     "confirm_min_age": {
+      "default": false,
+      "title": "Confirm Min Age",
+      "type": "boolean"
+     },
+     "display_name": {
+      "maxLength": 60,
+      "minLength": 1,
+      "title": "Display Name",
+      "type": "string"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "maxLength": 254,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email"
+     }
+    },
+    "required": [
+     "display_name"
+    ],
+    "title": "PendingSignupRequest",
+    "type": "object"
+   },
+   "ProofRequest": {
+    "properties": {
+     "current_password": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Current Password"
+     },
+     "return_to": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Return To"
+     }
+    },
+    "title": "ProofRequest",
+    "type": "object"
+   },
+   "ProviderOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "ProviderOut",
+    "type": "object"
+   },
+   "ProvidersOut": {
+    "properties": {
+     "client_browser_sign_in": {
+      "title": "Client Browser Sign In",
+      "type": "boolean"
+     },
+     "providers": {
+      "items": {
+       "$ref": "#/components/schemas/ProviderOut"
+      },
+      "title": "Providers",
+      "type": "array"
+     }
+    },
+    "required": [
+     "providers",
+     "client_browser_sign_in"
+    ],
+    "title": "ProvidersOut",
     "type": "object"
    },
    "RaceRuleSetIn": {
@@ -2480,6 +3113,181 @@
     "title": "RecentActivityEntry",
     "type": "object"
    },
+   "ReferenceIn": {
+    "properties": {
+     "car_model": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Car Model"
+     },
+     "lap_id": {
+      "minimum": 1.0,
+      "title": "Lap Id",
+      "type": "integer"
+     },
+     "track_name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Track Name"
+     }
+    },
+    "required": [
+     "lap_id"
+    ],
+    "title": "ReferenceIn",
+    "type": "object"
+   },
+   "ReferenceOut": {
+    "properties": {
+     "as_of": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "As Of"
+     },
+     "calculated": {
+      "title": "Calculated",
+      "type": "boolean"
+     },
+     "car_class": {
+      "title": "Car Class",
+      "type": "string"
+     },
+     "fetched_at": {
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+     },
+     "hotlap": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hotlap"
+     },
+     "patch": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Patch"
+     },
+     "race_pace": {
+      "items": {
+       "$ref": "#/components/schemas/PaceStepOut"
+      },
+      "title": "Race Pace",
+      "type": "array"
+     },
+     "track_label": {
+      "title": "Track Label",
+      "type": "string"
+     }
+    },
+    "required": [
+     "car_class",
+     "track_label",
+     "hotlap",
+     "race_pace",
+     "calculated",
+     "patch",
+     "as_of",
+     "fetched_at"
+    ],
+    "title": "ReferenceOut",
+    "type": "object"
+   },
+   "ReferenceSourceOut": {
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "url"
+    ],
+    "title": "ReferenceSourceOut",
+    "type": "object"
+   },
+   "ReferenceTimesOfTracksOut": {
+    "properties": {
+     "source": {
+      "$ref": "#/components/schemas/ReferenceSourceOut"
+     },
+     "tracks": {
+      "items": {
+       "$ref": "#/components/schemas/TrackReferencesOut"
+      },
+      "title": "Tracks",
+      "type": "array"
+     }
+    },
+    "required": [
+     "source",
+     "tracks"
+    ],
+    "title": "ReferenceTimesOfTracksOut",
+    "type": "object"
+   },
+   "ReferenceTimesOut": {
+    "properties": {
+     "references": {
+      "items": {
+       "$ref": "#/components/schemas/ReferenceOut"
+      },
+      "title": "References",
+      "type": "array"
+     },
+     "source": {
+      "$ref": "#/components/schemas/ReferenceSourceOut"
+     },
+     "track_name": {
+      "title": "Track Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "track_name",
+     "source",
+     "references"
+    ],
+    "title": "ReferenceTimesOut",
+    "type": "object"
+   },
    "RotateSecretResponse": {
     "properties": {
      "client_secret": {
@@ -2514,6 +3322,19 @@
      "auth_token"
     ],
     "title": "RotateTokenResponse",
+    "type": "object"
+   },
+   "ServiceAddressOut": {
+    "properties": {
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "title": "ServiceAddressOut",
     "type": "object"
    },
    "SessionOut": {
@@ -3284,8 +4105,40 @@
     "title": "TeamUpdateRequest",
     "type": "object"
    },
+   "TrackReferencesOut": {
+    "properties": {
+     "references": {
+      "items": {
+       "$ref": "#/components/schemas/ReferenceOut"
+      },
+      "title": "References",
+      "type": "array"
+     },
+     "track_name": {
+      "title": "Track Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "track_name",
+     "references"
+    ],
+    "title": "TrackReferencesOut",
+    "type": "object"
+   },
    "UploadResponse": {
     "properties": {
+     "counts": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Counts"
+     },
      "duplicate": {
       "default": false,
       "title": "Duplicate",
@@ -3332,6 +4185,17 @@
      "lap_id": {
       "title": "Lap Id",
       "type": "integer"
+     },
+     "not_scored": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Not Scored"
      },
      "personal_best": {
       "anyOf": [
@@ -4483,7 +5347,7 @@
   },
   "/api/v1/accounts/me": {
    "delete": {
-    "description": "Self-service full account deletion \u2014 driver, laps, telemetry files,\nrecord events, team memberships, discord link, and any lap reports\nthey filed. Irreversible; no confirmation step here because the web\nUI is expected to confirm before calling this (see web/js/pages/account.js).\n\nThe cascade itself lives in server/accounts/driver_lifecycle.py (shared with the\nadmin endpoint; V0.8.7 completed it \u2014 it used to miss several tables,\nwhich made this endpoint fail with a 500 on PostgreSQL).\n\nRefuses (409) to proceed if the driver owns a team that still\nhas other members \u2014 deleting the account would otherwise silently\nleave that team without an owner. A solo-owned team (this driver is\nthe only member) is deleted along with the account; a team with other\nmembers must be explicitly transferred (POST\n.../transfer-ownership) or deleted by its owner first \u2014 see\nserver/accounts/team_lifecycle.py's resolve_owned_teams_before_driver_deletion\nfor why this isn't done automatically here.",
+    "description": "Self-service full account deletion \u2014 driver, laps, telemetry files,\nrecord events, team memberships, discord link, and any lap reports\nthey filed. Irreversible; no confirmation step here because the web\nUI is expected to confirm before calling this (see web/js/pages/account.js).\n\nThe cascade itself lives in server/accounts/driver_lifecycle.py (shared with the\nadmin endpoint; V0.8.7 completed it \u2014 it used to miss several tables,\nwhich made this endpoint fail with a 500 on PostgreSQL).\n\nRefuses (409) to proceed if the driver owns a team that still\nhas other members \u2014 deleting the account would otherwise silently\nleave that team without an owner. A solo-owned team (this driver is\nthe only member) is deleted along with the account; a team with other\nmembers must be explicitly transferred (POST\n.../transfer-ownership) or deleted by its owner first \u2014 see\nserver/accounts/team_lifecycle.py's resolve_owned_teams_before_driver_deletion\nfor why this isn't done automatically here.\n\nV1.1: an account without a password that signs in with a service needs a new sign-in there first\n(403, code reauth_required; server/accounts/identities.py).",
     "operationId": "delete_my_account_api_v1_accounts_me_delete",
     "parameters": [
      {
@@ -5470,7 +6334,7 @@
   },
   "/api/v1/admin/access": {
    "get": {
-    "description": "V1.0.9: what is weak about the admin access itself, for the notice on every admin page. \"short\": the token has\nfewer than MIN_ADMIN_TOKEN_LENGTH characters. Only for somebody who has the token.",
+    "description": "V1.0.9: what is weak about the admin access itself, for the notice on every admin page. \"short\": the token has\nfewer than MIN_ADMIN_TOKEN_LENGTH characters. V1.1 \"placeholder_settings\": .env lines that still hold a\nplaceholder from a guide. Only for somebody who has the token.",
     "operationId": "admin_access_api_v1_admin_access_get",
     "parameters": [
      {
@@ -6931,7 +7795,7 @@
   },
   "/api/v1/admin/review": {
    "get": {
-    "description": "Laps the check (server/laps/track_limits.py, server/laps/lap_decision.py) flagged for a human look.\nEach entry carries the verdict with every finding (what, where on the lap, which signal).\n\n\"pending\" lists every lap waiting for a decision \u2014 \"held\" (REVIEW: not official until\ncleared) and the older \"pending\" ones (counting provisionally, flagged before V0.9.9).\n\"held\" / \"quarantined\" (integrity failures, see GET /admin/integrity) list only those.",
+    "description": "Laps the check (server/laps/track_limits.py, server/laps/lap_decision.py) flagged for a human look.\nEach entry carries the verdict with every finding (what, where on the lap, which signal).\n\n\"pending\" lists every lap waiting for a decision \u2014 \"held\" (REVIEW: not official until\ncleared) and the older \"pending\" ones (counting provisionally, flagged before V0.9.9).\n\"held\" / \"quarantined\" (integrity failures, see GET /admin/integrity) list only those, \"not_scored\" the laps nobody has to\nlook at (server/laps/scoring.py).",
     "operationId": "review_queue_api_v1_admin_review_get",
     "parameters": [
      {
@@ -6940,7 +7804,7 @@
       "required": false,
       "schema": {
        "default": "pending",
-       "pattern": "^(pending|held|quarantined|cleared|invalidated)$",
+       "pattern": "^(pending|held|quarantined|cleared|invalidated|not_scored)$",
        "title": "Status",
        "type": "string"
       }
@@ -7225,6 +8089,118 @@
      }
     },
     "summary": "Review Batch",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/review/cleanup": {
+   "get": {
+    "description": "V1.1: the waiting laps that only left the track and are no best of their driver (server/laps/scoring.py).\nChanges nothing; `lap_ids` is what the POST then takes.",
+    "operationId": "review_cleanup_preview_api_v1_admin_review_cleanup_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Review Cleanup Preview Api V1 Admin Review Cleanup Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Cleanup Preview",
+    "tags": [
+     "admin"
+    ]
+   },
+   "post": {
+    "description": "Takes the previewed laps out of the queue (\"not_scored\"). Only ever run by an admin.",
+    "operationId": "review_cleanup_apply_api_v1_admin_review_cleanup_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminReviewCleanup"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Review Cleanup Apply Api V1 Admin Review Cleanup Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Cleanup Apply",
     "tags": [
      "admin"
     ]
@@ -7851,7 +8827,7 @@
   },
   "/api/v1/analysis/corner-history": {
    "get": {
-    "description": "The corners of the same driver's EARLIER valid laps on the same layout with the same car\nmodel, as stored at upload (server/analysis/lap_insights.py \"corners\": [apex, braking point, min\nspeed, full-throttle point, exit speed] per corner). From the database only \u2014 the coach\ncompares a corner of Lap 1 with how the driver usually drives it (\"in 4 of your last 5\nlaps ...\"). Another driver's laps: valid laps only, like everywhere.",
+    "description": "The corners of the same driver's EARLIER laps that count (official_filter) on the same layout with the same car\nmodel, as stored at upload (server/analysis/lap_insights.py \"corners\": [apex, braking point, min\nspeed, full-throttle point, exit speed] per corner). From the database only \u2014 the coach\ncompares a corner of Lap 1 with how the driver usually drives it (\"in 4 of your last 5\nlaps ...\"). A lap in review or not scored says nothing about how he usually drives.",
     "operationId": "corner_history_api_v1_analysis_corner_history_get",
     "parameters": [
      {
@@ -8194,7 +9170,7 @@
   },
   "/api/v1/analysis/lap-sectors": {
    "get": {
-    "description": "Sector times of every lap of the SESSION this lap belongs to (same grouping as the Stint\nAnalyzer), the fastest DRIVEN sector of the session and of all the driver's valid laps on this\nlayout and car model \u2014 each with the lap it comes from \u2014 and this lap's potential per sector\n(its sector minus the best). The sum of best sectors is a calculated figure, labelled so.",
+    "description": "Sector times of every lap of the SESSION this lap belongs to (same grouping as the Stint\nAnalyzer), the fastest DRIVEN sector of the session and of all the driver's official laps on this\nlayout and car model \u2014 each with the lap it comes from \u2014 and this lap's potential per sector\n(its sector minus the best). The sum of best sectors is a calculated figure, labelled so.",
     "operationId": "lap_sectors_api_v1_analysis_lap_sectors_get",
     "parameters": [
      {
@@ -8701,6 +9677,25 @@
       }
      },
      {
+      "description": "V1.1: all (default), valid or invalid laps",
+      "in": "query",
+      "name": "validity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(all|valid|invalid)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.1: all (default), valid or invalid laps",
+       "title": "Validity"
+      }
+     },
+     {
       "in": "header",
       "name": "authorization",
       "required": false,
@@ -8765,7 +9760,7 @@
   },
   "/api/v1/analysis/theoretical-best": {
    "get": {
-    "description": "A driver's theoretical best on a layout with one car model: the sector-based ideal (best\nS1 + S2 + S3 of their VALID laps, the main figure since V1.0.5) and the finer figure over 10\u201325\nmini-sectors at the corners \u2014 per mini-sector the second-best time of the fastest laps (within\n1.5 % of the best, at most 10; server/analysis/lap_insights.py theoretical_best), shown as an upper\nbound. A CALCULATED figure: stretches of different laps, never driven as one lap.\n\nTrack conditions are not mixed silently: laps are grouped as dry / mixed /\nwet (share of the lap on a wet surface, server/analysis/lap_insights.py) or unknown (older laps\nwithout that signal). `conditions=auto` uses the group of the driver's fastest lap;\nevery other group is reported with its lap count, never folded in. `all` mixes them on\nrequest (and says so). Grip level and track temperature are reported as a spread.\n\nFrom the database only (the per-lap profiles are stored at upload), so it costs no\nfile reads. Another driver's figure uses their valid laps only, like everything else.",
+    "description": "A driver's theoretical best on a layout with one car model: the sector-based ideal (best\nS1 + S2 + S3 of their OFFICIAL laps, the main figure since V1.0.5) and the finer figure over 10\u201325\nmini-sectors at the corners \u2014 per mini-sector the second-best time of the fastest laps (within\n1.5 % of the best, at most 10; server/analysis/lap_insights.py theoretical_best), shown as an upper\nbound. A CALCULATED figure: stretches of different laps, never driven as one lap.\n\nTrack conditions are not mixed silently: laps are grouped as dry / mixed /\nwet (share of the lap on a wet surface, server/analysis/lap_insights.py) or unknown (older laps\nwithout that signal). `conditions=auto` uses the group of the driver's fastest lap;\nevery other group is reported with its lap count, never folded in. `all` mixes them on\nrequest (and says so). Grip level and track temperature are reported as a spread.\n\nFrom the database only (the per-lap profiles are stored at upload), so it costs no\nfile reads. Another driver's figure uses their valid laps only, like everything else.",
     "operationId": "theoretical_best_lap_api_v1_analysis_theoretical_best_get",
     "parameters": [
      {
@@ -8989,9 +9984,1127 @@
     ]
    }
   },
+  "/api/v1/auth/client/approve": {
+   "post": {
+    "description": "The conditions of POST /accounts/desktop-login: email confirmed, current terms accepted.",
+    "operationId": "client_approve_api_v1_auth_client_approve_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CodeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StatusResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Client Approve",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/client/deny": {
+   "post": {
+    "operationId": "client_deny_api_v1_auth_client_deny_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CodeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StatusResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Client Deny",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/client/lookup": {
+   "post": {
+    "operationId": "client_lookup_api_v1_auth_client_lookup_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CodeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClientLookupOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Client Lookup",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/client/poll": {
+   "post": {
+    "operationId": "client_poll_api_v1_auth_client_poll_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClientPollRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClientPollOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Client Poll",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/client/start": {
+   "post": {
+    "operationId": "client_start_api_v1_auth_client_start_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClientStartRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClientStartOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Client Start",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/identities": {
+   "get": {
+    "operationId": "my_identities_api_v1_auth_identities_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IdentitiesOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "My Identities",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/pending": {
+   "delete": {
+    "operationId": "leave_pending_api_v1_auth_pending_delete",
+    "parameters": [
+     {
+      "in": "cookie",
+      "name": "garage16_sign_in_pending",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Sign In Pending"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StatusResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Leave Pending",
+    "tags": [
+     "auth"
+    ]
+   },
+   "get": {
+    "operationId": "show_pending_api_v1_auth_pending_get",
+    "parameters": [
+     {
+      "in": "cookie",
+      "name": "garage16_sign_in_pending",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Sign In Pending"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PendingOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Show Pending",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/pending/code": {
+   "post": {
+    "operationId": "pending_code_api_v1_auth_pending_code_post",
+    "parameters": [
+     {
+      "in": "cookie",
+      "name": "garage16_sign_in_pending",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Sign In Pending"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CodeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PendingResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Pending Code",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/pending/link": {
+   "post": {
+    "description": "After signing in to the existing account the way he always did.",
+    "operationId": "pending_link_api_v1_auth_pending_link_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_sign_in_pending",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Sign In Pending"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PendingResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Pending Link",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/pending/send-code": {
+   "post": {
+    "operationId": "pending_send_code_api_v1_auth_pending_send_code_post",
+    "parameters": [
+     {
+      "in": "cookie",
+      "name": "garage16_sign_in_pending",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Sign In Pending"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PendingResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Pending Send Code",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/pending/signup": {
+   "post": {
+    "description": "The same conditions as POST /accounts/signup. With an email the service confirmed the account exists right away;\notherwise a code goes to the typed address first, and the answer is the same whether that has an account or not.",
+    "operationId": "pending_signup_api_v1_auth_pending_signup_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-registration-secret",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Registration-Secret"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_sign_in_pending",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Sign In Pending"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PendingSignupRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PendingResult"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Pending Signup",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/providers": {
+   "get": {
+    "operationId": "providers_api_v1_auth_providers_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProvidersOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Providers",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/{provider}/callback": {
+   "get": {
+    "operationId": "callback_api_v1_auth__provider__callback_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "provider",
+      "required": true,
+      "schema": {
+       "title": "Provider",
+       "type": "string"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_sign_in",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Sign In"
+      }
+     }
+    ],
+    "responses": {
+     "303": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Callback",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/{provider}/link": {
+   "delete": {
+    "description": "Also for a service that was switched off. Every other browser is signed out.",
+    "operationId": "unlink_provider_api_v1_auth__provider__link_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "provider",
+      "required": true,
+      "schema": {
+       "title": "Provider",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ProofRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StatusResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Unlink Provider",
+    "tags": [
+     "auth"
+    ]
+   },
+   "post": {
+    "description": "Needs the current password or a recent sign-in. The page then sends the browser to `url`.",
+    "operationId": "link_provider_api_v1_auth__provider__link_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "provider",
+      "required": true,
+      "schema": {
+       "title": "Provider",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProofRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ServiceAddressOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Link Provider",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/{provider}/reauth": {
+   "post": {
+    "description": "Instead of the password: sign in again at a linked service. Counts for ten minutes in this browser.",
+    "operationId": "prove_with_provider_api_v1_auth__provider__reauth_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "provider",
+      "required": true,
+      "schema": {
+       "title": "Provider",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProofRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ServiceAddressOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Prove With Provider",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/{provider}/start": {
+   "get": {
+    "operationId": "start_api_v1_auth__provider__start_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "provider",
+      "required": true,
+      "schema": {
+       "title": "Provider",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "return_to",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Return To"
+      }
+     }
+    ],
+    "responses": {
+     "303": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Start",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
   "/api/v1/circuits/cards": {
    "get": {
-    "description": "V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per\nlayout) \u2014 the outline (a small one, 240 points) and the signed-in driver's own best valid lap there.\n{\"tracks\": {track_name: {\"outline\": {...} | null, \"error\": str | null, \"status\": int | null,\n\"my_best\": lap row | null, \"my_class_bests\": {class: lap row}}}}. V1.0.7: my_class_bests is the driver's best OFFICIAL\nlap per class (what the class records are compared with; a lap held for review is not in it).",
+    "description": "V1.0.5: what the circuit cards need for several layouts in ONE answer (before: two requests per\nlayout) \u2014 the outline (a small one, 240 points) and the signed-in driver's own best official lap there.\n{\"tracks\": {track_name: {\"outline\": {...} | null, \"error\": str | null, \"status\": int | null,\n\"my_best\": lap row | null, \"my_class_bests\": {class: lap row}}}}. V1.0.7: my_class_bests is the driver's best OFFICIAL\nlap per class (what the class records are compared with; a lap held for review is not in it).",
     "operationId": "circuit_cards_api_v1_circuits_cards_get",
     "parameters": [
      {
@@ -9314,7 +11427,7 @@
   },
   "/api/v1/dashboard/sessions": {
    "get": {
-    "description": "Newest sessions first. The first page (offset 0) also carries the report of the newest session\nand the share state \u2014 the dashboard needs it, and the laps are read once.",
+    "description": "Newest sessions first. The first page (offset 0) also carries the report of the newest session\nand the share state \u2014 the dashboard needs it, and the laps are read once.\n\nV1.1: every lap carries the marks of server/laps/lap_marks.py. validity=valid|invalid: only sessions with such\nlaps, and only those in `laps`; figures, counts, key_lap_id and the report stay those of the whole session.",
     "operationId": "my_sessions_api_v1_dashboard_sessions_get",
     "parameters": [
      {
@@ -9338,6 +11451,25 @@
        "minimum": 0,
        "title": "Offset",
        "type": "integer"
+      }
+     },
+     {
+      "description": "V1.1: all (default), valid or invalid laps",
+      "in": "query",
+      "name": "validity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(all|valid|invalid)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.1: all (default), valid or invalid laps",
+       "title": "Validity"
       }
      },
      {
@@ -9481,6 +11613,74 @@
     "summary": "Lookup Driver By Display Name",
     "tags": [
      "drivers"
+    ]
+   }
+  },
+  "/api/v1/drivers/me/lap-counts": {
+   "get": {
+    "description": "Your uploaded laps per class, track and car in one query. valid + invalid + in_review + not_scored are\nall of them, counted as on the driver profile.",
+    "operationId": "lap_counts_api_v1_drivers_me_lap_counts_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Lap Counts Api V1 Drivers Me Lap Counts Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Lap Counts",
+    "tags": [
+     "training"
     ]
    }
   },
@@ -9657,6 +11857,25 @@
        "minimum": 0,
        "title": "Offset",
        "type": "integer"
+      }
+     },
+     {
+      "description": "V1.1: all (default), valid or invalid laps",
+      "in": "query",
+      "name": "validity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(all|valid|invalid)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.1: all (default), valid or invalid laps",
+       "title": "Validity"
       }
      },
      {
@@ -10347,6 +12566,25 @@
       }
      },
      {
+      "description": "V1.1: all (default), valid or invalid laps",
+      "in": "query",
+      "name": "validity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(all|valid|invalid)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.1: all (default), valid or invalid laps",
+       "title": "Validity"
+      }
+     },
+     {
       "in": "header",
       "name": "authorization",
       "required": false,
@@ -10416,6 +12654,25 @@
     "description": "V1.0.6 WP-3: what you have driven \u2014 [{track_name, car_model, session_type, laps}], one row per\ncombination, over ALL your laps (the lap picker's track and car filters offer older laps too).",
     "operationId": "my_lap_facets_api_v1_laps_facets_get",
     "parameters": [
+     {
+      "description": "V1.1: all (default), valid or invalid laps",
+      "in": "query",
+      "name": "validity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(all|valid|invalid)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.1: all (default), valid or invalid laps",
+       "title": "Validity"
+      }
+     },
      {
       "in": "header",
       "name": "authorization",
@@ -10731,7 +12988,7 @@
   },
   "/api/v1/laps/{lap_id}/analysis": {
    "get": {
-    "description": "A lap's header plus which catalog channels its file actually contains\n(laps recorded before V0.9.0 only have the basic ones).",
+    "description": "A lap's header plus which catalog channels its file actually contains\n(laps recorded before V0.9.0 only have the basic ones).\n\nV1.1 `telemetry`: {\"usable\": true, \"from_m\", \"to_m\"} \u2014 the stretch an incomplete lap covers \u2014 or {\"usable\": false,\n\"code\", \"message\"} when the views cannot draw it; the header (time, sectors, reasons) is there either way.",
     "operationId": "lap_info_api_v1_laps__lap_id__analysis_get",
     "parameters": [
      {
@@ -11205,6 +13462,25 @@
        "default": false,
        "title": "Valid Only",
        "type": "boolean"
+      }
+     },
+     {
+      "description": "V1.1: all (default), valid or invalid laps",
+      "in": "query",
+      "name": "validity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(all|valid|invalid)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.1: all (default), valid or invalid laps",
+       "title": "Validity"
       }
      },
      {
@@ -12251,6 +14527,155 @@
     ]
    }
   },
+  "/api/v1/overlays/references": {
+   "get": {
+    "description": "The laps the overlays may compare with on this track in this car. A source without one is null, `reasons` says why.",
+    "operationId": "overlay_references_api_v1_overlays_references_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "track_name",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "title": "Track Name",
+       "type": "string"
+      }
+     },
+     {
+      "description": "LMU's vehicle name",
+      "in": "query",
+      "name": "car_name",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "LMU's vehicle name",
+       "maxLength": 120,
+       "title": "Car Name",
+       "type": "string"
+      }
+     },
+     {
+      "description": "LMU's veh_filename, as in the upload's car_model",
+      "in": "query",
+      "name": "veh_file",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 100,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "LMU's veh_filename, as in the upload's car_model",
+       "title": "Veh File"
+      }
+     },
+     {
+      "description": "LMU's model name, as in the upload",
+      "in": "query",
+      "name": "vehicle_model",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 100,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "LMU's model name, as in the upload",
+       "title": "Vehicle Model"
+      }
+     },
+     {
+      "description": "LMU's vehicle class",
+      "in": "query",
+      "name": "vehicle_class",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 64,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "LMU's vehicle class",
+       "title": "Vehicle Class"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Overlay References Api V1 Overlays References Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Overlay References",
+    "tags": [
+     "overlays"
+    ]
+   }
+  },
   "/api/v1/public/activity": {
    "get": {
     "description": "Most recent valid laps platform-wide, newest first \u2014 the landing\npage's \"recent activity\" section. Deliberately simple: no\nper-driver dedup, no filtering by class/car \u2014 just what's actually\nbeen happening lately, same spirit as a team's activity console but\nacross the whole platform instead of one team.",
@@ -13197,6 +15622,118 @@
     ]
    }
   },
+  "/api/v1/public/reference-times": {
+   "get": {
+    "description": "The references of one track (LMU's track string, layout included), one per class; `car_class` for one only.",
+    "operationId": "reference_times_api_v1_public_reference_times_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "track_name",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "title": "Track Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "car_class",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 64,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Car Class"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReferenceTimesOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reference Times",
+    "tags": [
+     "references"
+    ]
+   }
+  },
+  "/api/v1/public/reference-times/tracks": {
+   "get": {
+    "description": "The same for several tracks at once (`track_name` repeated, at most 50): the dashboard shows all of a driver's tracks.",
+    "operationId": "reference_times_of_tracks_api_v1_public_reference_times_tracks_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "track_name",
+      "required": true,
+      "schema": {
+       "items": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+       },
+       "maxItems": 50,
+       "minItems": 1,
+       "title": "Track Name",
+       "type": "array"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReferenceTimesOfTracksOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reference Times Of Tracks",
+    "tags": [
+     "references"
+    ]
+   }
+  },
   "/api/v1/public/stats": {
    "get": {
     "description": "Official laps, drivers with an official lap, tracks, and the newest track records (per track and\nclass) \u2014 for the start page, so it says something even before the first session of the day \u2014 and\nthe footer's server version and links (GitHub releases, Discord invitation).",
@@ -13262,6 +15799,262 @@
     "summary": "Team By Slug",
     "tags": [
      "pages"
+    ]
+   }
+  },
+  "/api/v1/reference-laps": {
+   "delete": {
+    "operationId": "delete_reference_lap_api_v1_reference_laps_delete",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "track_name",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "title": "Track Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "car_model",
+      "required": true,
+      "schema": {
+       "maxLength": 120,
+       "minLength": 1,
+       "title": "Car Model",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Reference Lap",
+    "tags": [
+     "training"
+    ]
+   },
+   "get": {
+    "description": "Your reference laps, optionally only for one track and/or car model.",
+    "operationId": "get_reference_laps_api_v1_reference_laps_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "track_name",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 200,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Track Name"
+      }
+     },
+     {
+      "in": "query",
+      "name": "car_model",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 120,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Car Model"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Reference Laps Api V1 Reference Laps Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Reference Laps",
+    "tags": [
+     "training"
+    ]
+   },
+   "put": {
+    "description": "Keeps this lap as your reference for its track and car model (replaces the one there).",
+    "operationId": "put_reference_lap_api_v1_reference_laps_put",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReferenceIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Put Reference Lap Api V1 Reference Laps Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Reference Lap",
+    "tags": [
+     "training"
     ]
    }
   },
@@ -13765,7 +16558,7 @@
   },
   "/api/v1/stints/sessions": {
    "get": {
-    "description": "The sessions of a driver (you, or a team mate: valid laps only), newest first, each with\nthe id of its last lap (the key to open it), and the drivers you may look at.\n\nV1.0.6: without session_kind / before_id / facets the answer is as before plus has_more and\nnext_before_id (older sessions exist; pass next_before_id as before_id for them). The filters\n(track_name, car_model, session_kind) act in the database, so they find sessions of any age;\nfacets=true adds \"facets\": [{track_name, car_model, session_type, laps}] of ALL the driver's laps.",
+    "description": "The sessions of a driver (you, or a team mate: valid laps only), newest first, each with\nthe id of its last lap (the key to open it), and the drivers you may look at.\n\nV1.0.6: without session_kind / before_id / facets the answer is as before plus has_more and\nnext_before_id (older sessions exist; pass next_before_id as before_id for them). The filters\n(track_name, car_model, session_kind) act in the database, so they find sessions of any age;\nfacets=true adds \"facets\": [{track_name, car_model, session_type, laps}] of ALL the driver's laps.\n\nV1.1 validity=valid|invalid: only sessions with such laps, and of each only those laps in `laps`; the session's\nfigures, lap_count and valid_count stay those of the whole session. Your own laps carry the marks of\nserver/laps/lap_marks.py (is_valid, review_status, lap_time_source, counts, reasons).",
     "operationId": "stint_sessions_api_v1_stints_sessions_get",
     "parameters": [
      {
@@ -13898,6 +16691,25 @@
        ],
        "description": "V1.0.7: only sessions up to this day (UTC) and the one after it",
        "title": "Until Day"
+      }
+     },
+     {
+      "description": "V1.1: all (default), valid or invalid laps",
+      "in": "query",
+      "name": "validity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^(all|valid|invalid)$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "V1.1: all (default), valid or invalid laps",
+       "title": "Validity"
       }
      },
      {

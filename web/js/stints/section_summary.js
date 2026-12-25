@@ -5,6 +5,7 @@
 // than the scatter of the laps, a slope significant; otherwise it is left out, never guessed.
 
 import { el } from "../core/format.js";
+import { levelText, loadReferences, paceLevel, patchText, percentText, referenceTime, sourceNote } from "../core/references.js";
 import { t } from "../core/i18n.js";
 import * as S from "./stats.js";
 import { ciText, dash, f, fin, lapTime, signed, slopeText, stat } from "./ui.js";
@@ -64,11 +65,34 @@ export function sessionSummary(data, clean, { window = 5 } = {}) {
   return { figures, statements: statements.slice(0, 3), pace: p };
 }
 
+// V1.1: the median of the clean laps against the race pace of Ohne Speed — "Good, 0.9 s to Competitive". The
+// slot stays empty without a median or a reference for this track and class.
+export async function showPaceReference(slot, data, pace) {
+  if (!pace || !(pace.median > 0) || !data.car_class) return;
+  const refs = await loadReferences(data.track_name);
+  const ref = refs && refs.byClass[data.car_class];
+  const level = paceLevel(pace.median, ref);
+  if (!level) return;
+  slot.appendChild(el("div", { class: "ref-block" }, [
+    el("p", { class: "ref-line" }, [`${t("Race pace")}: `, el("strong", {}, levelText(level))]),
+    el("p", { class: "ref-source" }, [
+      t("Median of the clean laps {0} = {1} of the 100% race pace ({2})", [lapTime(pace.median), percentText((pace.median / ref.race_pace[0].lap_time) * 100), referenceTime(ref.race_pace[0].lap_time)]),
+      ` · ${patchText(ref)}`,
+      ref.calculated ? ` · ${t("calculated reference, not driven")}` : null,
+      ` · ${t("The level only means something at a consistent pace.")}`,
+    ]),
+    sourceNote(refs.source, [ref]),
+  ]));
+}
+
 export function summaryCard(data, clean, state) {
-  const { figures, statements } = sessionSummary(data, clean, { window: state.window });
+  const { figures, statements, pace } = sessionSummary(data, clean, { window: state.window });
+  const reference = el("div", { class: "stint-summary__reference" });
+  showPaceReference(reference, data, pace);
   return el("section", { class: "card stint-card stint-summary", id: "stint-summary" }, [
     el("h2", { class: "stint-card__title" }, t("Overview")),
     el("div", { class: "sess__stats stint-summary__figures" }, figures.map((x) => stat(x.label, x.value, x.title))),
+    reference,
     statements.length ? el("ul", { class: "stint-summary__points" }, statements.map((x) => el("li", {}, x))) : null,
   ]);
 }

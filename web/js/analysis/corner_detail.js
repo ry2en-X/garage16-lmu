@@ -15,6 +15,7 @@ import { formatDelta, formatMetres, LAP_COLORS } from "./model.js";
 import { helpNote } from "./help.js";
 import { locale, t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { lapBadge, lapTimeNode } from "../core/lap_mark.js";
 
 const noop = () => {};
 const num = (v) => v !== null && v !== undefined && Number.isFinite(v);
@@ -327,8 +328,8 @@ export function renderSectors(widget, ctx) {
     const best = res.session_best;
     const isBest = (i, lapId) => best && best[i] && best[i].lap_id === lapId;
     const rows = (res.laps || []).map((lap) => el("tr", { class: lap.id === res.lap_id ? "lsectors__this" : (lap.is_valid ? "" : "lsectors__invalid") }, [
-      el("td", {}, el("a", { href: link.analysis({ a: lap.id }) }, t("lap #{0}", [lap.lap_number]))),
-      el("td", {}, formatLapTime(lap.lap_time)),
+      el("td", {}, [el("a", { href: link.analysis({ a: lap.id }) }, t("lap #{0}", [lap.lap_number])), " ", lapBadge(lap)]),
+      el("td", {}, lapTimeNode(lap)),
       ...[0, 1, 2].map((i) => el("td", { class: isBest(i, lap.id) ? "lsectors__best" : "" }, Array.isArray(lap.sector_times) && lap.sector_times[i] > 0 ? lap.sector_times[i].toFixed(3) : "—")),
     ]));
     body.appendChild(el("div", { class: "cdetail__wrap" }, el("table", { class: "cdetail__table" }, [

@@ -105,7 +105,7 @@ def _frame(lap_number, lap_dist, t, *, flag=2, invalidated=0, steps=0):
         lap_invalidated=invalidated, track_limits_steps=steps,
     )
     scoring = SimpleNamespace(
-        lap_dist=lap_dist, in_pits=False, count_lap_flag=flag, last_lap_time=90.0, last_sector1=30.0,
+        lap_dist=lap_dist, in_pits=False, count_lap_flag=flag, last_lap_time=90.0 if lap_number > 1 else 91.0, last_sector1=30.0,
         last_sector2=60.0, vehicle_class=b"Hyper", veh_filename=b"397_25_499P", path_lateral=0.5, track_edge=6.0,
         num_penalties=0,
     )

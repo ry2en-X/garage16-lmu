@@ -14,8 +14,9 @@ import { ink } from "../core/theme.js";
 import { el } from "../core/format.js";
 import {
   distanceAt, divergingColor, fitView, formatChannelValue, formatDelta, indexForDistance, LAP_COLORS,
-  nearestIndex, normalizeForColor, rampColor,
+  nearestIndex, normalizeForColor, rampColor, formatMetres, lapName,
 } from "./model.js";
+import { reasonText } from "../core/lap_mark.js";
 import { coalesce, cssVar, fitCanvas, onResize } from "./charts.js";
 import { bindTouchGestures } from "./touch.js";
 
@@ -108,7 +109,13 @@ export function createTrackMap(state, opts = {}) {
   const select = el("select", { id: "mapColorMode" }, modes.map(([value, label]) => el("option", { value }, label)));
   select.value = defaultMode;
   const controls = el("div", { class: "trackmap__controls" }, [el("label", { for: "mapColorMode" }, t("Colour by")), select]);
-  const element = el("div", { class: "trackmap" }, [controls, canvas, legendBar]);
+  // V1.1: the known places where a lap that does not count lost it, drawn on its line and named below the map
+  const places = opts.marks || [];
+  const placeList = places.length ? el("ul", { class: "trackmap__places" }, places.map((p) => el("li", { "data-side": p.side }, [
+    el("span", { class: `lapmark lapmark--${p.review ? "review" : "invalid"}` }, p.review ? "?" : "✕"),
+    ` ${lapName(p.side)}: ${reasonText(p.reason)} (${formatMetres(p.at)})`,
+  ]))) : null;
+  const element = el("div", { class: "trackmap" }, [controls, canvas, legendBar, placeList]);
 
   let mode = defaultMode;
   let colored = colorsForMode(data, mode);
@@ -215,6 +222,28 @@ export function createTrackMap(state, opts = {}) {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    }
+    // V1.1: the stretch of a lap that does not count, then its sign
+    for (const p of places) {
+      const xs = p.side === "b" && xsB ? xsB : mainXs;
+      const ys = p.side === "b" && ysB ? ysB : mainYs;
+      const from = indexForDistance(data.grid, p.at);
+      const to = Math.max(indexForDistance(data.grid, p.until), from);
+      if (xs[from] === null || xs[from] === undefined || ys[from] === null) continue;
+      ctx.strokeStyle = cssVar(p.review ? "--warn" : "--bad", "#E5484D");
+      ctx.lineWidth = 7;
+      strokePath(ctx, xs.slice(from, to + 1), ys.slice(from, to + 1));
+      const px = view.toX(xs[from]);
+      const py = view.toY(ys[from]);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.beginPath();
+      ctx.arc(px, py, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = cssVar("--on-signal", "#14171A");
+      ctx.font = "600 11px 'IBM Plex Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(p.review ? "?" : "✕", px, py);
     }
     return true;
 

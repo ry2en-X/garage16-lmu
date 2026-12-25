@@ -71,6 +71,7 @@ export const link = {
       return withQuery(`/analysis/${p.a}`, extra);
     }
     if (p.b) return withQuery("/analysis", { b: p.b, ...extra });   // only Lap 2 chosen: pick Lap 1
+    if (!p.quick && p.validity) return withQuery("/analysis", { validity: p.validity });   // V1.1: the lap picker, filtered
     if (p.quick) {
       const against = p.scope === "class" && p.quick === "wr" ? CLASS_BEST : (REFERENCE_SLUGS[p.quick] || p.quick);
       const where = [p.track && slugify(p.track), p.track && p.model && slugify(p.model)].filter(Boolean);
@@ -80,9 +81,9 @@ export const link = {
   },
 
   // { lap } one session by a lap of it, { track, date[, n] } a session by place and day, { driver } a
-  // team mate's sessions, { compare } a lap compared in the session
+  // team mate's sessions, { compare } a lap compared in the session, { validity } "valid" | "invalid" laps only
   stints(p = {}) {
-    const extra = { driver: p.driver, compare: p.compare };
+    const extra = { driver: p.driver, compare: p.compare, validity: p.validity };
     if (p.lap) return withQuery(`/stints/lap/${p.lap}`, extra);
     if (p.track && p.date) return withQuery(`/stints/${slugify(p.track)}/${p.date}${p.n > 1 ? `-${p.n}` : ""}`, extra);
     return withQuery("/stints", extra);

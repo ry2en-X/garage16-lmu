@@ -14,6 +14,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -168,6 +169,7 @@ class Lap(Base):
     # NULL (nothing to review) | "pending" | "cleared" | "invalidated"
     # | "held" (REVIEW: stored, not official until an admin clears it)
     #         | "quarantined" (the file failed its integrity check — server/laps/integrity.py)
+    #         | "not_scored" (V1.1: left the track and no best, so nobody has to look — server/laps/scoring.py)
     # "pending" keeps its V0.9.3 meaning (counts provisionally) for laps judged before V0.9.9.
     review_status = Column(String, nullable=True, index=True)
     # Compact per-lap figures computed once at upload (server/analysis/lap_insights.py):
@@ -188,6 +190,11 @@ class Lap(Base):
     # needs the same spot in several laps. NULL = not computed yet (older laps until the figures refresh
     # has been through them, a file without wheel-slip channels); [] = computed, nothing locked.
     lock_spots = Column(JSON(none_as_null=True), nullable=True)
+    # V1.1: "measured" = LMU gave no time, lap_time was measured from the recording by the client; such a lap is never
+    # valid (server/laps/lap_check.py). NULL or "lmu" = LMU's own time.
+    lap_time_source = Column(String(16), nullable=True)
+    # V1.1: the number LMU reports as its version (SharedMemoryGeneric.gameVersion). NULL = unknown (older clients).
+    game_version = Column(Integer, nullable=True)
 
     telemetry_hash = Column(String, nullable=False, index=True)
     telemetry_path = Column(String, nullable=False)
@@ -278,6 +285,8 @@ class LinkCode(Base):
     created_at = Column(DateTime, default=_utcnow)
     expires_at = Column(DateTime, nullable=False)
     used_at = Column(DateTime, nullable=True)
+    # V1.1: the driver signs in with this Discord account; only it may use the code (one Discord id per driver)
+    discord_user_id = Column(String, nullable=True)
 
 
 class Session(Base):
@@ -302,8 +311,83 @@ class Session(Base):
     # Best-effort, display-only (account "Sessions" list) — never used for
     # any security decision (trivially spoofable by the client).
     user_agent = Column(String, nullable=True)
+    # V1.1: when the driver last proved who he is in this browser (password or sign-in service). Asked for before
+    # sign-in methods are changed (server/accounts/identities.py require_proof). NULL: a window of the desktop app.
+    reauth_at = Column(DateTime, nullable=True)
 
     driver = relationship("Driver")
+
+
+class DriverIdentity(Base):
+    """V1.1: an account at Google, Discord or Steam that signs a driver in (server/accounts/identities.py).
+    `subject` is the service's fixed user id (Google `sub`, Discord id, SteamID), never an email. One account belongs
+    to one driver, and a driver has one account per service. No token of a service is ever stored.
+    drivers.discord_user_id (the bot's /link) is something else and signs nobody in."""
+
+    __tablename__ = "driver_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "subject", name="uq_identity_subject"),
+        UniqueConstraint("driver_id", "provider", name="uq_identity_driver_provider"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False)
+    provider = Column(String(16), nullable=False)       # google | discord | steam
+    subject = Column(String(255), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+    last_used_at = Column(DateTime, nullable=True)
+
+
+class SignInFlow(Base):
+    """V1.1: a sign-in at a service that is under way, for minutes only (identities.sweep removes old rows).
+    kind "start": the browser was sent to the service; token_hash is the hash of `state`, browser_hash that of the
+    cookie that must come back with it. kind "pending": the service confirmed who it is, but there is no account yet
+    (or one with the same email); token_hash is the hash of that browser's cookie. Every secret only as a hash."""
+
+    __tablename__ = "sign_in_flows"
+
+    id = Column(Integer, primary_key=True)
+    kind = Column(String(8), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    browser_hash = Column(String(64), nullable=True)
+    provider = Column(String(16), nullable=False)
+    purpose = Column(String(8), nullable=False)         # login | link | reauth
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=True, index=True)
+    session_hash = Column(String(64), nullable=True)
+    return_to = Column(String(300), nullable=True)
+    subject = Column(String(255), nullable=True)
+    email = Column(String(254), nullable=True)
+    email_verified = Column(Boolean, nullable=False, default=False)     # by the service or by the emailed code
+    display_name = Column(String(60), nullable=True)
+    terms_version = Column(String(32), nullable=True)   # accepted in the form, kept until the code is entered
+    # the emailed code, the address it went to and the account that had this address then (driver_id; none: a new one).
+    # It counts only while both are still so.
+    code_hash = Column(String(64), nullable=True)
+    code_email = Column(String(254), nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    nonce_hash = Column(String(64), nullable=True, unique=True)         # Steam's response_nonce: once
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    used_at = Column(DateTime, nullable=True)
+
+
+class ClientSignIn(Base):
+    """V1.1: the desktop client's "sign in in the browser" (server/accounts/client_sign_in.py). The client keeps the
+    poll token, the driver sees and confirms the short code. Both only as a hash, valid for minutes, used once."""
+
+    __tablename__ = "client_sign_ins"
+
+    id = Column(Integer, primary_key=True)
+    code_hash = Column(String(64), nullable=False, unique=True)
+    poll_hash = Column(String(64), nullable=False, unique=True)
+    device_name = Column(String(80), nullable=False)
+    client_version = Column(String(32), nullable=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    approved_at = Column(DateTime, nullable=True)
+    denied_at = Column(DateTime, nullable=True)
+    used_at = Column(DateTime, nullable=True)
 
 
 class DeviceToken(Base):
@@ -449,6 +533,8 @@ class PasswordResetToken(Base):
     driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, index=True)
     created_at = Column(DateTime, default=_utcnow)
     expires_at = Column(DateTime, nullable=False)
+    # V1.1: the address the link went to; it ends when the account gets another one. NULL: made before V1.1
+    email = Column(String, nullable=True)
     used_at = Column(DateTime, nullable=True)
 
     driver = relationship("Driver")
@@ -718,3 +804,40 @@ class TrackGoal(Base):
     start_time = Column(Float, nullable=True)
     created_at = Column(DateTime, default=_utcnow)
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class ReferenceLap(Base):
+    """V1.1: the lap a driver keeps as his reference for one track layout and car model (laps.car_model, else
+    laps.car_name). The row stays when the lap is deleted (lap_id NULL), so the pages can say so. It holds
+    nothing of another driver but that lap's id."""
+
+    __tablename__ = "reference_laps"
+    __table_args__ = (UniqueConstraint("driver_id", "track_name", "car_model", name="uq_reference_lap"),)
+
+    id = Column(Integer, primary_key=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, index=True)
+    track_name = Column(String, nullable=False)
+    car_model = Column(String, nullable=False)
+    lap_id = Column(Integer, ForeignKey("laps.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class ReferenceTime(Base):
+    """V1.1: a reference lap time from outside (server/references/ohne_speed.py). Never a record and never part of
+    a ranking. `track_key` is the fixed key of that module, `pace` the race pace for 100 to 107 % (8 times)."""
+
+    __tablename__ = "reference_times"
+    __table_args__ = (UniqueConstraint("source", "car_class", "track_key", name="uq_reference_time"),)
+
+    id = Column(Integer, primary_key=True)
+    source = Column(String(32), nullable=False)
+    car_class = Column(String(64), nullable=False)
+    track_key = Column(String(64), nullable=False)
+    track_label = Column(String(80), nullable=False)
+    patch = Column(String(16), nullable=True)
+    hotlap = Column(Float, nullable=True)
+    pace = Column(JSON, nullable=False)
+    calculated = Column(Boolean, nullable=False, default=False)
+    sheet_date = Column(Date, nullable=True)
+    fetched_at = Column(DateTime, nullable=False)

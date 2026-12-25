@@ -1,6 +1,8 @@
 // pages/account.js — signed-out: registration/restore form (auth.js).
 // signed-in (V1.0.9): a short overview (email confirmed, PCs connected, Discord linked — what is
 // missing leads to its section), then Profile, My PCs, Connections, Security, Data and privacy.
+// V1.1: unfinished sign-ins with a service and a PC asking to connect come first (account_signin.js), the ways to
+// sign in are part of Security (account_ways.js).
 // Every section loads on its own: a failed request shows its error there and nowhere else.
 
 import { api } from "../core/api.js";
@@ -12,6 +14,10 @@ import { renderLlmCard } from "./account_llm.js";
 import { locale, t } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import { navigate } from "../core/router.js";
+import { concealPasswords, passwordField } from "../core/password_field.js";
+import { errorText, problemText, providerName, readArrival, clientAsks } from "../core/sign_in.js";
+import { renderConnect, renderPending } from "./account_signin.js";
+import { createWaysCard, reauthPrompt } from "./account_ways.js";
 // jump marks: /account#<id> opens and shows that part (old links: #accountAdvanced, #accountData)
 const MARKS = ["accountProfile", "accountPcs", "accountConnections", "accountSecurity", "accountData",
   "accountAdvanced", "devicesCard", "llmCard", "verifyBanner"];
@@ -85,9 +91,36 @@ function buildOverview(page, session) {
   return { card, name, signOutBtn, publicLink, set };
 }
 
+// Back from Google, Discord or Steam: the browser has the session cookie, the page does not know it yet.
+async function arriveSignedIn(container) {
+  container.appendChild(loading());
+  let who;
+  try {
+    who = await api.cookieWhoami();
+  } catch {
+    container.replaceChildren();
+    renderAuth(container, { error: "" });
+    return;
+  }
+  store.setSession({ driverId: who.driver_id, displayName: who.display_name, viaCookie: true });
+  if (clientAsks()) return navigate("/account", { replace: true });
+  try {
+    const pending = await api.authPending();      // signed in with one service to link another one
+    if (pending.stage === "existing_account") {
+      return navigate(`/account?auth=pending&provider=${encodeURIComponent(pending.provider)}`, { replace: true });
+    }
+  } catch { /* nothing waiting */ }
+  return navigate(who.email_verified === false ? "/account" : "/dashboard", { replace: true });
+}
+
 export async function renderAccount(container) {
+  const arrival = readArrival();
+  if (arrival.auth === "signed_in") {
+    await arriveSignedIn(container);
+    return;
+  }
   if (!store.isSignedIn()) {
-    renderAuth(container);
+    renderAuth(container, arrival);
     return;
   }
 
@@ -96,6 +129,20 @@ export async function renderAccount(container) {
   container.appendChild(page);
   page.appendChild(el("h1", {}, t("Account")));
   page.appendChild(el("p", { class: "subtitle" }, t("Your profile, PCs, connections and data.")));
+
+  if (arrival.error !== null) page.appendChild(notice("error", errorText(arrival.error, arrival.provider)));
+  if (arrival.auth === "linked") page.appendChild(notice("success", t("{0} is now linked.", [providerName(arrival.provider)])));
+  if (arrival.auth === "proven") page.appendChild(notice("success", t("Confirmed. For the next ten minutes you can do what needed it.")));
+  if (clientAsks()) {
+    const box = el("div");
+    page.appendChild(box);
+    renderConnect(box);
+  }
+  if (arrival.auth === "pending") {
+    const box = el("div");
+    page.appendChild(box);
+    renderPending(box);
+  }
 
   const overview = buildOverview(page, session);
   page.appendChild(overview.card);
@@ -232,14 +279,9 @@ export async function renderAccount(container) {
     el("label", { for: "pwEmail" }, t("Email")),
     el("input", { id: "pwEmail", type: "email", autocomplete: "email" }),
   ]);
-  const pwCurrentField = el("div", { class: "field" }, [
-    el("label", { for: "pwCurrent" }, t("Current password (leave blank if you've never set one)")),
-    el("input", { id: "pwCurrent", type: "password", autocomplete: "current-password" }),
-  ]);
-  const pwNewField = el("div", { class: "field" }, [
-    el("label", { for: "pwNew" }, t("New password (min. 10 characters)")),
-    el("input", { id: "pwNew", type: "password", autocomplete: "new-password", "aria-describedby": "pwHint" }),
-  ]);
+  const pwCurrentField = passwordField("pwCurrent", t("Current password (leave blank if you've never set one)"), { autocomplete: "current-password" });
+  const pwNewField = passwordField("pwNew", t("New password (min. 10 characters)"), { autocomplete: "new-password", "aria-describedby": "pwHint" });
+  const ways = createWaysCard({ onPasswordJump: () => reveal(page, "accountProfile", { focus: true }) });
   const pwSaveBtn = el("button", { class: "btn btn--ghost", type: "submit" }, t("Save"));
   const pwOut = output();
   const savePassword = async () => {
@@ -247,6 +289,7 @@ export async function renderAccount(container) {
     const currentPassword = pwCurrentField.querySelector("input").value;
     const newPassword = pwNewField.querySelector("input").value;
     if (!address || !newPassword) return;
+    concealPasswords(pwCard);
     pwSaveBtn.disabled = true;
     pwOut.innerHTML = "";
     try {
@@ -255,9 +298,12 @@ export async function renderAccount(container) {
       if (currentPassword) pwOut.appendChild(notice("success", t("Your other browsers were signed out. Connected PCs stay connected.")));
       pwCurrentField.querySelector("input").value = "";
       pwNewField.querySelector("input").value = "";
-      await Promise.all([loadVerificationStatus(), loadSessions()]);   // other sign-ins have ended
+      await Promise.all([loadVerificationStatus(), loadSessions(), ways.load()]);   // other sign-ins have ended
     } catch (err) {
-      pwOut.appendChild(notice("error", err.message));
+      if (err.code === "reauth_required") {
+        reauthPrompt(pwOut, ways.state, "/account?auth=proven#accountProfile",
+          t("Confirm that it is you first, then save the password again."));
+      } else pwOut.appendChild(notice("error", err.code === "wrong_password" ? problemText(err) : err.message));
     } finally {
       pwSaveBtn.disabled = false;
     }
@@ -419,9 +465,8 @@ export async function renderAccount(container) {
   // ------------------------------------------------------------------ security: this account's web sign-ins
   const sessionsCard = el("div", { class: "card" });
   sessionsCard.appendChild(el("h3", {}, t("Where you are signed in")));
-  sessionsCard.appendChild(
-    el("p", { class: "subtitle" }, t("Browsers/devices currently signed in with your email and password."))
-  );
+  const sessionsIntro = el("p", { class: "subtitle" }, t("Browsers/devices currently signed in with your email and password."));
+  sessionsCard.appendChild(sessionsIntro);
   const sessionsBox = el("div", {}, loading());
   const logoutAllBtn = el("button", { class: "btn btn--ghost account-signout-all", type: "button" }, t("Sign out everywhere"));
   const sessionsOut = output();
@@ -477,7 +522,9 @@ export async function renderAccount(container) {
   sessionsCard.appendChild(sessionsBox);
   sessionsCard.appendChild(logoutAllBtn);
   sessionsCard.appendChild(sessionsOut);
-  page.appendChild(section("accountSecurity", t("Security"), [sessionsCard]));
+  page.appendChild(section("accountSecurity", t("Security"), [ways.card, sessionsCard]));
+  // with services there are sessions that came in without a password
+  ways.onShown = () => { sessionsIntro.textContent = t("Browsers/devices currently signed in to your account."); };
 
   // ------------------------------------------------------------------ data and privacy, at the very bottom
   const privacyCard = el("div", { class: "card" });
@@ -513,7 +560,15 @@ export async function renderAccount(container) {
 
   const deleteBtn = el("button", { class: "btn btn--danger", type: "button" }, t("Delete account"));
   const deleteOut = output();
+  const confirmDelete = () => reauthPrompt(deleteOut, ways.state, "/account?auth=proven#accountData",
+    t("Confirm that it is you first, then press Delete account again."));
   deleteBtn.addEventListener("click", async () => {
+    // an account without a password: a fresh sign-in at its service first (the server insists on it, too)
+    const state = ways.state;
+    if (state && !state.has_password && !state.proven && state.linked.length) {
+      confirmDelete();
+      return;
+    }
     if (
       !window.confirm(
         t("This permanently deletes your driver profile, every lap you've uploaded, team memberships, and your Discord link. There is no undo. Continue?")
@@ -528,7 +583,8 @@ export async function renderAccount(container) {
       store.signOut();
       navigate("/leaderboard");
     } catch (err) {
-      deleteOut.appendChild(el("div", { class: "notice notice--error" }, err.message));
+      if (err.code === "reauth_required") confirmDelete();
+      else deleteOut.appendChild(el("div", { class: "notice notice--error" }, err.message));
       deleteBtn.disabled = false;
     }
   });
@@ -553,6 +609,7 @@ export async function renderAccount(container) {
     renderDiscordCard(discordCard, showDiscord),
     renderLlmCard(llmCard),
     loadSessions(),
+    ways.load(),
   ];
   await Promise.allSettled(jobs.map((job) => job.finally(keepMark)));
   events.forEach((name) => window.removeEventListener(name, release));

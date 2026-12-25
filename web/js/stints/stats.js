@@ -22,9 +22,9 @@ export const MIN_DEGRADATION_LAPS = 4;
 export const MIN_SEPARATION_LAPS = 8;
 export const MIN_WEAR_LAPS = 4;
 export const DEFAULT_OUTLIER_PCT = 107;
-export const NOT_CLEAN_DEFAULT = ["invalid", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "outlier"];
+export const NOT_CLEAN_DEFAULT = ["invalid", "not_counted", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "outlier"];
 // the flags a user can switch in the filter (outlier is a threshold, not a switch)
-export const SWITCHABLE_FLAGS = ["invalid", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "wet", "damage"];
+export const SWITCHABLE_FLAGS = ["invalid", "not_counted", "outlap", "inlap", "pit_stop", "traffic", "blue_flag", "race_start", "wet", "damage"];
 const COLLINEAR_R = 0.9;
 
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
@@ -424,7 +424,7 @@ export function stateCorrelations(laps, clean) {
 export function trafficSummary(laps, clean) {
   const ref = median(laps.filter((l) => clean.has(l.id)).map((l) => l.lap_time));
   const traffic = laps.filter((l) => (l.flags || []).includes("traffic") && finite(l.lap_time)
-    && !(l.flags || []).some((f) => ["invalid", "inlap", "outlap", "pit_stop"].includes(f)));
+    && !(l.flags || []).some((f) => ["invalid", "not_counted", "inlap", "outlap", "pit_stop"].includes(f)));
   const blue = laps.filter((l) => (l.flags || []).includes("blue_flag"));
   return {
     traffic_laps: traffic.length,

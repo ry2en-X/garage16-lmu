@@ -21,6 +21,13 @@ from tests.helpers.v093 import headers, register
 
 # What anybody may call without signing in — and why.
 PUBLIC = {
+    # V1.1: signing in with a service. The pending ones work only with the cookie of the browser that is signing in,
+    # /poll only with the client's own token
+    ("GET", "/api/v1/auth/providers"),
+    ("GET", "/api/v1/auth/{provider}/start"), ("GET", "/api/v1/auth/{provider}/callback"),
+    ("GET", "/api/v1/auth/pending"), ("DELETE", "/api/v1/auth/pending"), ("POST", "/api/v1/auth/pending/signup"),
+    ("POST", "/api/v1/auth/pending/send-code"), ("POST", "/api/v1/auth/pending/code"),
+    ("POST", "/api/v1/auth/client/start"), ("POST", "/api/v1/auth/client/poll"),
     ("GET", "/health"),                                           # reverse proxy / orchestrator check
     ("GET", "/health/live"),                                      # Liveness (process answers)
     ("GET", "/health/ready"),                                     # Readiness (DB, storage) — no details
@@ -39,6 +46,8 @@ PUBLIC = {
     ("GET", "/api/v1/public/catalog/venues"),
     ("GET", "/api/v1/public/analysis/channels"),                  # the channel catalog (no lap data)
     ("GET", "/api/v1/public/circuits"),                           # the circuit library (layouts, no laps)
+    ("GET", "/api/v1/public/reference-times/tracks"),             # V1.1: the same for several tracks
+    ("GET", "/api/v1/public/reference-times"),                    # V1.1: reference times of Ohne Speed (no driver data)
     ("GET", "/api/v1/public/drivers/{driver_id}"),                # a driver's public profile
     ("GET", "/api/v1/public/drivers/by-slug/{slug}"),             # /driver/<name> -> id
     ("GET", "/api/v1/public/drivers/{driver_id}/progress"),       # V1.0.3: best lap per day (valid laps only)

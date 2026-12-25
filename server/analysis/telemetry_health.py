@@ -112,6 +112,9 @@ def file_health(path: Path, lap_time: Optional[float]) -> dict:
                          worst_share=worst_nan, by_channel={c: round(s, 4) for c, s in nan_share.items() if s > 0}))
 
     finite_t = t[np.isfinite(t)]
+    if len(finite_t) < 10:           # V1.1: no usable time at all was a 500
+        checks.append(_check("samples", "bad", rows=n))
+        return {"version": HEALTH_VERSION, "checks": checks}
     dt = np.diff(finite_t)
     frames = int(np.sum(dt > 1e-9)) + 1
     duration = float(finite_t[-1] - finite_t[0]) if len(finite_t) > 1 else 0.0

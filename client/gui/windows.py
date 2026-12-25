@@ -30,9 +30,10 @@ _FR_PRIVATE = 0x10
 _SPI_GETCLIENTAREAANIMATION = 0x1042
 _WM_NCACTIVATE = 0x0086
 
-_MONITOR_DEFAULTTOPRIMARY = 1
+_MONITOR_DEFAULTTOPRIMARY, _MONITOR_DEFAULTTONEAREST = 1, 2
 _GWL_EXSTYLE, _HWND_TOPMOST = -20, -1
 _WS_EX_TOOLWINDOW, _WS_EX_APPWINDOW, _WS_EX_NOACTIVATE = 0x00000080, 0x00040000, 0x08000000
+_WS_EX_TRANSPARENT, _WS_EX_LAYERED = 0x00000020, 0x00080000
 _SWP_NOSIZE, _SWP_NOMOVE, _SWP_NOACTIVATE, _SWP_FRAMECHANGED, _SWP_SHOWWINDOW = 0x01, 0x02, 0x10, 0x20, 0x40
 
 _PERSONALIZE = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
@@ -240,6 +241,15 @@ def load_private_fonts(paths: Iterable[Path]) -> int:
 def scale_of_main_screen() -> Optional[float]:
     """The scaling of the main screen (1.0 = 100 %) — for the record window, which opens there wherever the main window is.
     None when it cannot be told."""
+    return _scale_of_screen(0, 0, _MONITOR_DEFAULTTOPRIMARY)
+
+
+def scale_at(x: int, y: int) -> Optional[float]:
+    """The scaling of the screen at this point of the desktop, or of the one next to it."""
+    return _scale_of_screen(x, y, _MONITOR_DEFAULTTONEAREST)
+
+
+def _scale_of_screen(x: int, y: int, otherwise: int) -> Optional[float]:
     if not is_windows():
         return None
     try:
@@ -251,10 +261,10 @@ def scale_of_main_screen() -> Optional[float]:
         ask = ctypes.windll.shcore.GetDpiForMonitor
         ask.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT)]
         across, down = wintypes.UINT(), wintypes.UINT()
-        if ask(from_point(wintypes.POINT(0, 0), _MONITOR_DEFAULTTOPRIMARY), 0, ctypes.byref(across), ctypes.byref(down)) == 0:
+        if ask(from_point(wintypes.POINT(x, y), otherwise), 0, ctypes.byref(across), ctypes.byref(down)) == 0:
             return across.value / BASE_DPI if 48 <= across.value <= 960 else None
     except Exception:  # noqa: BLE001 — before Windows 8.1
-        logger.debug("Scaling of the main screen not known", exc_info=True)
+        logger.debug("Scaling of the screen not known", exc_info=True)
     return None
 
 
@@ -295,6 +305,64 @@ def show_without_focus(window) -> bool:
     except Exception:  # noqa: BLE001
         logger.debug("Window not kept from becoming active", exc_info=True)
         return False
+
+
+def _style_calls():
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)         # an instance of our own: these signatures concern nobody else
+    handle_type, number = ctypes.c_void_p, ctypes.c_ssize_t
+    user32.GetWindowLongPtrW.argtypes, user32.GetWindowLongPtrW.restype = [handle_type, ctypes.c_int], number
+    user32.SetWindowLongPtrW.argtypes, user32.SetWindowLongPtrW.restype = [handle_type, ctypes.c_int, number], number
+    user32.SetWindowPos.argtypes = [handle_type, handle_type] + [ctypes.c_int] * 4 + [ctypes.c_uint]
+    return user32
+
+
+def set_click_through(window, on: bool) -> bool:
+    """V1.1, overlays: the mouse goes through the window to what lies below (WS_EX_TRANSPARENT on a layered window), or not.
+    It stays without a button in the taskbar and never becomes active either way. Cheap when nothing changes, so it can
+    be called again whenever Tk may have written the style. True when Windows has it so."""
+    if not is_windows():
+        return False
+    handle = window_handle(window)
+    if handle is None:
+        return False
+    try:
+        user32 = _style_calls()
+        style = user32.GetWindowLongPtrW(handle, _GWL_EXSTYLE)
+        wanted = (style | _WS_EX_LAYERED | _WS_EX_NOACTIVATE | _WS_EX_TOOLWINDOW) & ~_WS_EX_APPWINDOW
+        wanted = wanted | _WS_EX_TRANSPARENT if on else wanted & ~_WS_EX_TRANSPARENT
+        if wanted != style:
+            user32.SetWindowLongPtrW(handle, _GWL_EXSTYLE, wanted)
+        return user32.GetWindowLongPtrW(handle, _GWL_EXSTYLE) == wanted
+    except Exception:  # noqa: BLE001
+        logger.debug("Window style not changed", exc_info=True)
+        return False
+
+
+def keep_topmost(window) -> None:
+    """V1.1, overlays: in front of everything again (another window may have become topmost later), without the focus."""
+    if not is_windows():
+        return
+    handle = window_handle(window)
+    if handle is None:
+        return
+    try:
+        _style_calls().SetWindowPos(handle, _HWND_TOPMOST, 0, 0, 0, 0, _SWP_NOSIZE | _SWP_NOMOVE | _SWP_NOACTIVATE)
+    except Exception:  # noqa: BLE001
+        logger.debug("Window not raised", exc_info=True)
+
+
+def fine_timer() -> None:
+    """V1.1, overlays: this process may sleep for less than Windows' usual 15.6 ms (it ends with the process)."""
+    if not is_windows():
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.winmm.timeBeginPeriod(1)
+    except Exception:  # noqa: BLE001
+        logger.debug("Timer not made finer", exc_info=True)
 
 
 def monitors() -> List[Tuple[int, int, int, int]]:

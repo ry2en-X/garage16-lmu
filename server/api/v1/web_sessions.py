@@ -81,7 +81,7 @@ def login(
     if driver.is_locked:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been locked.")
 
-    raw_session_token = create_session(db, driver, user_agent=request.headers.get("user-agent"))
+    raw_session_token = create_session(db, driver, user_agent=request.headers.get("user-agent"), proven=True)
     db.commit()
     _set_session_cookie(response, raw_session_token)
     return _login_response(driver)

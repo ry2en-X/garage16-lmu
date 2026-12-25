@@ -23,14 +23,15 @@ import { el, formatLapTime } from "../core/format.js";
 import { renderSignInPrompt } from "./auth.js";
 import { renderLapPicker } from "./analysis_picker.js";
 import { openCompareDialog, referenceMessage } from "./analysis_compare.js";
-import { renderGrid } from "../analysis/grid.js";
+import { renderGrid, STACK_BREAKPOINT_PX } from "../analysis/grid.js";
 import { chooseMaxPoints } from "../analysis/insights.js";
 import { addWidget, compactLayout, createLayoutStore, requiredChannels, resizeWidget, setTrackmapMode } from "../analysis/layout.js";
 import { readView, renderViewSwitch, saveView, viewLayout } from "../analysis/views.js";
 import { helpNote } from "../analysis/help.js";
 import { moduleForType } from "../analysis/modules.js";
 import { createEventsStore } from "../analysis/events.js";
-import { applyColors, basicDataNotice, createViewState, distanceAt, EXTRA_SIDES, indexForDistance, lapColor, lapName } from "../analysis/model.js";
+import { applyColors, basicDataNotice, createViewState, distanceAt, EXTRA_SIDES, formatMetres, indexForDistance, lapColor, lapName, lapPlaces } from "../analysis/model.js";
+import { lapBadge, lapMark, lapStateText, lapTimeNode, telemetryErrorText } from "../core/lap_mark.js";
 import { createLazy, createSelection } from "../analysis/corner_detail.js";
 import { baseAdapter, covers, isUsable, planRefinement, REFINE } from "../analysis/refine.js";
 import { notice } from "../analysis/widgets.js";
@@ -41,6 +42,7 @@ import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { navigate, routeQuery, setTitle } from "../core/router.js";
 import { link } from "../core/link.js";
 import { copyLinkButton } from "../core/copy_link.js";
+import { referenceControl } from "../core/reference_lap.js";
 const GRID_STEP_M = 2;
 const QUICK_MODES = ["wr", "team_best", "my_best"];
 const INCLUDE_PARTS = ["health", "events", "corner_history"];   // V1.0.5 WP-C: answers the compare request brings along
@@ -196,8 +198,14 @@ export async function renderAnalysis(container) {
       data = await fetchCompare(wanted, INCLUDE_PARTS);
     }
   } catch (err) {
-    status.className = "notice notice--error";
-    status.textContent = err.message;
+    // V1.1: a recording that cannot be used is said plainly, with the lap's time and mark — not as an error
+    if (telemetryErrorText(err.code)) {
+      status.remove();
+      container.appendChild(await unusableCard(err, { a, b }));
+    } else {
+      status.className = "notice notice--error";
+      status.textContent = err.message;
+    }
     // Let the user get out of a dead end (e.g. Lap 2 vanished): choose again.
     const actions = el("div", { class: "inline-form section" }, [
       el("button", { class: "btn btn--ghost", onclick: () => go(null, null) }, t("Start over")),
@@ -209,6 +217,25 @@ export async function renderAnalysis(container) {
   status.remove();
   const extraIds = (data.extra_sides || []).map((side) => data.laps[side] && data.laps[side].id).filter(Boolean);
   renderResult(container, data, catalog, { a, b, extra: extraIds }, { layoutStore, maxPoints, note: extras.note });
+}
+
+// V1.1: what a lap whose telemetry is unusable can still say (err.code / err.lapId from the server)
+async function unusableCard(err, ids) {
+  const card = el("div", { class: "card analysis-unusable", "data-code": err.code }, [
+    el("h2", {}, t("This lap cannot be drawn")),
+    el("p", {}, err.message),
+  ]);
+  const lapId = err.lapId || (ids.b ? null : ids.a);
+  if (!lapId) return card;
+  try {
+    const { lap } = await api.analysisLap(lapId);
+    const which = lapId === ids.a ? t("Lap 1") : lapId === ids.b ? t("Lap 2") : null;
+    card.appendChild(el("p", { class: "analysis-unusable__lap" }, [
+      which ? `${which}: ` : "", `${trackLabel(lap.track_name)} · ${lap.car_model || lap.car_name} · ${t("lap #{0}", [lap.lap_number])} · `,
+      lapTimeNode(lap), " ", lapMark(lap),
+    ]));
+  } catch { /* the sentence above stands without the lap's figures */ }
+  return card;
 }
 
 // ----------------------------------------------------------------------------
@@ -337,6 +364,20 @@ function renderResult(container, baseData, catalog, ids, env) {
     return physicsOpen ? layout : compactLayout(layout);
   };
 
+  // V1.1, phone: only the overview and the time difference start open (analysis/grid.js fold). What the visitor
+  // opened stays open over a change of view or layout.
+  const phone = window.matchMedia ? window.matchMedia(`(max-width: ${STACK_BREAKPOINT_PX}px)`) : null;
+  const openedTiles = new Map();
+  const tileKey = (w) => `${w.type}:${w.channel || ""}`;
+  const fold = {
+    has: (w) => w.type !== "summary" && w.type !== "delta",
+    isOpen: (w) => openedTiles.get(tileKey(w)) === true,
+    set: (w, open) => {
+      openedTiles.set(tileKey(w), open);
+      if (open && w.type === "physics") physicsOpen = true;   // one tap, not a second one on the tile's own button
+    },
+  };
+
   // A view of the shared state whose subscriptions can be released when the windows are
   // rebuilt (layout change) — otherwise every rebuild would leave listeners behind.
   let subscriptions = [];
@@ -362,6 +403,17 @@ function renderResult(container, baseData, catalog, ids, env) {
   const noticeSlot = el("div", { class: "analysis-notices" });
   const renderNotices = () => {
     noticeSlot.innerHTML = "";
+    // V1.1: every drawn lap that does not count says so up here, with the reason and, where known, the place
+    for (const side of ["a", "b", ...EXTRA_SIDES]) {
+      const lap = baseData.laps[side];
+      if (!lap || !lapStateText(lap)) continue;
+      const place = (lap.reasons || []).find((r) => Number.isFinite(r.at));
+      noticeSlot.appendChild(el("div", { class: "notice notice--lap", "data-notice": "lap-mark", "data-side": side }, [
+        el("strong", { style: `color:${lapColor(side)};` }, `${lapName(side)}:`), " ", lapMark(lap),
+        place ? el("span", {}, ` · ${formatMetres(place.at)}`) : null,
+        el("div", { class: "subtitle" }, lapStateText(lap)),
+      ]));
+    }
     if (env.note && T.note[env.note]) noticeSlot.appendChild(notice(T.note[env.note]));
     const basicNotice = basicDataNotice(baseData);
     if (basicNotice) {
@@ -425,6 +477,7 @@ function renderResult(container, baseData, catalog, ids, env) {
     customizeButton,
     copyLinkButton(),   // The readable address of exactly this comparison
   ]));
+  container.appendChild(referenceControl({ lapA: baseData.laps.a, lapB: baseData.laps.b, onCompare: (id) => go(ids.a, id, keep()) }));   // V1.1
   setTitle(`${trackLabel(baseData.laps.a.track_name)} · ${t("LapTime Analyzer")}`);
   // The extra laps, each with its colour, line style and a way to remove it
   if (extraIds.length) {
@@ -433,6 +486,7 @@ function renderResult(container, baseData, catalog, ids, env) {
       return el("span", { class: `analysis-extra-lap analysis-extra-lap--${side}`, style: `border-color:${lapColor(side)};` }, [
         el("span", { style: `color:${lapColor(side)};` }, `${lapName(side)}: `),
         `${lap.driver_name} · ${formatLapTime(lap.lap_time)} · ${t("lap #{0}", [lap.lap_number])}`,
+        lapBadge(lap),
         el("button", { type: "button", class: "analysis-extra-lap__remove", title: t("Remove this lap"), "aria-label": t("Remove this lap"),
           onclick: () => go(ids.a, ids.b, keep(extraIds.filter((_, k) => k !== i))) }, "×"),
       ]);
@@ -500,6 +554,8 @@ function renderResult(container, baseData, catalog, ids, env) {
       catalog,
       ensureChannels,
       events,
+      // V1.1: where a lap that does not count lost it (map and charts)
+      marks: lapPlaces(baseData),
       // The corner the windows show, the driver's earlier laps, the session's sectors,
       // and the racing lines of a stretch in high resolution
       selection,
@@ -548,7 +604,7 @@ function renderResult(container, baseData, catalog, ids, env) {
     releaseSubscriptions();
     workspace.classList.toggle("analysis-workspace--editing", editing);
     grid = renderGrid(gridSlot, effectiveLayout(), windowContext(), {
-      catalog, editing, onLayoutChange: applyLayout,
+      catalog, editing, onLayoutChange: applyLayout, fold: phone && phone.matches ? fold : null,
       onDraw: (box) => picker && picker.chooseFor(box),
     });
     editorSlot.innerHTML = "";
@@ -649,6 +705,15 @@ function renderResult(container, baseData, catalog, ids, env) {
     t("Hover a chart to read exact values · click to pin the position (click again to release) · mouse wheel zooms · drag pans · double-click resets · ← → step along the lap. Touch: drag sideways to scrub, tap to place the cursor, hold to pin, pinch to zoom, double-tap resets."),
     { className: "analysis-usage-help" }));
   loadThenRebuild();
+
+  // turned or resized across the phone width: the tiles are folded / unfolded for it
+  if (phone && phone.addEventListener) {
+    const onWidth = () => {
+      if (!container.isConnected) phone.removeEventListener("change", onWidth);
+      else if (!editing) rebuild();
+    };
+    phone.addEventListener("change", onWidth);
+  }
 
   // --- zoom refinement: finer data for the stretch the user zoomed into
   // Finer (or the overview's) data of the same laps. Nothing is rebuilt: state.replaceData()

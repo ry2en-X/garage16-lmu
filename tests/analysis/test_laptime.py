@@ -135,6 +135,20 @@ def test_corner_history_lists_earlier_laps_of_the_same_driver_and_car(client):
     assert len(corner) == 5   # apex, braking point, min speed, full throttle, exit speed
 
 
+def test_corner_history_leaves_out_laps_that_do_not_count(client):
+    """V1.1 N2: "usually" came from laps in review and not scored, too."""
+    from server.core.database import SessionLocal
+    from server.core.models import Lap
+
+    me = register(client, "Only Counting")
+    ids = [upload_df(client, me, clean_lap(seed=10 + i), lap_number=i + 1, recorded_at=1_700_000_000 + 100 * i)["lap_id"] for i in range(4)]
+    with SessionLocal() as db:
+        db.get(Lap, ids[0]).review_status, db.get(Lap, ids[1]).review_status = "held", "not_scored"
+        db.commit()
+    body = client.get("/telemetry/analysis/corner-history", params={"lap_id": ids[-1]}, headers=headers(me)).json()
+    assert [lap["id"] for lap in body["laps"]] == [ids[2]]
+
+
 def test_lap_sectors_give_best_driven_sectors_and_the_potential(client):
     me = register(client, "Sectors")
     first = upload_df(client, me, clean_lap(seed=30), lap_time=90.0, lap_number=1, recorded_at=1_700_000_000,

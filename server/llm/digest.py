@@ -19,7 +19,7 @@ from typing import Iterable, List, Optional, Sequence
 import numpy as np
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from server.analysis.analysis_reference import LapContext, resolve_reference
 from server.analysis.comparison import _compute_comparison
@@ -33,6 +33,8 @@ from server.analysis.telemetry_analysis import (
 )
 from server.analysis.telemetry_channels import CATALOG, DEFAULT_CHANNELS
 from server.core.models import Driver, Lap
+from server.laps.lap_marks import marks_for_laps
+from server.laps.official import is_official, official_filter, validity_filter
 
 MAX_ROWS = 600
 DEFAULT_STEP_M = 20.0
@@ -70,6 +72,32 @@ def _reason(lap: Lap) -> Optional[str]:
     return None if lap.is_valid else (lap.invalid_reason or "invalid")
 
 
+# V1.1: "valid" alone does not say whether a lap counts for leaderboards and records
+_SCORING = {"held": "in review, not counted yet", "pending": "in review, counts meanwhile",
+            "not_scored": "not scored: left the track", "quarantined": "set aside, does not count"}
+
+
+def _scoring(lap: Lap) -> str:
+    return _SCORING.get(lap.review_status, "counts") if lap.is_valid else "invalid"
+
+
+def _why(marks: dict) -> Optional[str]:
+    """"beyond the track edge (corner 5, 1234 m); ..." — the reasons of server/laps/lap_marks.py as one text."""
+    out = []
+    for r in marks["reasons"]:
+        where = [f"corner {r['corner']}"] if r.get("corner") else []
+        where += [f"{r['at']:.0f} m"] if r.get("at") is not None else []
+        out.append(r["text"] + (f" ({', '.join(where)})" if where else ""))
+    return "; ".join(out) or None
+
+
+def _counting_note(*laps: Lap) -> dict:
+    """V1.1: said once, clearly, when an answer is about laps that do not count."""
+    parts = [f"Lap {lap.id}: {_scoring(lap)}" + (", its time was measured by Garage16, not by LMU" if lap.lap_time_source == "measured" else "")
+             for lap in laps if not is_official(lap)]
+    return {"not_counting": ". ".join(parts) + ". Its time is no best and no reference."} if parts else {}
+
+
 def _lap_brief(lap: Lap, driver_name: Optional[str] = None) -> dict:
     out = {
         "id": lap.id,
@@ -80,14 +108,21 @@ def _lap_brief(lap: Lap, driver_name: Optional[str] = None) -> dict:
         "lap_time": _r(lap.lap_time),
         "sectors": [_r(s) for s in (lap.sector_times or [])],
         "valid": bool(lap.is_valid),
+        "scoring": _scoring(lap),
+        "counts": is_official(lap),
         "track_temp": _r(lap.track_temp, 1),
         "air_temp": _r(lap.ambient_temp, 1),
         "date": _when(lap),
+        "lap_time_source": lap.lap_time_source or "lmu",
+        "lmu_version": lap.game_version if lap.game_version is not None else "unknown",
     }
     if driver_name is not None:
         out["driver"] = driver_name
     if not lap.is_valid:
         out["invalid_reason"] = _reason(lap)
+    session = object_session(lap)
+    if session is not None and not is_official(lap):
+        out["reasons"] = marks_for_laps(session, [lap])[lap.id]["reasons"]
     return out
 
 
@@ -100,7 +135,7 @@ def _bad_request(message: str) -> HTTPException:
 # ---------------------------------------------------------------------------
 
 def overview(db: Session, viewer: Driver) -> dict:
-    """Who the key belongs to and what they have driven: per track and car the best valid lap."""
+    """Who the key belongs to and what they have driven: per track and car the best lap that counts."""
     total = db.query(func.count(Lap.id)).filter(Lap.driver_id == viewer.id).scalar() or 0
     valid = db.query(func.count(Lap.id)).filter(Lap.driver_id == viewer.id, Lap.is_valid.is_(True)).scalar() or 0
     car = func.coalesce(Lap.car_model, Lap.car_name)
@@ -116,7 +151,7 @@ def overview(db: Session, viewer: Driver) -> dict:
         ((track, model), (lap_id, time))
         for track, model, lap_id, time in db.execute(
             select(Lap.track_name, car, Lap.id, Lap.lap_time)
-            .where(Lap.driver_id == viewer.id, Lap.is_valid.is_(True))
+            .where(Lap.driver_id == viewer.id, official_filter())
             .order_by(Lap.lap_time.desc())
         ).all()
     )
@@ -133,8 +168,9 @@ def overview(db: Session, viewer: Driver) -> dict:
 
 
 def list_laps(db: Session, viewer: Driver, *, track: Optional[str] = None, car: Optional[str] = None,
-              valid_only: bool = False, limit: int = 20, before_id: Optional[int] = None) -> dict:
-    """The driver's own laps, newest first."""
+              valid_only: bool = False, limit: int = 20, before_id: Optional[int] = None,
+              validity: Optional[str] = None) -> dict:
+    """The driver's own laps, newest first (V1.1 validity: all, valid or invalid)."""
     limit = max(1, min(int(limit or 20), MAX_LIST))
     stmt = select(Lap).where(Lap.driver_id == viewer.id)
     if track:
@@ -144,17 +180,21 @@ def list_laps(db: Session, viewer: Driver, *, track: Optional[str] = None, car: 
         stmt = stmt.where(func.lower(func.coalesce(Lap.car_model, Lap.car_name)).contains(needle))
     if valid_only:
         stmt = stmt.where(Lap.is_valid.is_(True))
+    stmt = stmt.where(*validity_filter(validity))
     if before_id:
         stmt = stmt.where(Lap.id < int(before_id))
     laps = db.execute(stmt.order_by(Lap.id.desc()).limit(limit + 1)).scalars().all()
     more = len(laps) > limit
     laps = laps[:limit]
+    marks = marks_for_laps(db, laps)
     rows = [[lap.id, _when(lap),
              lap.track_name, lap.car_model or lap.car_name, lap.lap_number, _r(lap.lap_time),
              _sector_text(lap.sector_times), bool(lap.is_valid),
-             _reason(lap), _r(lap.track_temp, 1)] for lap in laps]
+             _reason(lap), _scoring(lap), _why(marks[lap.id]), _r(lap.track_temp, 1), lap.lap_time_source or "lmu", lap.game_version]
+            for lap in laps]
     return {
-        **_table(["id", "date", "track", "car", "lap_no", "lap_time", "sectors", "valid", "invalid_reason", "track_temp"], rows),
+        **_table(["id", "date", "track", "car", "lap_no", "lap_time", "sectors", "valid", "invalid_reason", "scoring", "why_not_counted", "track_temp",
+                  "lap_time_source", "lmu_version"], rows),
         "next_before_id": laps[-1].id if more and laps else None,
     }
 
@@ -193,6 +233,7 @@ def lap_summary(db: Session, viewer: Driver, lap_id: int) -> dict:
     return {
         "lap": _lap_brief(lap, name),
         "own": lap.driver_id == viewer.id,
+        **_counting_note(lap),
         "validation": {"status": validation.get("status"), "findings": findings},
         "figures": figures,
         "channels_available": channels,
@@ -274,6 +315,7 @@ def lap_telemetry(db: Session, viewer: Driver, lap_id: int, *, channels=None, st
         buf.write(",".join("" if col[i] is None else str(col[i]) for col in data) + "\n")
     return {
         "lap": _lap_brief(lap, name),
+        **_counting_note(lap),
         "grid": {"start_m": grid["start"], "step_m": grid["step"], "rows": count},
         "units": units,
         "missing_channels": missing,
@@ -381,9 +423,13 @@ def compare_laps(db: Session, viewer: Driver, lap_a: int, *, lap_b: Optional[int
     sectors = [[i + 1, _r(sa), _r(sb), _r(sa - sb)] for i, (sa, sb) in enumerate(zip(sector_a, sector_b))
                if sa is not None and sb is not None]
     facts = result.get("delta_facts") or {}
+    other_version = row_a.game_version is not None and row_b.game_version is not None and row_a.game_version != row_b.game_version
     return {
         "lap_a": _lap_brief(row_a, name_a),
         "lap_b": _lap_brief(row_b, name_b),
+        **_counting_note(row_a, row_b),
+        # V1.1: an LMU update can change cars and tracks
+        **({"lmu_version_note": "The laps were driven in different LMU versions; part of the difference may come from the game."} if other_version else {}),
         "lap_time_delta": _r((row_a.lap_time or 0) - (row_b.lap_time or 0)),
         "sign": "positive = lap A slower than lap B",
         "sectors": _table(["sector", "a", "b", "delta"], sectors),
@@ -404,7 +450,7 @@ def compare_laps(db: Session, viewer: Driver, lap_a: int, *, lap_b: Optional[int
 # Sessions, leaderboards, catalog
 # ---------------------------------------------------------------------------
 
-_SESSION_LAP_KEYS = ("id", "lap_number", "lap_time", "is_valid", "clean", "stint", "fuel_used_l", "fuel_end_l",
+_SESSION_LAP_KEYS = ("id", "lap_number", "lap_time", "is_valid", "counts", "review_status", "lap_time_source", "why_not_counted", "clean", "stint", "fuel_used_l", "fuel_end_l",
                      "tyre_wear_avg_pct", "track_temp", "position", "in_pit")
 
 
@@ -413,7 +459,7 @@ def stint_session(db: Session, viewer: Driver, lap_id: int) -> dict:
     from server.api.v1.stints import stint_session as session_endpoint
 
     result = session_endpoint(lap_id=int(lap_id), viewer=viewer, db=db, _rl=None)
-    laps = result.get("laps") or []
+    laps = [{**lap, "why_not_counted": _why(lap)} if lap.get("reasons") else lap for lap in result.get("laps") or []]
     present = [k for k in _SESSION_LAP_KEYS if any(k in lap for lap in laps)]
     rows = [[_r(lap.get(k)) if isinstance(lap.get(k), float) else lap.get(k) for k in present] for lap in laps]
 

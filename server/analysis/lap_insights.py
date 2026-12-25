@@ -32,6 +32,7 @@ import numpy as np
 
 from server.analysis.distance_axis import distance_axis
 from server.analysis.telemetry_channels import G, _to_celsius, _to_kpa
+from server.laps.official import lap_counts
 
 INSIGHTS_VERSION = 8   # 8: V1.0.9 the figures other laps are compared with ("trace", server/laps/lap_trace.py); 7: V1.0.6 the lock-up spots per lap are stored (laps.lock_spots, filled in by the same recomputation); 6: V1.0.5 no corner at the ends of a lap (stored corners); 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
 #                         sector, energy left, pit lane, traffic, engine map; 4: profile and
@@ -673,7 +674,7 @@ def group_sessions(laps: Iterable[dict], gap_seconds: float = SESSION_GAP_SECOND
 
     out = []
     for group in reversed(sessions):
-        valid = [lap for lap in group if lap.get("is_valid")]
+        valid = [lap for lap in group if lap_counts(lap)]
         fuel = [lap["stats"]["fuel_used_l"] for lap in group
                 if isinstance(lap.get("stats"), dict) and isinstance(lap["stats"].get("fuel_used_l"), (int, float))]
         wear = []
@@ -691,7 +692,7 @@ def group_sessions(laps: Iterable[dict], gap_seconds: float = SESSION_GAP_SECOND
             "started": group[0].get("recorded_at"),
             "ended": group[-1].get("recorded_at"),
             "laps": [{"id": lap["id"], "lap_number": lap.get("lap_number"), "lap_time": lap.get("lap_time"),
-                      "is_valid": bool(lap.get("is_valid"))} for lap in group],
+                      "is_valid": bool(lap.get("is_valid")), "counts": lap_counts(lap)} for lap in group],
             "consistency": consistency([lap["lap_time"] for lap in valid]),
             "fuel_per_lap_l": round(statistics.median(fuel), 2) if fuel else None,
             "energy_per_lap_pct": round(statistics.median(energy), 2) if energy else None,

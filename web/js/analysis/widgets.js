@@ -22,7 +22,7 @@ import { createPhysicsView } from "./physics.js";
 import { createTrackMap } from "./trackmap.js";
 import { deltaFacts, deltaNotes, sectorTable } from "./insights.js";
 import {
-  basicTagText, buildCursorRows, distanceAt, EXTRA_SIDES, formatChannelValue, formatDelta, formatMetres, LAP_COLORS, LAP_DASH, lapColor, lapDifference, reconcileTotal,
+  basicTagText, buildCursorRows, distanceAt, EXTRA_SIDES, formatChannelValue, formatDelta, formatMetres, LAP_COLORS, LAP_DASH, lapColor, isMeasured, lapDifference, lmuVersionText, reconcileTotal,
   lapName, PHYSICS_CHANNELS,
 } from "./model.js";
 import { T } from "./strings.js";
@@ -31,6 +31,7 @@ import { helpNote } from "./help.js";
 import { store } from "../core/state.js";
 import { t } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { lapBadge, lapState, mutedClass } from "../core/lap_mark.js";
 const noop = () => {};
 const CHART_HEIGHT = { small: 80, medium: 110, large: 140 };
 // A tile on the grid has a fixed height (widget.boxHeight, from grid.js); a chart fills
@@ -49,12 +50,17 @@ function lapCard(side, lap, recording) {
   const color = lapColor(side);
   const basic = basicTagText(recording);
   return el("div", { class: "card analysis-lap", style: `border-top:3px solid ${color};` }, [
-    el("div", { class: "analysis-lap__tag", style: `color:${color};` }, ({ a: t("LAP 1"), b: t("LAP 2"), c: t("LAP 3"), d: t("LAP 4") })[side]),
+    el("div", { class: "analysis-lap__head" }, [
+      el("div", { class: "analysis-lap__tag", style: `color:${color};` }, ({ a: t("LAP 1"), b: t("LAP 2"), c: t("LAP 3"), d: t("LAP 4") })[side]),
+      lapBadge(lap),   // V1.1: the reason is in the notice at the top of the page
+    ]),
     basic ? el("div", { class: "tag tag--basic", title: t("Recorded by a client older than 0.9.0 — fewer channels") }, basic) : null,
     el("div", { class: "analysis-lap__who" }, [el("a", { href: link.driver(lap.driver_id, lap.driver_name) }, lap.driver_name)]),
-    el("div", { class: "subtitle", style: "margin:0 0 8px;" }, `${lap.car_model || lap.car_name} · ${t("lap #{0}", [lap.lap_number])}${lap.is_valid ? "" : ` · ${t("invalid")}`}`),
-    el("div", { class: "lap-time analysis-lap__time" }, formatLapTime(lap.lap_time)),
+    el("div", { class: "subtitle", style: "margin:0 0 8px;" }, `${lap.car_model || lap.car_name} · ${t("lap #{0}", [lap.lap_number])}`),
+    el("div", { class: `lap-time analysis-lap__time${mutedClass(lap)}` }, formatLapTime(lap.lap_time)),
+    isMeasured(lap) ? el("div", { class: "analysis-lap__source", title: T.measuredHint }, t("measured, not from LMU")) : null,
     el("div", { class: "analysis-lap__sectors" }, (lap.sector_times || []).map((s, i) => el("span", {}, `S${i + 1} ${s > 0 ? s.toFixed(3) : "—"}`))),
+    el("div", { class: "analysis-lap__version" }, lmuVersionText(lap)),
     // V1.0.5 (C1/C6): on your own Lap 1 the set-up note of its session and the way to the training history
     side === "a" && isOwn(lap) ? ownLapExtras(lap) : null,
   ]);
@@ -109,12 +115,22 @@ function sectorBlock(data) {
   ]);
 }
 
+// V1.1: whether one of the two compared laps does not count is said right at the time difference
+export function deltaMarks(data) {
+  const marked = ["a", "b"].filter((side) => lapState(data.laps?.[side]));
+  if (!marked.length) return null;
+  return el("div", { class: "delta-marks" }, marked.map((side) => el("div", { class: "delta-marks__lap", "data-side": side }, [
+    el("strong", {}, `${side === "a" ? t("Lap 1") : t("Lap 2")}:`), " ", lapBadge(data.laps[side]),
+  ])));
+}
+
 function differenceCard(data) {
   const total = data.laps.a.lap_time - data.laps.b.lap_time;
   return el("div", { class: "card analysis-lap" }, [
     el("div", { class: "analysis-lap__tag" }, t("LAP 1 vs LAP 2")),
     el("div", { class: `lap-time analysis-lap__time ${tone(total)}` }, `${formatDelta(total)} s`),
-    el("div", { class: "subtitle", style: "margin:0 0 8px;" }, total > 0 ? t("Lap 1 is slower") : total < 0 ? t("Lap 1 is faster") : t("Equal")),
+    el("div", { class: "subtitle", style: `margin:0 0 ${deltaMarks(data) ? 2 : 8}px;` }, total > 0 ? t("Lap 1 is slower") : total < 0 ? t("Lap 1 is faster") : t("Equal")),
+    deltaMarks(data),
     el("div", { class: "sector-title" }, T.sectorsTitle),
     sectorBlock(data),
   ]);
@@ -183,7 +199,7 @@ export function renderDelta(widget, ctx) {
     if (mode === "time") {
       chart = createChart(state, {
         key: "time", title: t("Elapsed time along the lap"), unit: "s", kind: "line", height: chartHeight(widget, DELTA_CONTROLS_PX, 130), showXAxis: true,
-        series: timeSeries(current), rangeValues: timeSeries(base).map((s) => s.values), sectors: current.sectors.a,
+        series: timeSeries(current), rangeValues: timeSeries(base).map((s) => s.values), sectors: current.sectors.a, marks: ctx.marks,
         format: (v) => (v === null || v === undefined ? "—" : `${v.toFixed(2)} s`),
       });
     } else {
@@ -193,7 +209,7 @@ export function renderDelta(widget, ctx) {
         key: "delta", title: `${t("Delta  (Lap 1 − Lap 2)")}${reference}`, unit: "s", kind: "delta", height: chartHeight(widget, DELTA_CONTROLS_PX, 130), showXAxis: true,
         series: [{ values: current.delta, color: LAP_COLORS.delta, name: "delta" }, ...extra],
         rangeValues: [base.delta],
-        sectors: current.sectors.a,
+        sectors: current.sectors.a, marks: ctx.marks,
         format: (v) => (v === null || v === undefined ? "—" : `${formatDelta(v)} s`),
       });
     }
@@ -219,7 +235,7 @@ export function renderDelta(widget, ctx) {
     chips.push(el("span", { class: `delta-fact delta-fact--net ${tone(net)}`, "data-fact": "net" }, `${T.netLabel}: ${formatDelta(net)} s`));
   }
   const element = el("div", { class: "delta-widget" }, [
-    el("div", { class: "delta-widget__bar" }, modeSelect),
+    el("div", { class: "delta-widget__bar" }, [modeSelect, deltaMarks(ctx.baseData || data)]),
     chartSlot,
     facts ? el("div", { class: "delta-facts" }, chips) : null,
     facts ? helpNote(T.deltaCaption, { className: "delta-facts__caption" }) : null,
@@ -345,7 +361,7 @@ export function renderChart(widget, ctx) {
   if (entry.pair) series[0].name = t("Lap 2 vs Lap 1");
   const baseEntry = (ctx.baseData && ctx.baseData.channels[widget.channel]) || entry;
   const chart = createChart(state, {
-    key: widget.channel, title: entry.label, unit: entry.unit, kind: "line", series,
+    key: widget.channel, title: entry.label, unit: entry.unit, kind: "line", series, marks: ctx.marks,
     rangeValues: [baseEntry.a, ...(hasB && !entry.pair ? [baseEntry.b] : []), ...extras.map((s) => baseEntry[s])],
     range: entry.fixed_range || undefined, discrete: entry.discrete,
     height: Number.isFinite(widget.boxHeight) ? chartHeight(widget) : Math.max((CHART_HEIGHT[widget.size] || 110) - (entry.discrete ? 30 : 0), 60), showXAxis: true,
@@ -367,12 +383,14 @@ export function renderChart(widget, ctx) {
 // ---------------------------------------------------------------- track map
 
 export function renderTrackmap(widget, ctx) {
+  const places = (ctx.marks || []).length;   // V1.1: the list of marked places under the map needs its room
   const map = createTrackMap(ctx.mapState || ctx.state, {
     mode: widget.mode,
     ensureChannels: ctx.ensureChannels,
     onModeChange: ctx.onTrackmapMode,
     events: ctx.events, // Track-limits findings and lock-ups as markers
-    height: Number.isFinite(widget.boxHeight) ? Math.max(widget.boxHeight - 134, 160) : undefined,
+    marks: ctx.marks, // V1.1: where a lap that does not count lost it
+    height: Number.isFinite(widget.boxHeight) ? Math.max(widget.boxHeight - 134 - (places ? 8 + 22 * places : 0), 160) : undefined,
   });
   return { element: el("div", { class: "card" }, [el("h2", {}, t("Track")), map.element]), destroy: () => map.destroy() };
 }

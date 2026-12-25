@@ -18,6 +18,7 @@ import { t, tp } from "../core/i18n.js";
 import { trackLabel } from "../core/tracks.js";
 import { createFilterBar } from "../core/lap_filters.js";
 import { createDriverSearch } from "../core/driver_search.js";
+import { lapCounts, lapState, lapTimeCell, readValidity, validityFilter, validityParam } from "../core/lap_mark.js";
 
 export const PICKER_PAGE = 100;
 // Marks laps from clients older than 0.9.0 (fewer channels) next to the lap time.
@@ -27,15 +28,15 @@ function basicTag(item) {
     : null;
 }
 
-// The car MODEL (the livery name is in the tooltip); the fastest valid lap of the list
+// The car MODEL (the livery name is in the tooltip); the fastest counting lap of the list
 // is marked; a click anywhere on the row selects it (the button stays, for keyboards).
 function lapRow(lap, { onPick, excludeId, bestId }) {
   const disabled = excludeId != null && lap.id === excludeId;
   const row = el("tr", { class: `picker__row${disabled ? " picker__row--off" : ""}${lap.id === bestId ? " picker__row--best" : ""}` }, [
     el("td", { title: lap.car_name || "" }, lap.car_model || lap.car_name || ""),
     el("td", {}, `#${lap.lap_number}`),
-    el("td", {}, [el("span", { class: "lap-time" }, formatLapTime(lap.lap_time)), lap.id === bestId ? el("span", { class: "tag tag--gold picker__best" }, t("best")) : null]),
-    el("td", {}, [el("span", { class: `tag ${lap.is_valid ? "tag--valid" : "tag--invalid"}` }, lap.is_valid ? t("valid") : t("invalid")), " ", basicTag(lap)]),
+    el("td", {}, [lapTimeCell(lap), lap.id === bestId ? el("span", { class: "tag tag--gold picker__best" }, t("best")) : null]),
+    el("td", {}, [lapState(lap) ? null : el("span", { class: "tag tag--valid" }, t("valid")), " ", basicTag(lap)]),
     el("td", { class: "picker__when" }, formatDate(lap.uploaded_at)),
     el("td", {}, el("button", { class: "btn btn--ghost", disabled: disabled ? "disabled" : null, onclick: (event) => { event.stopPropagation(); onPick(lap.id); } }, disabled ? t("Already chosen") : t("Select"))),
   ]);
@@ -44,7 +45,7 @@ function lapRow(lap, { onPick, excludeId, bestId }) {
 }
 
 function oneTable(laps, options) {
-  const valid = laps.filter((l) => l.is_valid && l.lap_time > 0);
+  const valid = laps.filter((l) => lapCounts(l) && l.lap_time > 0);
   const best = valid.length ? valid.reduce((a, b) => (b.lap_time < a.lap_time ? b : a)) : null;
   const head = [t("Car"), t("Lap"), t("Time"), "", t("Set"), ""];
   return el("table", { class: "timing-table picker__table" }, [
@@ -76,7 +77,7 @@ function growingLapList({ showTrack, onPick, excludeId }) {
   let single = null;                // without tracks: { laps, host }
   const options = { onPick, excludeId };
   const empty = el("div", { class: "empty-state" }, t("No laps found here."));
-  const best = (laps) => laps.filter((l) => l.is_valid && l.lap_time > 0).reduce((a, b) => (!a || b.lap_time < a.lap_time ? b : a), null);
+  const best = (laps) => laps.filter((l) => lapCounts(l) && l.lap_time > 0).reduce((a, b) => (!a || b.lap_time < a.lap_time ? b : a), null);
 
   function drawGroup(g) {
     const top = best(g.laps);
@@ -273,16 +274,19 @@ export function renderLapPicker(container, { title, context = {}, excludeId, onP
 
   async function showMine() {
     const ownDriver = hasTrack && session.driverId != null;
-    const state = { track: "", car: "" };
+    // V1.1: a link from "Driven laps" names the track (?track=)
+    const state = { track: hasTrack ? "" : new URLSearchParams(window.location.search).get("track") || "", car: "" };
     const filterSlot = el("div");
     const host = el("div");
-    body.append(filterSlot, host);
+    // V1.1: all / only valid / only invalid, in the address (?validity=)
+    let validity = readValidity();
+    body.append(validityFilter(validity, (next) => { validity = next; fresh(); }), filterSlot, host);
     const fetchPage = async (offset) => {
       if (ownDriver) {
-        const data = await api.analysisDriverLaps(session.driverId, { trackName: context.track, carModel: state.car || undefined, limit: PICKER_PAGE, offset });
+        const data = await api.analysisDriverLaps(session.driverId, { trackName: context.track, carModel: state.car || undefined, limit: PICKER_PAGE, offset, validity: validityParam(validity) });
         return { laps: data.laps, hasMore: !!data.has_more };
       }
-      const rows = await api.myLaps({ trackName: state.track || undefined, exact: !!state.track, carModel: state.car || undefined, limit: PICKER_PAGE + 1, offset });
+      const rows = await api.myLaps({ trackName: state.track || undefined, exact: !!state.track, carModel: state.car || undefined, limit: PICKER_PAGE + 1, offset, validity: validityParam(validity) });
       return { laps: rows.slice(0, PICKER_PAGE), hasMore: rows.length > PICKER_PAGE };
     };
     const label = ownDriver ? t("Load more laps") : t("Load older");
@@ -377,6 +381,7 @@ export function renderLapPicker(container, { title, context = {}, excludeId, onP
     return showMine();
   }
 
-  show(tabs[0][0]);
+  // a linked filter (?validity=) is about your own laps
+  show(validityParam(readValidity()) ? "mine" : tabs[0][0]);
   return box;
 }

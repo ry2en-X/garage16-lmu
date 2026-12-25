@@ -1,4 +1,4 @@
-# Garage16: Leitfaden für Fahrer
+# Garage16: Leitfaden für Fahrer (V1.1)
 
 Kein Python, kein Terminal, keine Konfigurationsdateien. Der Ablauf:
 
@@ -18,6 +18,14 @@ Website und Client sprechen Deutsch oder Englisch. Hier stehen die deutschen Nam
 4. Den Link in der Bestätigungs-E-Mail innerhalb von 48 Stunden öffnen (auch im Spam-Ordner nachsehen). **Erst mit
    bestätigter E-Mail verbindet sich der Client.** Nie bestätigte Konten werden nach einer Woche gelöscht; dann einfach neu
    registrieren.
+
+**Ohne Passwort:** Stehen auf der Kontoseite Knöpfe wie **„Mit Google anmelden“**, „Mit Discord anmelden“ oder „Mit Steam anmelden“, kannst du dein Konto
+auch so anlegen und dich so anmelden. Fahrername, Alter und Bedingungen gibst du trotzdem an. Steam nennt keine E-Mail-Adresse: Du gibst eine ein
+und bestätigst sie mit einem Code. Gibt es zu der Adresse schon ein Konto, wird nichts still zusammengelegt: Du meldest dich wie bisher an oder
+gibst den Code aus der E-Mail ein. Den Code gibst du nie weiter. War die Adresse des alten Kontos nie bestätigt, beendet der Code alle bisherigen
+Zugänge dazu (Passwort, PCs, KI-Schlüssel, andere Dienste, Bot).
+
+Mit **„Anzeigen“** neben einem Passwortfeld siehst du, was du getippt hast.
 
 Fragt das Formular nach einem **Registrierungs-Kennwort**, ist es ein geschlossener Server. Das Kennwort bekommst du vom Betreiber.
 
@@ -45,6 +53,9 @@ Garage16 öffnen. Beim ersten Start kommt das Fenster **„Verbinde Garage16 mit
 
 - **E-Mail** und **Passwort** deines Garage16-Kontos eingeben → **Verbinden**.
 - Die Serveradresse ist schon eingetragen. Ändern kannst du sie unter **Erweitert**.
+- **Oder „Im Browser anmelden“** (für Konten ohne Passwort; nur wenn der Server das anbietet): Der Client zeigt einen kurzen Code und öffnet
+  die Website. Melde dich dort an, **tippe den Code ein** und bestätige, wenn Code und PC-Name stimmen. Er gilt 10 Minuten und einmal.
+  Bestätige nie einen Code, den dir jemand geschickt hat: Dieser PC kommt dann in dein Konto.
 
 **Mehrere PCs** (z. B. Sim-Rig und Laptop) können gleichzeitig verbunden sein. Auf der Website unter **Konto → Meine PCs** siehst du
 jeden PC mit Client-Version und letztem Upload und kannst einen trennen, den du nicht mehr nutzt.
@@ -69,8 +80,44 @@ Jede beendete Runde wird ein paar Sekunden nach der Ziellinie gespeichert und au
 - **Ungültig:** zählt nicht. Der Grund steht dabei, z. B. Track-Limits oder Boxengasse.
 - **Hochgeladen, in Prüfung:** Die automatische Prüfung war nicht sicher, dann entscheidet der Admin. Das ist kein Vorwurf. Danach steht dort
   „Freigegeben“ oder „Nicht freigegeben“. Bis dahin zählt die Runde nicht.
+- **Hochgeladen, nicht gewertet: Strecke verlassen:** Die Runde war nicht schneller als deine Bestzeit, deshalb prüft sie niemand. Sie zählt nicht,
+  du kannst sie aber analysieren. Fällt die schnellere Runde später weg, kommt sie in die Prüfung.
+- **Gemessen, nicht von LMU:** LMU hat keine Zeit geliefert; Garage16 hat sie aus der Aufzeichnung gemessen. Immer ungültig.
+
+Kann Garage16 eine Runde nicht speichern (z. B. zurück in die Garage, Neustart), steht in der Aktivitätsliste die Rundennummer mit dem Grund.
+Warten Runden auf den Upload, nennt das Fenster Zahl und Grund, mit dem Knopf **„Jetzt versuchen“**.
 
 Ein Klick auf eine hochgeladene Runde öffnet ihre Analyse. Bedienen musst du beim Fahren nichts.
+
+## Overlays (Beta)
+
+Kleine Fenster über dem Spiel. Alle sind zuerst **aus**. Einschalten: Einstellungen → Reiter **„Overlays (Beta)“**.
+
+| Overlay | zeigt |
+|---|---|
+| Delta | schneller oder langsamer als die Referenzrunde an dieser Stelle |
+| Eingaben | Gas, Bremse, Lenkung, blass dahinter die der Referenz |
+| Nächste Kurve | Bremspunkt, Gang und Scheiteltempo der Referenz, danach dein Gewinn oder Verlust |
+| Größter Zeitverlust | nach der Runde die Kurve, die am meisten gekostet hat |
+| Track-Limits | Warnung vor Stellen, an denen du Runden verloren hast; „Runde zählt nicht“, wenn LMU das sagt |
+| Ziel | voraussichtliche Rundenzeit gegen dein Ziel für Strecke und Auto |
+| Stint | Tempo gegen die Stufen von Ohne Speed, Konstanz, Verbrauch je Runde |
+| Fahrlinie | Meter links oder rechts der Linie der Referenzrunde |
+
+- **Vergleichen mit:** deine Bestzeit, deine Referenzrunde, Team Best oder Garage16 Best. Geladen wird beim Start der Session, nur gültige,
+  offizielle Runden. Ohne passende Runde steht dort „Noch keine Referenzrunde“.
+- **Zusammenstellungen:** „Qualifying“, „Rennen“, „Training“, auf Wunsch automatisch nach Session-Art.
+- **Verschieben und Größe:** nur im Bearbeitungsmodus (Knopf im Reiter oder **Umschalt + F9**). Sonst gehen Klicks an das Spiel.
+  **Umschalt + F8** blendet alle ein oder aus.
+
+**Grenzen, bitte lesen**
+
+- **Beta:** Geprüft wurde nur mit nachgebauten Runden, noch nicht mit LMU auf einem echten Windows-PC. Melde Fehler dem Admin.
+- Im **exklusiven Vollbild** und in **VR** vermutlich nicht sichtbar. Stell LMU auf randloses Fenster.
+- Zahlen sind Hilfen, keine Messung: Die Prognose „Ziel“ nimmt an, dass der Rest der Runde wie bei der Referenz läuft. Die Warnung vor Track-Limits
+  kann ungenau liegen, weil LMU einen Verstoß erst Sekunden später meldet.
+- **Liga und Event:** Prüfe selbst, ob solche Hilfen dort erlaubt sind. Die Regeln von LMU und von Ligen haben wir nicht geprüft.
+- Die Aufzeichnung läuft getrennt weiter, auch wenn die Overlays abstürzen.
 
 ## Das Fenster
 
@@ -97,7 +144,8 @@ Oben siehst du, ob E-Mail, PC und Discord eingerichtet sind. Darunter in dieser 
    alle **anderen** Browser abgemeldet; deine PCs bleiben verbunden.
 2. **Meine PCs:** verbundene PCs. Die technischen Zugangsdaten stehen unter **Erweitert**.
 3. **Verbindungen:** Discord, KI-Assistenten
-4. **Sicherheit:** wo du angemeldet bist, überall abmelden
+4. **Sicherheit:** wo du angemeldet bist, überall abmelden; Anmeldung mit Google, Discord oder Steam **verknüpfen und trennen**. Der letzte Anmeldeweg lässt
+   sich nicht entfernen. Konten ohne Passwort melden sich vor heiklen Schritten (z. B. Löschen) noch einmal beim Dienst an.
 5. **Daten und Datenschutz:** Export, Konto löschen
 
 ## Fahrer finden
@@ -105,9 +153,15 @@ Oben siehst du, ob E-Mail, PC und Discord eingerichtet sind. Darunter in dieser 
 Angemeldet findest du im Menü ein Suchfeld: ab zwei Buchstaben kommen Vorschläge mit Team und zuletzt gefahrener Strecke. Alle Treffer und
 die zuletzt aktiven Fahrer stehen auf der Seite **Fahrer**. Dieselbe Suche gibt es beim Einladen ins Team und beim Vergleichen von Runden.
 
+**Jemand anderes war in deinem Konto?** „Passwort vergessen?“ benutzen und auf der Seite den Haken „Jemand anderes könnte Zugriff gehabt haben“
+setzen: Das trennt auch Dienste, Bot und alle PCs und beendet alle KI-Schlüssel. Ohne Haken bleiben PCs verbunden. War deine E-Mail nie bestätigt,
+endet beim Zurücksetzen immer alles.
+
+Die Anmeldung mit Discord und das Verknüpfen des Discord-Bots sind zwei verschiedene Dinge.
+
 Gefunden wird, wer mindestens eine zählende Runde hat, sonst nur über den genauen Namen. E-Mail-Adressen sind nie zu sehen.
 
-Auf der **Fahrerseite** sieht jeder: hochgeladene, gültige und ungültige Runden und Runden in Prüfung, dazu Bestzeiten und Verlauf.
+Auf der **Fahrerseite** sieht jeder: hochgeladene, gültige und ungültige Runden, Runden in Prüfung und (falls vorhanden) nicht gewertete, dazu Bestzeiten und Verlauf.
 
 ## Teams
 
@@ -151,6 +205,18 @@ brauchst, löschst du an derselben Stelle.
 Ein Auto ist sein **Modell**: Lackierung, Team und Startnummer spielen keine Rolle. Die Klasse „LMP2“ ohne Zusatz zählt als LMP2 ELMS.
 
 ## Runden analysieren und vergleichen
+
+- **Alle eigenen Runden** kannst du auswählen, auch ungültige, wartende, nicht gewertete und gemessene. Jede ist mit Zeichen und Grund markiert
+  („Streckenbegrenzung, Kurve 5“), bekannte Stellen stehen auf Karte und Diagrammen. Filter: alle, nur gültige, nur ungültige. Gewertet werden
+  nur offizielle Runden.
+- **Gefahrene Runden** (deine Fahrerseite, Kurzfassung im Dashboard): Zahl je Klasse, Strecke und Auto, nur für dich. Runden von vor V1.1 können
+  fehlen.
+- **Referenzrunde:** in der Rundenanalyse „Runde 1 als Referenz festlegen“ (je Strecke, Layout und Auto eine); „Mit Referenz vergleichen“ und
+  „Referenz lösen“ daneben. Die Overlays nehmen sie nur, solange sie gültig ist und zählt.
+- **Referenzzeiten** von [Ohne Speed](https://docs.google.com/spreadsheets/d/e/2PACX-1vTN03UvJDm99byA6vQPZHKOCYVvfxLu1zkJAzdaKyROykzEKY2-Xl1rl1q5znZEf36m88dxMKsY2eaO/pubhtml):
+  auf Strecken-Seite, Leaderboard und Dashboard deine Bestzeit in Prozent der Hotlap-Zeit, in der Stint-Analyse dein Median gegen das Renntempo
+  (z. B. „Good, 0,9 s bis Competitive“). Patch und Stand stehen dabei. Es sind keine Rekorde.
+- **LMU-Version:** Wird mit jeder Runde gespeichert. Stammen zwei verglichene Runden aus verschiedenen Versionen, steht das am Delta.
 
 **Rundenanalyse** (LapTime Analyzer): eine Runde gegen eine andere.
 
@@ -197,6 +263,9 @@ Client; Federweg, Kräfte und TC/ABS fehlen dort.
 | „Dieser Server ist vielleicht … umgezogen …“ ("… isn't secure enough to switch automatically. Please ask whoever runs your Garage16 server for updated connection details.") | Die alte Verbindung ist nicht per HTTPS gesichert | Betreiber nach der neuen Adresse fragen, dann neu verbinden |
 | „Diese Runde war schon von einer anderen Aufzeichnung auf dem Server …“ ("This lap was already on the server from another recording — is Garage16 running twice …") | Garage16 läuft doppelt | Das andere Garage16 schließen. Die Runde ist nur einmal gespeichert |
 | „Garage16 läuft schon …“ ("Garage16 is already running — look for its window or its icon in the taskbar.") | Es läuft schon eine Kopie | Meist kommt das laufende Fenster von selbst nach vorn |
+| „Runde … nicht gespeichert: keine Zeit von LMU, …“ | Die Runde war unvollständig | Nichts; der Grund steht in der Meldung |
+| „… wartet, bis der Server Version 1.1 hat“ | Gemessene Runde, der Server ist älter | Nichts; sie bleibt auf dem PC |
+| E-Mail „Deine Anmeldung wurde geändert“ und du warst es nicht | Dienst verknüpft/getrennt oder PC verbunden | Konto öffnen, Unbekanntes trennen, neues Passwort |
 | „Runde … konnte … nicht gespeichert werden“ | Laufwerk voll oder Schreibfehler | Platz schaffen, Log-Datei ansehen |
 | „Warte darauf, dass LMU startet …“ bleibt | LMU läuft nicht oder Shared Memory ist in LMU aus | LMU starten, Einstellung prüfen |
 | Keine E-Mail da | Spam-Ordner | Unter **Konto → Profil** neu senden, sonst Admin fragen |

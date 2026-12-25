@@ -104,6 +104,11 @@ export function deltaNotes(data) {
       notes.push(t("The telemetry differs from the official lap times by {0} s — the delta is not reliable for these laps.", [Math.abs(cal.residual_s).toFixed(3)]));
     }
   }
+  // V1.1: an LMU update can change cars and tracks; unknown versions say nothing
+  const [versionA, versionB] = ["a", "b"].map((side) => data.laps && data.laps[side] && data.laps[side].game_version);
+  if (versionA != null && versionB != null && versionA !== versionB) {
+    notes.push(t("Different LMU versions ({0} and {1}): part of the difference may come from the game.", [versionA, versionB]));
+  }
   const start = data.start || {};
   [["a", 1], ["b", 2]].forEach(([side, n]) => {
     const s = start[side];

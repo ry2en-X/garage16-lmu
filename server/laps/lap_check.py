@@ -61,6 +61,7 @@ REFERENCE_LAPS = 25
 REFERENCE_MIN_LAPS = 3
 
 INPUTS_VERSION = 1
+MEASURED = "measured"         # laps.lap_time_source: LMU gave no lap time, the client measured it
 CLIENT_INVALID_TEXT = "client flagged this lap as invalid (pit lane / track limits / etc.)"
 
 # A neighbour lap: the previous lap's start + its time must meet this lap's start within
@@ -173,9 +174,25 @@ def inputs_from_metadata(metadata, client_valid: bool) -> dict:
         "steps_per_penalty": getattr(metadata, "track_limits_steps_per_penalty", None),
         "sectors_ok": sectors_ok(getattr(metadata, "sector_times", None)),
         # The client corrected LMU's lap time in the late window / could not confirm it
+        # V1.1: decides the verdict (below), whatever else the client claims
+        **({"lap_time_source": MEASURED} if getattr(metadata, "lap_time_source", None) == MEASURED else {}),
         **{key: report[key] for key in ("lap_time_corrected", "lap_time_unconfirmed")
            if isinstance(report, dict) and report.get(key)},
     }
+
+
+def repeated_time(inputs: dict) -> Optional[float]:
+    """V1.1: the lap time when LMU still showed an earlier lap's after the whole late window, else None. The client says
+    lap_time_unconfirmed for two reasons (client/telemetry/parser.py): the time does not fit the recording — then
+    lap_time_mismatch holds the lap — or it fits but never changed, which only this tells. Clients before 1.1 report it, too."""
+    said, late = inputs.get("lap_time_unconfirmed"), inputs.get("late")
+    if not isinstance(said, dict) or not isinstance(late, dict) or not late.get("complete"):
+        return None
+    lmu, measured = float(said.get("lmu") or 0.0), float(said.get("measured") or 0.0)
+    if lmu <= 0 or abs(float(late.get("last_lap_time") or 0.0) - lmu) >= 1e-3:
+        return None
+    # as the client compares (parser.py LAP_TIME_MATCH_…); measured <= 0: it could not measure the lap
+    return lmu if measured <= 0 or abs(lmu - measured) <= max(0.5, 0.02 * measured) + 1e-3 else None
 
 
 def legacy_inputs(lap: Lap) -> dict:
@@ -206,7 +223,8 @@ def legacy_inputs(lap: Lap) -> dict:
 
 
 def inputs_for_lap(lap: Lap) -> dict:
-    return lap.check_inputs if isinstance(lap.check_inputs, dict) and lap.check_inputs else legacy_inputs(lap)
+    inputs = lap.check_inputs if isinstance(lap.check_inputs, dict) and lap.check_inputs else legacy_inputs(lap)
+    return {**inputs, "lap_time_source": MEASURED} if lap.lap_time_source == MEASURED else inputs
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +277,13 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
         if not client_ok:
             findings.append(track_limits.Finding("client_invalid", track_limits.INVALID, "client"))
         verdict = track_limits._verdict(findings, ["client"])
+    if inputs.get("lap_time_source") == MEASURED and not any(f.code == "no_lap_time" for f in verdict.findings):
+        # A time LMU did not give never counts, also when a changed client leaves the reason out or claims "valid"
+        verdict.add([track_limits.Finding("no_lap_time", track_limits.INVALID, "client")])
+    repeated = repeated_time(inputs) if inputs.get("lap_time_source") != MEASURED else None
+    if repeated is not None:
+        verdict.add([track_limits.Finding("lap_time_repeated", track_limits.severity_of("lap_time_repeated"), "client",
+                                          detail={"lap_time": round(repeated, 3)})])
     trace, compared, missing_s = None, [], 0.0
     sector_times = getattr(metadata, "sector_times", None)
     tolerance_s = settings.lap_time_tolerance_s
@@ -411,10 +436,10 @@ def _link(target: Lap, source: Lap, reports: List[dict], hold: bool = False) -> 
     return True
 
 
-def link_neighbours(db: Session, lap: Lap, new_lap: bool = False) -> int:
+def link_neighbours(db: Session, lap: Lap, new_lap: bool = False, linked: Optional[List[Lap]] = None) -> int:
     """Attributes track-limits reports LMU sent after the finish line (see the module
     docstring). Call after the lap row is flushed; runs in the caller's transaction.
-    Returns how many laps got a linked finding."""
+    Returns how many laps got a linked finding; `linked` collects those that were stored before."""
     changed = 0
     try:
         reports = _early_reports(lap.validation)
@@ -423,6 +448,8 @@ def link_neighbours(db: Session, lap: Lap, new_lap: bool = False) -> int:
             if previous is not None and _link(previous, lap, reports):
                 db.add(previous)
                 changed += 1
+                if linked is not None:
+                    linked.append(previous)
         following = _neighbour(db, lap, +1)
         if following is not None:
             reports = _early_reports(following.validation)

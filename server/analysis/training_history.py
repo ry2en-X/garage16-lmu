@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 from server.analysis.lap_insights import OUTLIER_FRACTION, SESSION_GAP_SECONDS, group_sessions
 from server.analysis.session_cut import lap_dicts, read_cut
 from server.core.models import Lap, SessionNote, TrackGoal
+from server.laps.official import lap_counts
 
 MIN_PACE_LAPS = 3            # consistency needs at least this many pace laps
 MIN_LAPS_TO_DETREND = 5
@@ -129,10 +130,10 @@ def _valid_sectors(lap: dict) -> Optional[List[Optional[float]]]:
 
 
 def best_sectors(laps: Iterable[dict]) -> List[Optional[float]]:
-    """Fastest valid sector 1..3 (None where no valid lap has that sector)."""
+    """Fastest sector 1..3 of the laps that count (None where none has that sector)."""
     best: List[Optional[float]] = [None, None, None]
     for lap in laps:
-        if not lap.get("is_valid"):
+        if not lap_counts(lap):
             continue
         for i, value in enumerate(_valid_sectors(lap) or []):
             if value is not None and (best[i] is None or value < best[i]):
@@ -143,11 +144,12 @@ def best_sectors(laps: Iterable[dict]) -> List[Optional[float]]:
 def session_figures(session: dict, by_id: Dict[int, dict]) -> dict:
     laps = [by_id[item["id"]] for item in session["laps"] if item["id"] in by_id]
     valid = [lap for lap in laps if lap["is_valid"] and _num(lap["lap_time"]) and lap["lap_time"] > 0]
-    best_lap = min(valid, key=lambda lap: (lap["lap_time"], lap["id"])) if valid else None
+    counting = [lap for lap in valid if lap_counts(lap)]
+    best_lap = min(counting, key=lambda lap: (lap["lap_time"], lap["id"])) if counting else None
     pace = []
-    if valid:
-        limit = statistics.median([lap["lap_time"] for lap in valid]) * OUTLIER_FRACTION
-        pace = [lap["lap_time"] for lap in valid if lap["lap_time"] <= limit]
+    if counting:
+        limit = statistics.median([lap["lap_time"] for lap in counting]) * OUTLIER_FRACTION
+        pace = [lap["lap_time"] for lap in counting if lap["lap_time"] <= limit]
     temps = [float(lap["track_temp"]) for lap in laps if _num(lap.get("track_temp"))]
     return {
         "started": session["started"],

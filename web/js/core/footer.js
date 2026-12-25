@@ -16,6 +16,7 @@ function links() {
     el("a", { href: "/terms" }, t("Terms of use")),
     el("a", { href: "/download" }, t("Download")),
     el("a", { href: "/setup" }, t("Setup guide")),
+    el("a", { href: "/whats-new" }, t("What's new")),
     el("a", { href: "/discord", "data-footer": "discord-guide" }, t("Discord bot guide")),   // V1.0.6: the how-to
   ];
   const external = info && info.links ? info.links : {};

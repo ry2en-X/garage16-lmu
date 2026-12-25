@@ -90,6 +90,8 @@ def apply(db, table) -> int:
         changed += query.update(
             {Lap.car_model: row["proposed"], Lap.car_identity_source: row["proposed_source"]}, synchronize_session=False
         )
+        if row["proposed"]:
+            car_identity.move_reference_laps(db, row["proposed"])
     db.commit()
     return changed
 

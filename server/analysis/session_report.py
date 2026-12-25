@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from server.analysis.lap_insights import group_sessions
 from server.catalog.catalog import short_track_name as _short
 from server.core.models import Lap
-from server.laps.official import NOT_OFFICIAL
+from server.laps.official import is_official, lap_counts
 
 MAX_LAPS_READ = 8000       # slim rows; far more than a driver drives in a season of this platform so far
 
@@ -60,8 +60,8 @@ def read_slim_laps(db: Session, driver_id: int) -> List[dict]:
     return [{"id": r.id, "lap_number": r.lap_number, "lap_time": r.lap_time, "is_valid": bool(r.is_valid),
              "recorded_at": r.recorded_at, "session_type": r.session_type, "track_name": r.track_name,
              "car_model": r.car_model or r.car_name, "sector_times": r.sector_times, "stats": None,
-             # official = counts on the leaderboards (not held for review, not quarantined)
-             "official": bool(r.is_valid) and r.review_status not in NOT_OFFICIAL} for r in rows]
+             # counts = official: valid, not held for review, not quarantined, scored
+             "counts": is_official(r)} for r in rows]
 
 
 def sessions_of(laps: List[dict]) -> List[dict]:
@@ -74,9 +74,9 @@ def sessions_of(laps: List[dict]) -> List[dict]:
 
 
 def summarize(session: dict) -> dict:
-    """The row of "My Sessions": figures over the valid laps only (the same rule as the Stint Analyzer)."""
+    """The row of "My Sessions": figures over the laps that count only (the same rule as the Stint Analyzer)."""
     valid = [lap for lap in session["laps"] if lap["is_valid"] and lap["lap_time"]]
-    best = min(valid, key=lambda lap: lap["lap_time"]) if valid else None
+    best = min((lap for lap in valid if lap_counts(lap)), key=lambda lap: lap["lap_time"], default=None)
     cons = session.get("consistency") or {}
     return {
         "key_lap_id": session["key_lap_id"],
@@ -102,7 +102,7 @@ def summarize(session: dict) -> dict:
 def _best_sectors(laps: List[dict]) -> List[Optional[float]]:
     best: List[Optional[float]] = [None, None, None]
     for lap in laps:
-        if not lap.get("is_valid"):
+        if not lap_counts(lap):
             continue
         sectors = _sectors(lap.get("sector_times"))
         if sectors is None:
@@ -119,16 +119,14 @@ def build_report(session: dict, all_laps: List[dict]) -> dict:
     ids = {lap["id"] for lap in session["laps"]}
     in_session = [lap for lap in all_laps if lap["id"] in ids]
     before = [lap for lap in all_laps if lap["id"] not in ids and lap["track_name"] == session["track_name"]
-              and lap["car_model"] == session["car_model"] and lap["is_valid"] and lap["lap_time"]
+              and lap["car_model"] == session["car_model"] and lap_counts(lap) and lap["lap_time"]
               and (lap["recorded_at"] or 0) <= (session["started"] or 0)]
-    # A personal best is only claimed with OFFICIAL laps (review finding K5): a lap held for the
+    # Only OFFICIAL laps (review finding K5, V1.1 for every figure): a lap held for the
     # track-limits review may still be rejected — the report must not post it as a new PB.
-    prior_best = min((lap["lap_time"] for lap in before if lap.get("official", True)), default=None)
-    best = row["best"]
-    official_best = min((lap["lap_time"] for lap in in_session
-                         if lap.get("official", True) and lap["is_valid"] and lap["lap_time"]), default=None)
-    first_time = official_best is not None and prior_best is None
-    new_pb = official_best is not None and (prior_best is None or official_best < prior_best)
+    prior_best = min((lap["lap_time"] for lap in before), default=None)
+    best = min((lap["lap_time"] for lap in in_session if lap_counts(lap) and lap["lap_time"]), default=None)
+    first_time = best is not None and prior_best is None
+    new_pb = best is not None and (prior_best is None or best < prior_best)
     sectors_now = _best_sectors(in_session)
     sectors_before = _best_sectors(before)
     sector_rows = []
@@ -146,7 +144,7 @@ def build_report(session: dict, all_laps: List[dict]) -> dict:
         "prior_best": round(prior_best, 3) if prior_best is not None else None,
         # seconds slower than the personal best of this track and car (0 = this session set it)
         "gap_to_pb": None if best is None or prior_best is None else round(max(best - prior_best, 0.0), 3),
-        "improvement": round(prior_best - official_best, 3) if new_pb and prior_best is not None else None,
+        "improvement": round(prior_best - best, 3) if new_pb and prior_best is not None else None,
         "new_pb": new_pb,
         "first_time": first_time,
         "sectors": sector_rows,

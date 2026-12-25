@@ -19,6 +19,7 @@ import logging
 import os
 import queue
 import sys
+import threading
 import time
 from dataclasses import replace
 from typing import Optional
@@ -53,6 +54,7 @@ from client.tracks import short_track_name
 from client.lmu.process import ProcessWatch, lmu_is_running
 from client.logging_config import resolve_log_level
 from client.telemetry.async_saver import AsyncLapSaver
+from client.telemetry.lap_clock import GAP_CLIENT_CLOSED, GAP_ERROR, GAP_LMU_CLOSED, GAP_NO_DATA, MEASURED, LapGap
 from client.telemetry.live_status import LiveStatus
 from client.telemetry.own_best import Comparison, OwnBests, clean_sectors
 from client.telemetry.parser import LapParser
@@ -100,8 +102,19 @@ def _submit_held(parser: LapParser, saver) -> None:
         logger.exception("Could not save the lap held for its late window")
 
 
+def _submit_at_exit(parser: LapParser, saver) -> None:
+    """Garage16 is being closed: the finished lap still held is saved, the running one named in the log file."""
+    _submit_held(parser, saver)
+    try:
+        running = parser.running_gap(GAP_CLIENT_CLOSED)
+        for gap in (*parser.take_gaps(), *((running,) if running is not None else ())):
+            logger.info("%s", gap)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not name the running lap")
+
+
 def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests: Optional[OwnBests] = None,
-                   reader: Optional[LMUSharedMemoryReader] = None) -> None:
+                   overlays=None, reader: Optional[LMUSharedMemoryReader] = None) -> None:
     reader = reader or LMUSharedMemoryReader()                  # given by main(): the diagnostics file reads its counters
     parser = LapParser()
     live = LiveStatus()
@@ -120,6 +133,12 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
             stats = reader.read_stats()
             logger.info("Shared memory so far: %d reads, %d torn (%s %%)", stats["reads"], stats["torn"], stats["torn_percent"])
 
+    def tell_gaps() -> None:
+        """V1.1: a driven lap that is not saved gets a line with its number and the reason."""
+        for gap in parser.take_gaps():
+            logger.info("%s", gap)
+            app.push(StatusUpdate(log_only=True, log_line=gap.text, log_args=gap.args, log_kind="warn"))
+
     noted = 0
     save_problem: dict = {}      # used by the saver thread only
 
@@ -127,6 +146,9 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
         # Runs on the saver thread (see telemetry/async_saver.py) — the frame
         # loop below must never block on disk I/O.
         if meta_path is None:
+            if not save_problem.get("told"):         # not a failed write (lap_failed told that): there was nothing to write
+                gap = LapGap(lap.lap_number, GAP_NO_DATA)
+                app.push(StatusUpdate(log_only=True, log_line=gap.text, log_args=gap.args, log_kind="warn"))
             return
         if save_problem.pop("told", False):
             app.push(StatusUpdate(log_only=True, notices=(), notice_group="save"))         # saving works again
@@ -135,6 +157,7 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
         except Exception:  # noqa: BLE001 — the gap is a convenience, the lap is saved
             logger.exception("Could not compare the lap with earlier ones")
             against = Comparison()
+        measured = getattr(lap, "lap_time_source", None) == MEASURED
         app.push(
             StatusUpdate(
                 # log_only: the car is already on its next lap, so nothing of "now" may change here
@@ -147,10 +170,12 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
                     sectors=clean_sectors(lap.sector_times), reasons=tuple((lap.lap_report or {}).get("reasons") or ()),
                     best_time=against.best_time, delta=against.delta, sector_deltas=against.sector_deltas,
                     track=getattr(lap, "track_name", ""), car=getattr(lap, "vehicle_model", "") or getattr(lap, "car_name", ""),
+                    measured=measured,
                 ),
                 upload_key=meta_path.name,
                 upload_state=UPLOAD_WAITING,
-                log_line=N_("Lap {0} saved: {1} s (valid)") if lap.is_valid else N_("Lap {0} saved: {1} s (invalid)"),
+                log_line=N_("Lap {0} saved: {1} s (valid)") if lap.is_valid else
+                N_("Lap {0} saved: {1} s (measured, not from LMU, invalid)") if measured else N_("Lap {0} saved: {1} s (invalid)"),
                 log_args=(lap.lap_number, f"{lap.lap_time:.3f}"),
             )
         )
@@ -169,7 +194,7 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
     atexit.register(saver.flush, 15.0)
     # Runs BEFORE the flush above (atexit is last-in, first-out): a finished lap
     # still held for its late window is queued, then the queue is written
-    atexit.register(_submit_held, parser, saver)
+    atexit.register(_submit_at_exit, parser, saver)
 
     while True:
         try:
@@ -194,6 +219,7 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
                     held = parser.idle()
                     if held is not None:
                         saver.submit(held)
+                    tell_gaps()
                     if reader.alive or (running and not reader.has_car):
                         tell(live.in_menu())
                     elif reader.still:
@@ -205,16 +231,22 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
                 if frames_until_grid <= 0:
                     frames_until_grid = GRID_SCAN_EVERY_FRAMES
                     parser.observe_vehicles(reader.read_vehicle_catalog())
+                    parser.game_version = reader.game_version() or parser.game_version      # 0 = not written yet
                 if debug is not None and debug.armed:
                     debug.feed(frame)         # a copy of ~40 numbers into a queue; the file is written by its own thread
                 tell(live.driving(frame))     # only when track, car, session or lap changed
                 completed_lap = parser.feed(frame)
                 if completed_lap is not None:
                     saver.submit(completed_lap)
+                tell_gaps()
+                if overlays is not None:
+                    overlays.frame(frame)     # last, and it never raises: some numbers into memory (client/overlays/)
         except (SharedMemoryNotFound, _GameClosed):
             reader.close()
             _submit_held(parser, saver)
-            parser.reset()  # P0-7(b): discard stale lap buffer from previous session
+            parser.reset(GAP_LMU_CLOSED)  # P0-7(b): discard stale lap buffer from previous session
+            parser.game_version = None    # the game may come back updated
+            tell_gaps()
             note_torn_reads()
             if lmu_is_running() is True:         # only said when the game really is running (None = not known)
                 tell(live.no_data(N_("LMU is running, but its shared memory is not there yet.")))
@@ -224,8 +256,9 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
         except Exception:
             reader.close()
             _submit_held(parser, saver)
-            parser.reset()  # P0-7(b): discard stale lap buffer
+            parser.reset(GAP_ERROR)  # P0-7(b): discard stale lap buffer
             logger.exception("Telemetry loop crashed, restarting in 5s")
+            tell_gaps()
             tell(live.error(N_("Telemetry error — retrying...")))
             time.sleep(5)
 
@@ -246,8 +279,8 @@ def rejected_line(unusable: bool, status: Optional[int], facts: Optional[tuple])
 
 
 def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, reconfig_queue: "queue.Queue[ClientConfig]",
-                  own_bests: Optional[OwnBests] = None) -> None:
-    """Runs in a background thread. `config` was already resolved on the
+                  own_bests: Optional[OwnBests] = None, wake: Optional[threading.Event] = None) -> None:
+    """Runs in a background thread. `wake` (V1.1) is set by the window's button "Try now". `config` was already resolved on the
     MAIN thread (client/main.py's main()) — first-run setup is a GUI
     dialog now, and Tkinter dialogs must run on the main thread,
     so config loading can no longer happen in here.
@@ -278,6 +311,18 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
         logger.info(line.format(*args) if args else line)
         app.push(StatusUpdate(log_only=True, log_line=line, log_args=args, log_kind=kind))
 
+    def rest() -> None:
+        """Until the next round — or until the driver presses "Try now": then the server is asked at once, without any pause."""
+        nonlocal next_check, checked
+        if wake is None:
+            time.sleep(UPLOAD_POLL_SECONDS)
+        elif wake.wait(UPLOAD_POLL_SECONDS):
+            wake.clear()
+            uploader.try_now()
+            next_check = 0.0
+            checked = SERVER_CONNECTING
+            report(state=checked)
+
     checked = SERVER_CONNECTING  # what the last health request said
     server = ServerStatus()      # the window's "Server" LED; pushed only when something changed
 
@@ -294,20 +339,21 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
             step = UPLOAD_WAITING
         if step == UPLOAD_DONE:
             answer = uploader.server_laps.pop(file_name, None)
-            if answer is not None and answer.is_valid is False and own_bests is not None:
+            if answer is not None and answer.counts is False and own_bests is not None:
                 own_bests.forget(file_name)      # the server does not count it: it is no "best lap on this PC" either
             app.push(StatusUpdate(
                 log_only=True, upload_key=file_name, upload_state=step,
                 server_lap_id=answer.lap_id if answer else None, garage16_best=answer.garage16_best if answer else None,
                 server_valid=answer.is_valid if answer else None, personal_best=answer.personal_best if answer else None,
-                in_review=answer.in_review if answer else None))
+                in_review=answer.in_review if answer else None,
+                not_scored=answer.not_scored if answer else None))
         else:
             app.push(StatusUpdate(log_only=True, upload_key=file_name, upload_state=step))
         if step == UPLOAD_REJECTED:
             text, args = rejected_line(file_name in uploader.unusable, *uploader.refused.pop(file_name, (None, None)))
             log(text, *args, kind="error")
         if step == UPLOAD_RUNNING:
-            report(state=SERVER_UPLOADING, waiting=uploader.waiting)
+            report(state=SERVER_UPLOADING, waiting=uploader.waiting, held_back=uploader.held_back)
         elif step == UPLOAD_DONE:
             report(waiting=uploader.waiting)
 
@@ -322,6 +368,10 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
         if news is None:
             return
         report(in_review=news.waiting)
+        for decision in news.decisions:
+            file_name = recorder.note_decision(decision.track_name, decision.lap_id, decision.approved)
+            if file_name is not None and own_bests is not None:
+                own_bests.forget(file_name)      # approved: it may be the "best lap on this PC" now; refused: no longer
         for text, args, kind, lap_id in review_news.lines(news.decisions):
             logger.info(text.format(*args))
             key = None if lap_id is None else f"review-{lap_id}"       # a click on the line opens the lap
@@ -372,6 +422,7 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                     uploader.auth_token = config.auth_token
                     uploader.client_secret = config.client_secret.encode()
                     uploader.auth_rejected = False
+                    uploader.set_server_version(None)        # maybe another server: asked right below
                     uploader.try_now()
                     next_check = 0.0
                     checked = SERVER_CONNECTING
@@ -403,6 +454,7 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                     if checked == SERVER_OFFLINE:            # it is back: the waiting laps need not wait for the end of a pause
                         uploader.try_now()
                     uploader.unreachable = False
+                    uploader.set_server_version(getattr(result, "server_version", None))
                 checked = SERVER_OFFLINE if not result.reachable else SERVER_UPDATE if result.update_required else SERVER_ONLINE
                 report(state=checked, latency_ms=result.latency_ms, checked_at=time.strftime("%H:%M"))
                 if checked == SERVER_ONLINE and not result.migrated:
@@ -411,6 +463,7 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                 if result.migrated:
                     config = result.config
                     uploader.backend_url = config.api_url.rstrip("/")
+                    uploader.set_server_version(None)
                     next_check = now  # verify the NEW server right away
                 elif not result.reachable:
                     next_check = now + SERVER_UNREACHABLE_RETRY_SECONDS
@@ -423,7 +476,7 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
             after = server_state_after_upload(
                 checked, uploaded=count, unreachable=uploader.unreachable, auth_rejected=uploader.auth_rejected,
                 update_required=uploader.update_required is not None)
-            report(state=after, waiting=uploader.waiting)
+            report(state=after, waiting=uploader.waiting, held_back=uploader.held_back, busy=uploader.server_busy)
             if uploader.same_lap_twice and not twice_announced:
                 twice_announced = True
             upload_notices = []
@@ -459,7 +512,7 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                     logger.exception("Local cleanup failed")
         except Exception:
             logger.exception("Uploader loop crashed, retrying in %ds", UPLOAD_POLL_SECONDS)
-        time.sleep(UPLOAD_POLL_SECONDS)
+        rest()
 
 
 def follow_migration() -> int:
@@ -551,6 +604,7 @@ def main() -> None:
     # Started by the window's "Open analysis" button (Client + analysis app)
     parser.add_argument("--analysis-window", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--lap", type=int, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--overlays", metavar="AREA", default=None, help=argparse.SUPPRESS)    # started by client/overlays/manager.py
     parser.add_argument("--view", choices=("laptime", "stints"), default="laptime", help=argparse.SUPPRESS)
     parser.add_argument(
         "--analysis-selftest", action="store_true",
@@ -567,6 +621,9 @@ def main() -> None:
 
         load_language()
         raise SystemExit(run_analysis_window(args.lap, args.view))
+
+    if args.overlays:
+        raise SystemExit(run_overlays(args.overlays))
 
     if args.version or args.follow_migration:
         _attach_parent_console()
@@ -648,22 +705,29 @@ def main() -> None:
     recorder = LapRecorder(data_dir=str(resolve_data_dir()))
     debug = DebugRecording(recorder.data_dir / DEBUG_FOLDER, client_version=CLIENT_VERSION)
     reader = LMUSharedMemoryReader()
-    app = holder["app"] = GarageApp(on_reconnect=on_reconnect, on_open_analysis=launcher.open,
+    wake_uploader = threading.Event()
+    from client.overlays.manager import OverlayManager
+
+    overlays = OverlayManager(on_problem=lambda text: holder["app"].push(StatusUpdate(log_only=True, log_line=text, log_kind="warn")))
+    app = holder["app"] = GarageApp(on_reconnect=on_reconnect, on_open_analysis=launcher.open, on_try_now=wake_uploader.set,
                                     analysis_choice=analysis_choice, start_minimized=args.minimized,
                                     setup_url=lambda: website_link((_from_file() or config).api_url, "setup"), debug_recording=debug,
                                     make_diagnostics=lambda: make_export(recorder.data_dir, CLIENT_VERSION, _from_file() or config, recorder.free_bytes(),
-                                                                         {"shared_memory": reader.read_stats()}))
+                                                                         {"shared_memory": reader.read_stats()}),
+                                    overlays=overlays)
 
     listen(app.request_show)
     app.start_tray()
 
     own_bests = OwnBests(recorder.data_dir)
-    run_in_background(telemetry_loop, app, recorder, debug, own_bests, reader)
-    run_in_background(uploader_loop, app, recorder, config, reconfig_queue, own_bests)
+    run_in_background(telemetry_loop, app, recorder, debug, own_bests, overlays, reader)
+    run_in_background(uploader_loop, app, recorder, config, reconfig_queue, own_bests, wake_uploader)
 
     try:
+        overlays.start()
         app.run()
     finally:
+        overlays.close()
         app.stop_tray()                  # after an error in the window, too: no icon without a program behind it
         launcher.close()
         debug.close()
@@ -701,6 +765,28 @@ def analysis_selftest() -> int:
     problem = analysis_window_problem()
     print("Analysis window: ready" if problem is None else f"Analysis window: not available here — {problem}")
     return 0
+
+
+def run_overlays(area: str) -> int:
+    """`Garage16.exe --overlays <area>` — the windows over the game, in their own process (client/overlays/process.py).
+    Logs to its own file next to the client's."""
+    from logging.handlers import RotatingFileHandler
+
+    try:
+        path = log_file_path().with_name("garage16-overlays.log")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(path, maxBytes=500_000, backupCount=1, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(message)s"))
+        logging.getLogger().addHandler(handler)
+    except OSError:
+        pass
+    from client.overlays import process
+
+    try:
+        return process.run(area)
+    except Exception:  # noqa: BLE001 — the client sees the exit code and starts it again
+        logger.exception("The overlay process stopped")
+        return 1
 
 
 def run_analysis_window(lap_id=None, view="laptime") -> int:

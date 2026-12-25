@@ -31,7 +31,7 @@ from server.api.v1.stints import _check_driver, _teammate_ids
 from server.core.database import get_db
 from server.core.models import Driver, Lap, SessionNote, TrackGoal
 from server.core.rate_limit import rate_limit
-from server.laps.official import is_visible
+from server.laps.official import is_visible, official_filter
 
 router = APIRouter(tags=["training"])
 
@@ -172,7 +172,7 @@ class GoalIn(BaseModel):
 
 def _best_valid(db: Session, driver_id: int, track_name: str, car_model: str) -> Optional[float]:
     best = db.execute(select(func.min(Lap.lap_time)).where(
-        Lap.driver_id == driver_id, Lap.track_name == track_name, Lap.is_valid.is_(True),
+        Lap.driver_id == driver_id, Lap.track_name == track_name, official_filter(),
         func.coalesce(Lap.car_model, Lap.car_name) == car_model, Lap.lap_time > 0)).scalar()
     return round(float(best), 3) if best else None
 
@@ -203,7 +203,7 @@ def list_goals(viewer: Driver = Depends(get_current_driver), db: Session = Depen
     if goals:
         car = func.coalesce(Lap.car_model, Lap.car_name)
         rows = db.execute(select(Lap.track_name, car, func.min(Lap.lap_time)).where(
-            Lap.driver_id == viewer.id, Lap.is_valid.is_(True), Lap.lap_time > 0,
+            Lap.driver_id == viewer.id, official_filter(), Lap.lap_time > 0,
             Lap.track_name.in_({g.track_name for g in goals})).group_by(Lap.track_name, car)).all()
         bests = {(t, c): round(float(m), 3) for t, c, m in rows}
     out = []

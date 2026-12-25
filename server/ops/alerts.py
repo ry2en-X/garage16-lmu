@@ -82,7 +82,8 @@ HOSTS = {"discord.com", "ptb.discord.com", "canary.discord.com",
 _PATH = re.compile(r"/api(/v\d{1,2})?/webhooks/\d{5,25}/[A-Za-z0-9_-]{20,200}")
 
 TASK_NAMES = {"auto_release": "Automatische Freigabe", "prewarm": "Vorwärmen der Streckenumrisse",
-              "figures_refresh": "Neuberechnung der Rundenwerte"}
+              "figures_refresh": "Neuberechnung der Rundenwerte", "references": "Abruf der Referenzzeiten",
+              "sign_ins": "Aufräumen abgelaufener Anmeldungen"}
 
 
 class AlertError(Exception):

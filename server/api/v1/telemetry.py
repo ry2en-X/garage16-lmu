@@ -73,7 +73,9 @@ from server.accounts.client_versions import remember_device_version
 from server.core.versioning import data_level_for_client_version, is_client_outdated
 from server.laps import fair_play, integrity
 from server.laps.facets import lap_facets
+from server.laps.lap_marks import marks_for_laps
 from server.laps.lap_check import (
+    MEASURED,
     check_lap,
     identity_fields,
     learn_from_upload,
@@ -81,6 +83,8 @@ from server.laps.lap_check import (
     stored_validation,
 )
 from server.laps.record_news import record_news
+from server.laps import scoring
+from server.laps.official import NOT_SCORED, VALIDITY_HELP, VALIDITY_PATTERN, is_official, validity_filter
 from server.laps.records import evaluate_and_record
 from server.laps.review import OPEN_STATES, review_news
 from server.laps.sector_times import clean_sector_times
@@ -333,7 +337,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
     if existing is not None:
         tmp_path.unlink(missing_ok=True)
         return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file",
-                              is_valid=existing.is_valid, personal_best=False, in_review=existing.review_status in OPEN_STATES)
+                              is_valid=existing.is_valid, personal_best=False, **_scoring(existing))
 
     # --- 5b. V1.0.4: the same lap recorded twice (Garage16 running twice on one PC — autostart plus a
     #     manual start, or two installations). The files differ by a few samples, so the hash check
@@ -346,7 +350,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
         logger.warning("Driver %s uploaded lap %s of %s a second time (other file) — Garage16 running twice?",
                        driver.id, metadata.lap_number, metadata.track_name)
         return UploadResponse(status="ok", lap_id=twin.id, duplicate=True, duplicate_of="same_lap",
-                              is_valid=twin.is_valid, personal_best=False, in_review=twin.review_status in OPEN_STATES)
+                              is_valid=twin.is_valid, personal_best=False, **_scoring(twin))
 
     # --- 6. Move to final content-addressed path ---
     # P0-2: Always use .parquet — never trust the client-supplied filename
@@ -397,6 +401,8 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
             check_inputs=check.inputs or None,
             # The car and the session at the end of the lap (Stint Analyzer)
             lap_context=metadata.lap_context.model_dump(exclude_none=True) if metadata.lap_context else None,
+            lap_time_source=metadata.lap_time_source,
+            game_version=metadata.game_version or None,          # 0: LMU had not written it
             review_status=check.review_status,
             lap_stats=check.stats or None,
             # V1.0.6: where wheels locked under braking (None: no wheel-slip channels in the file)
@@ -427,14 +433,15 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
                 .one()
             )
             return UploadResponse(status="ok", lap_id=existing.id, duplicate=True, duplicate_of="file",
-                              is_valid=existing.is_valid, personal_best=False, in_review=existing.review_status in OPEN_STATES)
+                              is_valid=existing.is_valid, personal_best=False, **_scoring(existing))
 
         # The server's MAC over the lap's identity, file hash, size and lap time
         lap.integrity_mac = integrity.lap_mac(lap)
 
         # Track-limits reports LMU sent after the finish line belong to the lap
         # before — link this lap with its neighbours (server/laps/lap_check.py)
-        link_neighbours(db, lap, new_lap=True)
+        linked: List[Lap] = []
+        link_neighbours(db, lap, new_lap=True, linked=linked)
 
         # What the upload says about the cars of the session (car_identity.py)
         learned = learn_from_upload(db, metadata)
@@ -449,7 +456,13 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
         # A new driver beating the Garage16 Best of others waits for an admin (fair_play.py)
         if fair_play.apply(db, lap, settings.new_driver_review_laps):
             db.flush()
+        # V1.1: a lap that only left the track waits for an admin only if it would be a best
+        scoring.settle(db, lap)
         records = evaluate_and_record(db, lap)
+        for neighbour in linked:
+            scoring.settle(db, neighbour, actor="system")
+        if learned.get("laps_moved"):        # laps changed their car model: another lap may be the best of its car now
+            scoring.requeue(db, "car_model")
         # The audit log (last before the commit — it holds the chain lock)
         decision = (lap.validation or {}).get("decision") or {}
         audit.append(db, "lap.accepted", lap_id=lap.id, driver_id=driver.id, request_id=request_id, detail={
@@ -476,14 +489,15 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
     return UploadResponse(status="ok", lap_id=lap.id, duplicate=False,
                           garage16_best=any(e.record_type == "WR" for e in records),
                           is_valid=bool(lap.is_valid), personal_best=any(e.record_type == "PR" for e in records),
-                          in_review=lap.review_status in OPEN_STATES)
+                          **_scoring(lap))
 
 
 @router.get("/facets")
-def my_lap_facets(driver: Driver = Depends(get_current_driver), db: Session = Depends(get_db)) -> dict:
+def my_lap_facets(validity: Optional[str] = Query(default=None, pattern=VALIDITY_PATTERN, description=VALIDITY_HELP),
+                  driver: Driver = Depends(get_current_driver), db: Session = Depends(get_db)) -> dict:
     """V1.0.6 WP-3: what you have driven — [{track_name, car_model, session_type, laps}], one row per
     combination, over ALL your laps (the lap picker's track and car filters offer older laps too)."""
-    return {"facets": lap_facets(db, driver.id, own=True)}
+    return {"facets": lap_facets(db, driver.id, own=True, validity=validity)}
 
 
 @router.get("/review-news")
@@ -520,10 +534,11 @@ def list_my_laps(
     offset: int = 0,
     car_model: Optional[str] = Query(default=None, max_length=100, description="V1.0.6: the car model (or livery name), exact"),
     exact: bool = Query(default=False, description="V1.0.6: track_name is an exact track name, not a search"),
+    validity: Optional[str] = Query(default=None, pattern=VALIDITY_PATTERN, description=VALIDITY_HELP),
     driver: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
 ) -> List[LapSummary]:
-    query = db.query(Lap).filter(Lap.driver_id == driver.id)
+    query = db.query(Lap).filter(Lap.driver_id == driver.id, *validity_filter(validity))
     if track_name and exact is True:
         query = query.filter(Lap.track_name == track_name)
     elif track_name:
@@ -539,6 +554,7 @@ def list_my_laps(
         query = query.filter(or_(Lap.car_model == car_model, Lap.car_name == car_model))
     # V1.0.6: the id as a tie-break, so that paging by offset never repeats or skips a lap of one upload batch
     laps = query.order_by(Lap.uploaded_at.desc(), Lap.id.desc()).offset(max(offset, 0)).limit(min(limit, 500)).all()
+    marks = marks_for_laps(db, laps)
     return [
         LapSummary(
             id=lap.id,
@@ -548,7 +564,6 @@ def list_my_laps(
             lap_number=lap.lap_number,
             lap_time=lap.lap_time,
             sector_times=lap.sector_times,
-            is_valid=lap.is_valid,
             invalid_reason=lap.invalid_reason,
             ambient_temp=lap.ambient_temp,
             track_temp=lap.track_temp,
@@ -556,7 +571,8 @@ def list_my_laps(
             data_level=data_level_for_client_version(lap.client_version),
             car_model=lap.car_model,
             validation_status=(lap.validation or {}).get("status") if isinstance(lap.validation, dict) else None,
-            review_status=lap.review_status,
+            game_version=lap.game_version,
+            **marks[lap.id],
         )
         for lap in laps
     ]
@@ -595,8 +611,15 @@ def report_lap(
 
 # V1.0.4: how close two uploads must be to be the same lap recorded twice (see step 5b above)
 SAME_LAP_TIME_S = 0.0005        # LMU's lap time, read from the same shared memory by both copies
+SAME_LAP_MEASURED_S = 0.2       # V1.1: a time each copy measured from its own samples (server/laps/lap_check.py MEASURED)
 SAME_LAP_START_S = 0.5          # the lap's start in session time (each copy polls at its own moment)
 SAME_LAP_SAVED_WITHIN_S = 300   # both copies save the lap at the end of the same lap
+
+
+def _scoring(lap: Lap) -> dict:
+    """The upload answer's in_review / not_scored / counts for a stored lap."""
+    return {"in_review": lap.review_status in OPEN_STATES, "not_scored": bool(lap.is_valid) and lap.review_status == NOT_SCORED,
+            "counts": is_official(lap)}
 
 
 def _same_lap_already_stored(db: Session, driver_id: int, metadata) -> "Optional[Lap]":
@@ -617,8 +640,10 @@ def _same_lap_already_stored(db: Session, driver_id: int, metadata) -> "Optional
         .limit(5)
         .all()
     )
+    source = getattr(metadata, "lap_time_source", None) or "lmu"
+    limit = SAME_LAP_MEASURED_S if source == MEASURED else SAME_LAP_TIME_S
     for lap in candidates:
-        if (lap.lap_time is not None and abs(lap.lap_time - float(lap_time)) <= SAME_LAP_TIME_S
+        if (lap.lap_time is not None and (lap.lap_time_source or "lmu") == source and abs(lap.lap_time - float(lap_time)) <= limit
                 and lap.started_at is not None and abs(lap.started_at - float(started_at)) <= SAME_LAP_START_S):
             return lap
     return None

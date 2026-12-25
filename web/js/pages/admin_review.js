@@ -6,7 +6,7 @@ import { trackLabel } from "../core/tracks.js";
 import { ink } from "../core/theme.js";
 import { api } from "../core/api.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
-import { t } from "../core/i18n.js";
+import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import { ruleTitle } from "../core/findings.js";
 import { mapGeometry } from "./admin_review_map.js";
@@ -130,7 +130,60 @@ function hintsCard(token, hints, reload) {
   ]);
 }
 
-export async function renderReviewGroups(token) {
+// V1.1: waiting laps that only left the track and are no best of their driver. First a preview, then the click that
+// takes exactly these laps out of the queue; the server never does it by itself.
+export function cleanupCard(token, done) {
+  const body = el("div");
+  const show = (...nodes) => body.replaceChildren(...nodes.filter(Boolean));
+  const fail = (err) => show(el("div", { class: "notice notice--error" }, err.message));
+
+  async function preview() {
+    let data;
+    try {
+      data = await api.adminReviewCleanup(token);
+    } catch (err) {
+      fail(err);
+      return;
+    }
+    if (!data.count) {
+      show(el("div", { class: "empty-state" }, t("No waiting lap fits this rule.")));
+      return;
+    }
+    const n = data.lap_ids.length;
+    const apply = el("button", { class: "btn", "data-cleanup": "apply" }, tp("Set {0} lap to not scored", "Set {0} laps to not scored", n));
+    apply.addEventListener("click", async () => {
+      apply.disabled = true;
+      try {
+        const res = await api.adminReviewCleanupApply(token, data.lap_ids);
+        await done(tp("{0} lap is no longer in the queue.", "{0} laps are no longer in the queue.", res.done.length));
+      } catch (err) {
+        fail(err);
+      }
+    });
+    show(
+      el("p", { "data-cleanup-count": String(data.count) }, t("{0} of {1} waiting laps would leave the queue:", [data.count, data.waiting])),
+      data.counting_now ? el("div", { class: "notice" }, tp("{0} of them counts provisionally today and will not count any more. A faster lap of the same driver stands.", "{0} of them count provisionally today and will not count any more. A faster lap of the same driver stands.", data.counting_now)) : null,
+      el("ul", { class: "review__findings" }, data.laps.map((l) => el("li", { "data-cleanup-lap": String(l.id), title: l.track_name }, [
+        `${l.driver_name || "?"}: ${trackLabel(l.track_name)} — ${l.car_model} — ${t("{0}, own best {1}", [formatLapTime(l.lap_time), formatLapTime(l.best_time)])} `,
+        el("a", { href: link.analysis({ a: l.id }) }, t("Analyse")),
+      ]))),
+      n > data.laps.length ? el("div", { class: "subtitle" }, t("… and {0} more", [n - data.laps.length])) : null,
+      el("div", { class: "inline-form", style: "margin-top:8px;" }, [
+        apply,
+        el("button", { class: "btn btn--ghost", onclick: () => show() }, t("Cancel")),
+      ]),
+    );
+  }
+
+  return el("div", { class: "card", "data-cleanup-card": "" }, [
+    el("h2", {}, t("Tidy up the queue")),
+    el("p", { class: "subtitle" }, t("Laps that only left the track and are slower than the driver's own best in the same car and class do not need a decision. Laps with a suspicion (time, copy, car data) always stay. You see the laps first; nothing changes until you confirm.")),
+    el("button", { class: "btn btn--ghost", "data-cleanup": "preview", onclick: preview }, t("Show these laps")),
+    body,
+  ]);
+}
+
+export async function renderReviewGroups(token, onCleanup = () => {}) {
   const wrap = el("div", { "data-review-groups": "" });
   async function reload() {
     wrap.innerHTML = "";
@@ -145,6 +198,11 @@ export async function renderReviewGroups(token) {
     if (data.auto_released && data.auto_released.length) {
       wrap.appendChild(el("div", { class: "notice" }, t("{0} laps were released automatically just now.", [data.auto_released.length])));
     }
+    wrap.appendChild(cleanupCard(token, async (message) => {
+      await reload();
+      wrap.prepend(el("div", { class: "notice", "data-cleanup-done": "" }, message));
+      await onCleanup();
+    }));
     if (data.data_hints && data.data_hints.length) wrap.appendChild(hintsCard(token, data.data_hints, reload));
     wrap.appendChild(el("h2", {}, t("Waiting laps by session and place")));
     if (!data.groups.length) wrap.appendChild(el("div", { class: "empty-state" }, t("Nothing to review.")));

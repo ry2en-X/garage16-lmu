@@ -29,6 +29,10 @@ INVALID = LapResult(lap_time=126.940, is_valid=False, key="a.json", lap_number=1
                     reasons=("game_invalidated",), best_time=125.102, delta=1.838, sector_deltas=(0.608, 1.005, 0.225))
 
 
+MEASURED = LapResult(lap_time=131.482, is_valid=False, key="a.json", lap_number=13, reasons=("no_lap_time",), best_time=125.102, delta=6.38,
+                     measured=True)
+
+
 def _drive(app, track="Circuit de Spa-Francorchamps", model="Ferrari 499P", session=10, lap=12) -> None:
     app.push(StatusUpdate(connected=True, lmu_state="driving", track_name=track, car_name="Ferrari AF Corse 2025 #50:LM",
                           car_model=model, session_type=session, lap_number=lap))
@@ -61,6 +65,15 @@ def lap_valid(app) -> None:
     _lap(app, VALID, "uploaded")
     _server(app)
     app.push(StatusUpdate(log_only=True, last_lap_id=4711, log_line="Uploaded 1 lap(s)."))
+
+
+def laps_waiting(app) -> None:
+    """V1.1: three laps wait, one of them without a lap time from LMU; one lap number has no lap."""
+    _drive(app, lap=15)
+    _lap(app, MEASURED, "held")
+    app.push(StatusUpdate(log_only=True, log_kind="warn", log_args=(14, "1.9", "7.0"),
+                          log_line="Lap {0} not saved: no lap time from LMU, and only {1} of {2} km were driven."))
+    app.push(StatusUpdate(log_only=True, server=ServerStatus("offline", None, 3, "19:42", held_back=1)))
 
 
 def lap_best(app) -> None:
@@ -311,7 +324,7 @@ def login_advanced(app):
     return _login(app, advanced=True)
 
 
-SCENES = {f.__name__: f for f in (waiting, driving, lap_valid, lap_best, lap_invalid, offline, update_needed, feed_filled, banners,
+SCENES = {f.__name__: f for f in (waiting, driving, lap_valid, laps_waiting, lap_best, lap_invalid, offline, update_needed, feed_filled, banners,
                                   best_hint, lmu_help, lmu_help_no_data, compact, compact_invalid, settings, settings_laps, settings_debug,
                                   hints_dialog, login, login_error, login_advanced, record_personal, record_garage16, record_this_pc,
                                   record_other, record_others)}
@@ -323,7 +336,7 @@ def _shoot(name: str, theme: str, language: str, scale: float, width: int, targe
     from client.gui.app import GarageApp
 
     i18n.use_language(language)
-    app = GarageApp(on_reconnect=lambda: None, on_open_analysis=lambda *a, **k: None, analysis_choice=(False, lambda v: None))
+    app = GarageApp(on_reconnect=lambda: None, on_open_analysis=lambda *a, **k: None, on_try_now=lambda: None, analysis_choice=(False, lambda v: None))
     app.theme.use(theme)
     if width:
         app.root.geometry(f"{app.theme.px(width)}x{app.root.winfo_height()}")

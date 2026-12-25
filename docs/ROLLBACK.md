@@ -14,16 +14,17 @@ Migrationslogik, der Unterschied ist nur die Port-Freigabe auf
 
 ## Wenn ein Deployment schiefgeht
 
-1. **Sofort: vorheriges Image wieder hochfahren.**
+1. **Sofort: den vorherigen Stand wieder starten — im Ordner der alten Version.** Alle Versionsordner benutzen dieselben
+   Image-Namen; ohne `--build` startet auch der alte Ordner den zuletzt gebauten neuen Server.
    ```
    docker compose down server discord_bot
-   docker compose up -d server discord_bot   # falls Image-Tag gepinnt ist, alten Tag in docker-compose.yml eintragen
+   docker compose up -d --build server discord_bot
    ```
    Setzt KEINE Migration zurück — nur den Code.
 
 2. **Falls das Problem eine fehlerhafte Migration war:**
    ```
-   docker compose exec server alembic downgrade -1
+   docker compose exec -T server sh -c 'GARAGE16_DB_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" alembic downgrade -1'
    ```
    Nur EINE Revision zurück, nicht mehr. Prüfe danach `alembic current`
    gegen das, was der zuvor laufende Server-Code erwartet.
@@ -120,6 +121,22 @@ Migrationslogik, der Unterschied ist nur die Port-Freigabe auf
 
 ## Client-Kompatibilität nach einem Server-Rollback
 
+**Von V1.1 zurück:**
+
+1. **Nicht gewertete Runden** stellt das Downgrade der Datenbank selbst in die Admin-Prüfung zurück; V1.0.9 kennt `not_scored` nicht und würde sie
+   sonst als offiziell zählen. Nur wenn der alte Stand **ohne** Downgrade auf der neuen Datenbank laufen soll, vorher von Hand:
+   ```
+   docker compose exec -T db psql -U garage16 -d garage16 -c "UPDATE laps SET review_status='held' WHERE review_status='not_scored';"
+   docker compose exec -T db psql -U garage16 -d garage16 -c "UPDATE laps SET validation=jsonb_set(validation::jsonb,'{quarantine,previous_review_status}','\"held\"')::json WHERE review_status='quarantined' AND validation#>>'{quarantine,previous_review_status}'='not_scored';"
+   ```
+   Der zweite Befehl gilt Runden in Quarantäne: V1.0.9 gäbe ihnen beim Freigeben sonst den unbekannten Stand zurück.
+2. **Fahrer ohne Passwort** kommen nach dem Downgrade nicht mehr auf die Website, auch nicht über „Passwort vergessen?“ (V1.0.9 braucht dafür
+   ein vorhandenes Passwort). Vorher ein Passwort setzen lassen. Ihre Runden und verbundenen PCs bleiben.
+3. Runden mit gemessener Zeit bleiben ungültig gespeichert, verlieren aber ihre Kennzeichnung. Clients 1.1.0 laden weiter hoch und behalten
+   neue Runden mit gemessener Zeit auf dem PC.
+4. **Geht ein PC auf Client 1.0.9 zurück,** lädt dieser zurückgehaltene Runden mit gemessener Zeit ohne Kennzeichen hoch. Sie bleiben
+   ungültig und zählen nirgends, ihre Zeit sieht aber wie eine von LMU aus. Vorher mit Client 1.1.0 an einen Server ab 1.1.0 hochladen lassen.
+
 Wenn der Server auf eine ältere Version zurückgerollt wird, aber Fahrer
 bereits einen neueren Client haben: prüfe `GARAGE16_MIN_CLIENT_VERSION`
 auf dem zurückgerollten Server — falls der neue Client-Wert höher ist als
@@ -141,13 +158,14 @@ dass am NAS selbst etwas repariert werden müsste.
 
 ## Zurück auf eine ältere Version (Migrationen)
 
-Jede Version mit Migration nennt ihren Rückweg in `docs/ADMIN_GUIDE.md` (aktuell Kapitel 8.2, V1.0.9; V1.0.6: `docs/archive/UPDATES_V1_0_6.md`; V1.0.7 und V1.0.8 haben keine) bzw.
+Jede Version mit Migration nennt ihren Rückweg in `docs/ADMIN_GUIDE.md` (aktuell Kapitel 8.2, V1.1; V1.0.9: Migration 0026; V1.0.6: `docs/archive/UPDATES_V1_0_6.md`; V1.0.7 und V1.0.8 haben keine) bzw.
 für ältere Versionen in `docs/archive/UPDATES_V0_9_BIS_V1_0.md`. Die Reihenfolge ist immer: **im
 neuen Ordner** die Migration zurücknehmen (`alembic downgrade <Revision der alten Version>`, mit der
-Datenbank-URL, weil `exec` sie nicht erbt), dann den neuen Stack stoppen und den alten Ordner starten.
+Datenbank-URL, weil `exec` sie nicht erbt), dann den neuen Stack stoppen und den alten Ordner mit `--build` starten.
 
 | Zurück auf | `alembic downgrade` | Was dabei verloren geht |
 |---|---|---|
+| V1.0.9 | `0026` | verknüpfte Anmeldungen (Google, Discord, Steam), Referenzrunden, LMU-Version und Herkunft der Zeit je Runde, gespeicherte Referenzzeiten (0027–0031). NASCAR-Runden bekommen ihren alten Klassennamen zurück |
 | V1.0.6 bis V1.0.8 | `0025` | nichts: Runden der Klasse „LMP2“ bekommen ihren alten Klassennamen zurück (Migration 0026) |
 | V1.0.5 | `0023` | Blockier-Stellen je Runde (Migration 0025) und Client-Version/letzter Upload je PC (0024); beides füllt sich nach einem erneuten Update bzw. mit den nächsten Uploads wieder |
 | V1.0.4 | `0021` | Setup-Notizen und Ziele (0023); fehlende Sektorzeiten werden wieder 0 (0022) |

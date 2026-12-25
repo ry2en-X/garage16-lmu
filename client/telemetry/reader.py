@@ -260,8 +260,9 @@ class LMUSharedMemoryReader:
         return None
 
     def game_version(self) -> Optional[int]:
-        """LMU's own version number (SharedMemoryGeneric.game_version), None when it cannot be read. Only for
-        the debug recording's file header (client/telemetry/debug_recording.py)."""
+        """LMU's own version number (SharedMemoryGeneric.game_version), None when it cannot be read. For the
+        debug recording's file header (client/telemetry/debug_recording.py) and, since V1.1, for every lap. It is a
+        plain integer; how it relates to names like "1.5" is not documented, so it is only ever shown as that number."""
         view = self._view
         if view is None or not getattr(view, "_address", None):
             return None

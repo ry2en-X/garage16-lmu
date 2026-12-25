@@ -22,7 +22,7 @@ from client.gui.status import Notice
 from client.i18n import N_
 from client.update_notice import (
     format_update_available_message, format_update_required_message, is_safe_download_url, update_available_notice,
-    update_required_notice,
+    update_required_notice, whats_new_url,
 )
 
 logger = logging.getLogger("garage16.server_check")
@@ -50,6 +50,7 @@ class ServerCheckResult:
     latency_ms: Optional[int] = None   # V1.0.6: how long the server took to answer (None: no answer)
     # V1.0.6: the same hints as `notice`, one each, for the window's banners (client/gui/app.py)
     notices: List[Notice] = field(default_factory=list)
+    server_version: Optional[str] = None   # V1.1: what the server says it runs; laps with a measured time wait for 1.1.0
 
 
 OFFLINE_TEXT = N_("Can't reach the Garage16 server right now — your laps are saved and will upload automatically once it's back.")
@@ -98,11 +99,12 @@ def run_server_check(
 
     # The download of THIS client's edition (Client / Client + analysis app)
     download_url = download_url_for_this_edition(body, "client_download_url", "client_app_download_url")
+    news_url = whats_new_url(migration.config.api_url)   # V1.1
     if update_required:
         msg = format_update_required_message(body.get("min_client_version"), download_url)
         log_lines.append(msg)
         notice_parts.insert(0, msg)
-        notices.append(update_required_notice(body.get("min_client_version"), download_url))
+        notices.append(update_required_notice(body.get("min_client_version"), download_url, news_url))
 
     # An optional update — the server names the newest client (latest_client_version)
     if "update_available" in body:
@@ -115,7 +117,7 @@ def run_server_check(
         msg = format_update_available_message(body.get("latest_client_version"), download_url)
         log_lines.append(msg)
         notice_parts.append(msg)
-        notices.append(update_available_notice(body.get("latest_client_version"), download_url))
+        notices.append(update_available_notice(body.get("latest_client_version"), download_url, news_url))
 
     return ServerCheckResult(
         config=migration.config,
@@ -128,4 +130,5 @@ def run_server_check(
         migrated=migration.migrated,
         latency_ms=latency_ms,
         notices=notices,
+        server_version=body["version"] if isinstance(body.get("version"), str) else None,
     )

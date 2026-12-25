@@ -34,9 +34,10 @@ from sqlalchemy.orm import Session
 from server.core.database import acquire_record_lock
 from server.core.models import AppSetting, Driver, Lap
 from server.core.request_context import current_request_id
-from server.laps import track_limits
-from server.laps.official import HELD, QUARANTINED
+from server.laps import scoring, track_limits
+from server.laps.official import HELD, NOT_SCORED, QUARANTINED
 from server.laps.records import evaluate_and_record
+from server.laps.scoring import OPEN_STATES, lap_findings
 from server.ops import audit
 
 logger = logging.getLogger("garage16.review")
@@ -45,7 +46,6 @@ AUTO_KEY = "review_auto_release"
 AUTO_DAYS_KEY = "review_auto_release_days"
 AUTO_DEFAULT_DAYS = 7
 AUTO_MIN_DAYS, AUTO_MAX_DAYS = 1, 90
-OPEN_STATES = ("pending", HELD)
 
 SPOT_BIN_M = 150.0               # findings closer than this (by lap distance) are "the same place"
 SESSION_GAP_SECONDS = 15 * 60    # a pause longer than this starts a new session (lap_insights.SESSION_GAP_SECONDS)
@@ -74,7 +74,7 @@ def apply_review(db: Session, lap: Lap, decision: str, note: str = "", *, actor:
     records = []
     if decision == "clear":
         lap.review_status = "cleared"
-        if previous == HELD and lap.is_valid:
+        if previous in (HELD, NOT_SCORED) and lap.is_valid:
             db.flush()
             acquire_record_lock(db, lap.track_name, lap.car_model or lap.car_name)
             records = evaluate_and_record(db, lap)
@@ -82,6 +82,8 @@ def apply_review(db: Session, lap: Lap, decision: str, note: str = "", *, actor:
         lap.review_status = "invalidated"
         lap.is_valid = False
         lap.invalid_reason = [f"admin review: {note}" if note else "admin review: track limits"]
+        db.flush()
+        acquire_record_lock(db, lap.track_name, lap.car_model or lap.car_name)    # before the audit log's lock
     verdict = dict(lap.validation or {})
     verdict["review"] = {"decision": decision, "note": note or None, "at": datetime.now(timezone.utc).isoformat(),
                          "records": [e.record_type for e in records], **(review_extra or {})}
@@ -91,6 +93,8 @@ def apply_review(db: Session, lap: Lap, decision: str, note: str = "", *, actor:
                  request_id=current_request_id(),
                  detail={"decision": decision, "previous": previous, "note": note or None,
                          "records": [e.record_type for e in records], **(extra or {})})
+    if decision != "clear":
+        scoring.best_lost(db, lap, "reviewed", actor=actor)
     return [e.record_type for e in records]
 
 
@@ -102,6 +106,9 @@ def decide_many(db: Session, lap_ids: Sequence[int], decision: str, note: str = 
     # a moment ago is then "not open" here instead of being decided twice
     laps = ({lap.id: lap for lap in db.query(Lap).filter(Lap.id.in_(ids)).order_by(Lap.id).with_for_update()
              .populate_existing().all()} if ids else {})
+    # every record lock before the first audit event: an upload takes them in this order too
+    for track, car in sorted({(lap.track_name, lap.car_model or lap.car_name) for lap in laps.values()}):
+        acquire_record_lock(db, track, car)
     done, skipped, records = [], [], []
     # one fixed order, so concurrent batches take the record locks of PostgreSQL in the same order
     for lap_id in sorted(ids, key=lambda i: (laps[i].track_name, laps[i].car_model or laps[i].car_name, i) if i in laps else ("", "", i)):
@@ -157,11 +164,6 @@ def review_news(db: Session, driver_id: int, since: Optional[str], now: Optional
 
 
 # ---------------------------------------------------------------- groups
-
-def lap_findings(lap: Lap) -> List[dict]:
-    validation = lap.validation if isinstance(lap.validation, dict) else {}
-    return [f for f in (validation.get("findings") or []) + (validation.get("linked") or []) if isinstance(f, dict)]
-
 
 def _reasons(lap: Lap) -> List[dict]:
     """The findings that send the lap to review (not "info"), with their place."""

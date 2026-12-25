@@ -168,8 +168,9 @@ def test_a_step_rise_right_after_the_line_goes_to_the_lap_before(client, order):
     assert linked["detail"]["next_lap_id"] == lap2 and linked["detail"]["attribution"] == "this_lap"
     # A lap that was already stored when the next lap's report arrived keeps counting
     # provisionally ("pending" — a record it holds is never taken away by a later upload); a lap
-    # that arrives AFTER its next lap is held like any new REVIEW lap
-    expected = "pending" if order == (1, 2) else "held"
+    # that arrives AFTER its next lap is judged like any new REVIEW lap: here it is no faster than that
+    # official lap (both 90.0 s), so no admin has to look (V1.1, server/laps/scoring.py)
+    expected = "pending" if order == (1, 2) else "not_scored"
     assert first.validation["status"] == "review" and first.review_status == expected and first.is_valid is True
 
 

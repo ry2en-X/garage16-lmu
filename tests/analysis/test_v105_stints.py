@@ -148,7 +148,7 @@ def test_the_session_is_found_from_slim_columns_and_only_its_laps_are_read_in_fu
     assert len(statements) <= 8, [s for s, _ in statements]
     # the same answer as the V1.0.4 way (every full lap of the track read)
     old = _old_session_answer(key, me["driver_id"])
-    assert body["laps"] == old["laps"] and body["stints"] == old["stints"] and body["pit_stops"] == old["pit_stops"]
+    assert [{k: lap[k] for k in old["laps"][0]} for lap in body["laps"]] == old["laps"] and body["stints"] == old["stints"] and body["pit_stops"] == old["pit_stops"]
     assert body["tyre_sets"] == old["tyre_sets"]
     assert {k: v for k, v in body["summary"].items() if k != "combination_best"} == old["summary"]
     assert [lap["id"] for lap in body["laps"]] == ids[3]
@@ -176,7 +176,8 @@ def test_the_session_list_reads_full_figures_only_for_the_sessions_shown(client)
     with SessionLocal() as db:
         rows = db.query(Lap).filter(Lap.driver_id == me["driver_id"]).order_by(Lap.id.desc()).all()
         old = group_sessions([_lap_dict(r) for r in rows])[0]
-    assert {k: v for k, v in session.items() if k not in ("trend", "key_lap_id")} == old
+    assert {k: v for k, v in session.items() if k in old and k != "laps"} == {k: v for k, v in old.items() if k != "laps"}
+    assert [{k: lap[k] for k in old["laps"][0]} for lap in session["laps"]] == old["laps"]
 
 
 def test_include_brings_rule_sets_sessions_and_team_in_one_answer(client):

@@ -1,6 +1,6 @@
 """V1.0.4: refuses a release tag whose version is not the client's version in the code.
 
-    python3 scripts/release/check_tag_version.py client-v1.0.9
+    python3 scripts/release/check_tag_version.py client-v1.1.0
 
 Reads CLIENT_VERSION from client/uploader/uploader.py (no import: the client's dependencies are not
 installed on the CI runner) and LATEST_CLIENT_VERSION from server/core/versioning.py. Exit 0 when the

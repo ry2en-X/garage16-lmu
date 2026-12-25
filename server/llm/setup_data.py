@@ -34,6 +34,7 @@ from server.analysis.lap_access import _open_lap
 from server.analysis.telemetry_analysis import AnalysisError, channel_values, load_lap
 from server.analysis.telemetry_channels import CATALOG
 from server.core.models import Driver
+from server.laps.official import is_official
 
 POS = ("fl", "fr", "rl", "rr")
 MAX_LAPS = 20
@@ -242,7 +243,8 @@ def setup_data(db: Session, viewer: Driver, lap_ids: Sequence[int]) -> dict:
         for event in wheel_events(series):
             events.append({**event, "lap_id": row.id})
         settings[str(row.id)] = _settings(series)
-        laps_out.append({"id": row.id, "lap_time": _r(row.lap_time, 3), "valid": bool(row.is_valid),
+        laps_out.append({"id": row.id, "lap_time": _r(row.lap_time, 3), "valid": bool(row.is_valid), "counts": is_official(row),
+                         "review_status": row.review_status, "lap_time_source": row.lap_time_source or "lmu",
                          "track_temp": _r(row.track_temp), "air_temp": _r(row.ambient_temp)})
 
     tyres = {}

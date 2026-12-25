@@ -15,6 +15,7 @@ import { el, formatLapTime } from "../core/format.js";
 import { getLanguage, locale, t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import { trackLabel } from "../core/tracks.js";
+import { lapMark, lapTimeNode, validityParam } from "../core/lap_mark.js";
 
 const KIND_LABEL = () => ({ practice: t("Practice"), qualifying: t("Qualifying"), race: t("Race"), other: t("Session") });
 
@@ -113,8 +114,8 @@ export function renderSessionReport(host, report, share) {
 function sessionRow(s) {
   const lapRows = s.laps.map((lap) => el("tr", {}, [
     el("td", {}, `#${lap.n}`),
-    el("td", {}, el("span", { class: `lap-time${lap.id === s.best_lap_id ? " lap-time--best" : ""}` }, formatLapTime(lap.t))),
-    el("td", {}, el("span", { class: `tag ${lap.v ? "tag--valid" : "tag--invalid"}` }, lap.v ? t("valid") : t("invalid"))),
+    el("td", {}, lapTimeNode(lap, lap.t, lap.id === s.best_lap_id ? "lap-time--best" : "")),
+    el("td", {}, lapMark(lap) || el("span", { class: "tag tag--valid" }, t("valid"))),
     el("td", {}, el("a", { href: link.analysis({ a: lap.id }) }, t("Analyse"))),
   ]));
   const summary = el("summary", { class: "session__summary" }, [
@@ -147,11 +148,13 @@ function sessionRow(s) {
   return details;
 }
 
-// host: where the list goes; first: the answer of the first page ({ sessions, total })
-export function renderSessionList(host, first) {
+// host: where the list goes; first: the answer of the first page ({ sessions, total });
+// validity (V1.1): the filter `first` was asked with, kept for the further pages
+export function renderSessionList(host, first, validity = "all") {
   host.innerHTML = "";
   if (!first.sessions.length) {
-    host.appendChild(el("div", { class: "empty-state" }, t("No laps found. Once your recorder client uploads a lap, it'll show up here.")));
+    host.appendChild(el("div", { class: "empty-state" }, validityParam(validity) ? t("No sessions match this filter.")
+      : t("No laps found. Once your recorder client uploads a lap, it'll show up here.")));
     return;
   }
   const list = el("div", { class: "sessions" });
@@ -169,7 +172,7 @@ export function renderSessionList(host, first) {
       more.addEventListener("click", async () => {
         more.disabled = true;
         try {
-          add(await api.dashboardSessions({ offset: shown }));
+          add(await api.dashboardSessions({ offset: shown, validity: validityParam(validity) }));
         } catch (err) {
           more.disabled = false;
           footer.appendChild(el("div", { class: "notice notice--error" }, err.message));

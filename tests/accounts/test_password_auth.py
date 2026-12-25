@@ -331,11 +331,16 @@ def test_password_reset_does_not_touch_the_desktop_clients_auth_token(client):
         json={"email": "driver@example.com", "new_password": "old password here"},
         headers=_auth(account),
     )
-    client.post("/accounts/password-reset/request", json={"email": "driver@example.com"})
-
     from server.core.database import SessionLocal
-    from server.core.models import PasswordResetToken
+    from server.core.models import Driver, PasswordResetToken
 
+    db = SessionLocal()
+    try:       # V1.1: only while the address was never confirmed does a reset end the PCs, too (test_v110_review_fixes.py)
+        db.query(Driver).filter(Driver.id == account["driver_id"]).update({"email_verified": True})
+        db.commit()
+    finally:
+        db.close()
+    client.post("/accounts/password-reset/request", json={"email": "driver@example.com"})
     db = SessionLocal()
     try:
         row = db.query(PasswordResetToken).filter(PasswordResetToken.driver_id == account["driver_id"]).one()

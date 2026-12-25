@@ -6,6 +6,7 @@ import { api, ApiError } from "../core/api.js";
 import { el } from "../core/format.js";
 
 import { t } from "../core/i18n.js";
+import { concealPasswords, passwordField } from "../core/password_field.js";
 export async function renderResetPassword(container, token) {
   container.appendChild(el("h1", {}, t("Reset your password")));
 
@@ -25,14 +26,11 @@ export async function renderResetPassword(container, token) {
   );
 
   const card = el("div", { class: "card" });
-  const pwField = el("div", { class: "field" }, [
-    el("label", { for: "newPw" }, t("New password")),
-    el("input", { id: "newPw", type: "password", autocomplete: "new-password" }),
-  ]);
-  const pwConfirmField = el("div", { class: "field" }, [
-    el("label", { for: "newPwConfirm" }, t("Confirm new password")),
-    el("input", { id: "newPwConfirm", type: "password", autocomplete: "new-password" }),
-  ]);
+  const pwField = passwordField("newPw", t("New password"), { autocomplete: "new-password" });
+  const pwConfirmField = passwordField("newPwConfirm", t("Confirm new password"), { autocomplete: "new-password" });
+  const everything = el("input", { id: "resetEverything", type: "checkbox" });
+  const everythingRow = el("label", { class: "check-row", for: "resetEverything" }, [everything,
+    el("span", {}, t("Somebody else may have had access: also unlink Google, Discord, Steam and the Discord bot, disconnect all PCs and end all AI keys. Only the new password then opens the account; you link and connect again what is yours."))]);
   const submitBtn = el("button", { class: "btn" }, t("Set new password"));
   const out = el("div");
 
@@ -40,13 +38,15 @@ export async function renderResetPassword(container, token) {
     const pw = pwField.querySelector("input").value;
     const pwConfirm = pwConfirmField.querySelector("input").value;
     out.innerHTML = "";
+    concealPasswords(card);
     if (pw !== pwConfirm) {
       out.appendChild(el("div", { class: "notice notice--error" }, t("Passwords don't match.")));
       return;
     }
     submitBtn.disabled = true;
     try {
-      await api.confirmPasswordReset(token, pw);
+      const all = everything.checked;
+      const result = await api.confirmPasswordReset(token, pw, all);
       out.appendChild(
         el(
           "div",
@@ -54,6 +54,11 @@ export async function renderResetPassword(container, token) {
           t("Password updated. All browsers were signed out. You can sign in with the new password now.")
         )
       );
+      if (result && result.status === "all_access_ended") {
+        out.appendChild(el("div", { class: "notice notice--basic" },
+          t("The address of this account had never been confirmed. So everything that opened it before was ended: linked sign-in services, the Discord bot, connected PCs and AI keys. The address is confirmed now.")));
+      }
+      else if (all) out.appendChild(el("div", { class: "notice notice--basic" }, t("Linked sign-in services and the Discord bot were unlinked, all PCs disconnected and all AI keys ended.")));
       const toAccount = el("a", { href: "/account", class: "btn", style: "margin-top:12px;display:inline-block;" }, t("Go to sign in"));
       out.appendChild(toAccount);
     } catch (err) {
@@ -67,6 +72,7 @@ export async function renderResetPassword(container, token) {
 
   card.appendChild(pwField);
   card.appendChild(pwConfirmField);
+  card.appendChild(everythingRow);
   card.appendChild(submitBtn);
   card.appendChild(out);
   container.appendChild(card);

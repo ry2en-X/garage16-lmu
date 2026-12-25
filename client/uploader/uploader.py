@@ -36,6 +36,7 @@ import json
 import logging
 import os
 import random
+import re
 import time
 import uuid
 from pathlib import Path
@@ -43,12 +44,13 @@ from typing import Callable, Iterator, NamedTuple, Optional
 
 import requests
 
+from client.telemetry.lap_clock import MEASURED
 from client.telemetry.recorder import LapRecorder
 from client.api_paths import fall_back, url_for
 
 logger = logging.getLogger("garage16.uploader")
 
-CLIENT_VERSION = "1.0.9"
+CLIENT_VERSION = "1.1.0"
 DEFAULT_BACKEND_URL = "https://api.example-lmu-garage.invalid"  # placeholder, replace with real backend
 UPLOAD_ENDPOINT = "/api/v1/laps/upload"   # V1.0.2; servers before 1.0.2: /telemetry/upload (client/api_paths.py)
 MAX_RETRIES = 5
@@ -109,8 +111,16 @@ _EXTRA_FIELDS_REFUSED = "Extra inputs are not permitted"
 # position, time left) for the Stint Analyzer. Refused by a 0.9.3.1 server -> one level lower.
 _V094_FIELDS = {"lap_context"}
 
+# V1.1: LMU's version number, and that the lap time was measured by the client because LMU gave none
+# (client/telemetry/lap_clock.py). Refused by every server before 1.1.0 -> one level lower.
+_V110_FIELDS = {"game_version", "lap_time_source"}
+# A lap with a measured time must not go up without that mark: an older server would store the time as LMU's.
+# It is held back until GET /health names this version, and never counts as refused.
+MEASURED_LAPS_SINCE = (1, 1, 0)
+
 # metadata levels, newest first (index = Uploader.metadata_level)
 _LEVELS = (
+    _SERVER_FIELDS | _V093_FIELDS | _V0931_FIELDS | _V094_FIELDS | _V110_FIELDS,
     _SERVER_FIELDS | _V093_FIELDS | _V0931_FIELDS | _V094_FIELDS,
     _SERVER_FIELDS | _V093_FIELDS | _V0931_FIELDS,
     _SERVER_FIELDS | _V093_FIELDS,
@@ -247,6 +257,20 @@ def _flag(value) -> Optional[bool]:
     return value if isinstance(value, bool) else None
 
 
+def _version(text) -> tuple:
+    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", str(text or ""))
+    return tuple(int(part or 0) for part in match.groups()) if match else (0,)
+
+
+def is_measured(meta_path: Path) -> bool:
+    """Is this a lap with a time the client measured? An unreadable file is no such lap: the upload says what is wrong."""
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(meta, dict) and meta.get("lap_time_source") == MEASURED
+
+
 def lap_facts(meta_path: Path) -> Optional[tuple]:
     """V1.0.8: (lap number, track, lap time) of a saved lap, for a message about it. None: the file does not say."""
     try:
@@ -258,12 +282,26 @@ def lap_facts(meta_path: Path) -> Optional[tuple]:
 
 class ServerLap(NamedTuple):
     """What the server answered for one uploaded lap. None = the answer does not say: garage16_best from servers
-    before 1.0.6, is_valid / personal_best from servers before 1.0.6 (WP-11d), in_review from servers before 1.0.8."""
+    before 1.0.6, is_valid / personal_best from servers before 1.0.6 (WP-11d), in_review from servers before 1.0.8,
+    not_scored and counts from servers before 1.1 (counts is then worked out: counts_for_server)."""
     lap_id: int
     garage16_best: Optional[bool] = None
     is_valid: Optional[bool] = None
     personal_best: Optional[bool] = None
     in_review: Optional[bool] = None
+    not_scored: Optional[bool] = None
+    counts: Optional[bool] = None
+
+
+def counts_for_server(answer: dict) -> Optional[bool]:
+    """Does the lap count for the server? A server before 1.1 does not say `counts`: then a lap that is invalid, in
+    review or not scored does not. None: the answer says nothing about it."""
+    counts = _flag(answer.get("counts"))
+    if counts is not None:
+        return counts
+    if answer.get("is_valid") is False or answer.get("in_review") is True or answer.get("not_scored") is True:
+        return False
+    return _flag(answer.get("is_valid"))
 
 
 class _AuthAbort(Exception):
@@ -334,7 +372,7 @@ class Uploader:
         self.same_lap_twice = 0
         # V1.0.6, for the window (client/main.py): how many recorded laps the server does not have
         # yet (None before the first look), whether the last attempt got no answer at all, and
-        # on_lap(file name, "uploading" | "uploaded" | "rejected" | "waiting") for each step
+        # on_lap(file name, "uploading" | "uploaded" | "rejected" | "waiting" | "held") for each step
         self.waiting: Optional[int] = None
         # What the server answered per uploaded lap (file name -> ServerLap); the window takes its entry when it is
         # told "uploaded"
@@ -350,10 +388,15 @@ class Uploader:
         self._lap_pauses: dict = {}              # file name -> (failures, not before): one lap the server stumbles over (HTTP 500)
         self.on_lap: Optional[Callable[[str, str], None]] = None
         self._rejected = False
-        # How much metadata the server takes (index into _LEVELS): 0 = all (0.9.4 server),
-        # 1 = without lap_context (0.9.3.1), 2 = without the 0.9.3.1 fields (0.9.3), 3 = 0.9.2.
-        # Lowered for this run when a server refuses unknown fields.
+        # How much metadata the server takes (index into _LEVELS): 0 = all (1.1.0 server), 1 = without the 1.1
+        # fields (0.9.4), 2 = without lap_context (0.9.3.1), 3 = without the 0.9.3.1 fields (0.9.3), 4 = 0.9.2.
+        # Lowered when a server refuses unknown fields, until it names another version.
         self.metadata_level = 0
+        # V1.1: the version GET /health named (None: not asked yet), and how many of the waiting laps have a
+        # measured time and wait for a server that knows such laps
+        self.server_version: Optional[str] = None
+        self.held_back = 0
+        self._held_told: set = set()
 
     @property
     def legacy_metadata(self) -> bool:
@@ -363,6 +406,16 @@ class Uploader:
     @legacy_metadata.setter
     def legacy_metadata(self, value: bool) -> None:
         self.metadata_level = len(_LEVELS) - 1 if value else 0
+
+    def set_server_version(self, version: Optional[str]) -> None:
+        """What the server says it runs. Another version than before may take more metadata."""
+        if version != self.server_version:
+            self.metadata_level = 0
+        self.server_version = version
+
+    @property
+    def takes_measured_laps(self) -> bool:
+        return self.metadata_level == 0 and _version(self.server_version) >= MEASURED_LAPS_SINCE
 
     def _tell(self, meta_path: Path, step: str) -> None:
         """News for the window. A problem there must never stop an upload."""
@@ -454,14 +507,16 @@ class Uploader:
                         server_valid = flag if isinstance(flag, bool) else None
                     except (ValueError, AttributeError):
                         answer = {}  # the id is a convenience; the upload itself succeeded
-                    self.recorder.mark_uploaded(meta_path, server_valid=server_valid)
-                    logger.info("Uploaded %s", meta_path.name)
                     lap_id = answer.get("lap_id")
-                    if isinstance(lap_id, int) and not isinstance(lap_id, bool):
+                    lap_id = lap_id if isinstance(lap_id, int) and not isinstance(lap_id, bool) else None
+                    counts = counts_for_server(answer)
+                    self.recorder.mark_uploaded(meta_path, server_valid=server_valid, server_counts=counts, server_lap_id=lap_id)
+                    logger.info("Uploaded %s", meta_path.name)
+                    if lap_id is not None:
                         self.last_uploaded_lap_id = lap_id
                         self.server_laps[meta_path.name] = ServerLap(
                             lap_id, _flag(answer.get("garage16_best")), server_valid, _flag(answer.get("personal_best")),
-                            _flag(answer.get("in_review")))
+                            _flag(answer.get("in_review")), _flag(answer.get("not_scored")), counts)
                     if answer.get("duplicate_of") == "same_lap":
                         # V1.0.4: the server already had this lap from another recording — a
                         # second Garage16 on this PC (or a second installation) records too
@@ -501,6 +556,13 @@ class Uploader:
                         min_version, meta_path.name,
                     )
                     raise UpdateRequired(min_version, download_url)
+
+                if resp.status_code == 400 and _EXTRA_FIELDS_REFUSED in resp.text and \
+                        payload["envelope"]["metadata"].get("lap_time_source") == MEASURED:
+                    # The server named 1.1 but does not take the mark after all: keep the lap, never send it unmarked
+                    self.metadata_level = max(level, 1)
+                    logger.info("Server refused the mark of a measured lap time — %s waits.", meta_path.name)
+                    return False
 
                 if resp.status_code == 400 and sent_extended and _EXTRA_FIELDS_REFUSED in resp.text:
                     # talking to an older server: the same lap, one metadata level lower
@@ -561,6 +623,7 @@ class Uploader:
         rather than retrying it N times for nothing."""
         successes = 0
         if time.monotonic() < self._paused_until:
+            self._count_waiting()
             return 0
         self.update_required = None  # re-evaluated fresh every cycle
         self.auth_rejected = False
@@ -572,8 +635,16 @@ class Uploader:
             logger.exception("The list of laps to upload could not be read")
             pending = []
         self.waiting = len(pending)
+        self.held_back = 0
         self._lap_pauses = {p.name: self._lap_pauses[p.name] for p in pending if p.name in self._lap_pauses}
         for meta_path in pending:
+            if not self.takes_measured_laps and is_measured(meta_path):      # only this lap waits, the others go on
+                self.held_back += 1
+                if meta_path.name not in self._held_told:
+                    self._held_told.add(meta_path.name)
+                    logger.info("%s has no lap time from LMU — it waits for a server from 1.1.0 on.", meta_path.name)
+                    self._tell(meta_path, "held")
+                continue
             failures, not_before = self._lap_pauses.get(meta_path.name, (0, 0.0))
             if time.monotonic() < not_before:
                 continue
@@ -614,6 +685,13 @@ class Uploader:
                 )
                 self._tell(meta_path, "waiting")
         return successes
+
+    def _count_waiting(self) -> None:
+        """During a pause: laps saved meanwhile wait, too."""
+        try:
+            self.waiting = sum(1 for _ in self.recorder.pending_uploads())
+        except Exception:  # noqa: BLE001 — only a number for the window
+            logger.exception("The list of laps to upload could not be read")
 
     def _pause(self) -> None:
         self._failed_rounds += 1

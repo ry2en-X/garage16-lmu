@@ -67,6 +67,7 @@ export function findingText(f) {
     case "telemetry_reused": return t("This exact file was already uploaded by another driver");
     // V1.0.9: the measured time, and the comparison with laps already stored (server/laps/lap_compare.py)
     case "lap_time_mismatch": return t("Reported lap time {0} s, but the telemetry takes {1} s (difference {2} s, allowed {3} s)", [seconds(d.lap_time), seconds(d.telemetry_s), seconds(d.difference_s), d.limit_s ?? "?"]);
+    case "lap_time_repeated": return t("LMU showed no new time after this lap, only that of an earlier lap ({0} s)", [seconds(d.lap_time)]);
     case "sector_times_mismatch": return t("Sector {0} ends at {1} s according to the sector times, at {2} s according to the telemetry", [d.sector ?? "?", seconds(d.reported_s), seconds(d.measured_s)]);
     case "track_length_mismatch": return t("The lap ends after {0} m, laps on this layout usually after {1} m", [d.length_m ?? "?", d.usual_m ?? "?"]);
     case "track_path_mismatch": return t("On {0} % of the lap the car is not where this layout runs", [d.share_pct ?? "?"]);
@@ -116,6 +117,7 @@ export function ruleTitle(code) {
     frozen_samples: t("Repeated samples"),
     telemetry_reused: t("File uploaded by another driver"),
     lap_time_mismatch: t("Lap time does not match the telemetry"),
+    lap_time_repeated: t("No new lap time from LMU"),
     sector_times_mismatch: t("Sector times do not match the telemetry"),
     track_length_mismatch: t("Lap length does not match the layout"),
     track_path_mismatch: t("Position does not match the layout"),

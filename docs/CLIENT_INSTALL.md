@@ -26,7 +26,8 @@ Beim ersten Start öffnet sich ein **Fenster** ("Connect Garage16 to your
 account") und fragt nach Server-Adresse, **E-Mail und Passwort** deines
 Garage16-Kontos (seit V1.0; die E-Mail muss bestätigt sein, seit V1.0.1).
 Auth-Token und Client-Secret von Hand gehen weiter unter „Use an auth token
-instead (advanced)“. Die Zugangsdaten landen in
+instead (advanced)“. Seit V1.1 bietet das Fenster auch „Im Browser anmelden“, wenn der Server eine Anmeldung über Google, Discord
+oder Steam eingerichtet hat. Die Zugangsdaten landen in
 `~/.garage16/client_config.json` (bis 1.0.1 `~/.lmu_garage`, wird einmal verschoben) — unter Windows verschlüsselt (V1.0.1,
 `client/secret_store.py`). Gegen einen lokalen Entwicklungsserver:
 `http://localhost:8000` eintragen; ohne SMTP steht der Bestätigungslink im

@@ -20,11 +20,12 @@ import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import * as S from "../stints/stats.js";
 import { link } from "../core/link.js";
 import { navigate, routeQuery } from "../core/router.js";
-import { FLAG_HELP, FLAG_LABELS, createGroup, dash, dateOf, loadCharts, makeCollapsible, note, slopeText } from "../stints/ui.js";
+import { FLAG_HELP, FLAG_LABELS, createGroup, dash, dateOf, drawLazy, loadCharts, makeCollapsible, note, onPhone, phoneQuery, slopeText } from "../stints/ui.js";
 import { navBar, summaryCard } from "../stints/section_summary.js";
 import { PAGE_SIZE, mountSessionList } from "../stints/session_list.js";
 import { kindBadge } from "../core/lap_filters.js";
 import { sessionNoteBox } from "../core/session_note.js";
+import { readValidity, validityParam } from "../core/lap_mark.js";
 
 // ------------------------------------------------------------------ query
 
@@ -58,7 +59,10 @@ async function renderSessionList(container, driverId) {
   let data;
   try {
     // V1.0.6: page one comes with what the driver has driven (facets) for the track / car / kind filters
-    data = await api.stintSessions({ driverId, limit: PAGE_SIZE, facets: true });
+    // V1.1: ?validity= (your own sessions only: a team mate's show valid laps anyway)
+    const validity = validityParam(readValidity());
+    data = await api.stintSessions({ driverId, limit: PAGE_SIZE, facets: true, validity });
+    if (validity && !data.own) data = await api.stintSessions({ driverId, limit: PAGE_SIZE, facets: true });
   } catch (err) {
     status.className = "notice notice--error";
     status.textContent = err.message;
@@ -73,12 +77,13 @@ async function renderSessionList(container, driverId) {
     container.appendChild(el("div", { class: "stint-toolbar" }, [el("label", {}, [t("Driver"), " ", select])]));
   }
   if (!data.own) container.appendChild(note(t("A team mate's sessions show their valid laps only.")));
-  if (!data.sessions.length) {
+  const validity = data.own ? readValidity() : "all";
+  if (!data.sessions.length && !validityParam(validity)) {
     container.appendChild(el("div", { class: "empty-state" }, t("No laps uploaded yet — drive a few laps with the Garage16 client.")));
     return;
   }
   // V1.0.6: a compact list with the kind of session, filters and "Load older" (stints/session_list.js)
-  mountSessionList(container, { first: data, driverId: data.driver_id });
+  mountSessionList(container, { first: data, driverId: data.driver_id, validity });
 }
 
 // V1.0.5: the "Trend" of a session card by the rule of the session page (server: /stints/sessions
@@ -122,7 +127,7 @@ async function renderSession(container, lapId, compareLap) {
   }
   status.remove();
   const kindNode = kindBadge(data.session_type);
-  const back = el("a", { class: "btn btn--ghost", href: data.driver.own ? "/stints" : link.stints({ driver: data.driver.id }) }, t("← All sessions"));
+  const back = el("a", { class: "btn btn--ghost", href: data.driver.own ? link.stints({ validity: validityParam(readValidity()) }) : link.stints({ driver: data.driver.id }) }, t("← All sessions"));
   container.appendChild(el("div", { class: "stint-head" }, [
     el("div", {}, [
       el("h2", { class: "stint-head__title" }, `${trackLabel(data.track_name)} · ${data.car_model || dash}`),
@@ -151,6 +156,7 @@ async function renderSession(container, lapId, compareLap) {
   }
 
   const state = DEFAULT_STATE();
+  state.validity = data.partial ? "all" : readValidity();
   // One cursor and one zoom window for every chart over "lap in session" (V1.0.3); it outlives a
   // re-render, so changing a filter keeps the zoomed laps.
   const group = createGroup();
@@ -182,6 +188,7 @@ async function renderSession(container, lapId, compareLap) {
         if (!node) continue;
         body.appendChild(node);
         if (node.id) makeCollapsible(node, !isOpen(node, data, state), (open) => remember(node.id, open));
+        else drawLazy(node);
       } catch (err) {
         body.appendChild(el("div", { class: "notice notice--error" }, `${t("This section could not be shown")}: ${err.message}`));
       }
@@ -189,7 +196,29 @@ async function renderSession(container, lapId, compareLap) {
     nav.innerHTML = "";
     nav.appendChild(navBar(container, (id) => remember(id, true)));
   };
+  // V1.1: a comparison that was linked to is open, on a phone too
+  if (compareLap && onPhone()) state.open["stint-compare"] = true;
+  // V1.1: a linked filter is about the laps: their table is open, on a phone and elsewhere
+  if (validityParam(state.validity)) state.open["stint-laps"] = true;
   rerender();
+
+  // a linked section (#stint-tyres) is opened; turning the phone draws the page for its new width
+  const openLinked = () => {
+    const node = [...body.children].find((n) => n.id && n.id === window.location.hash.slice(1));
+    if (!node || !node.setOpen) return;
+    node.setOpen(true);
+    remember(node.id, true);
+    if (node.scrollIntoView) node.scrollIntoView({ block: "start" });
+  };
+  openLinked();
+  if (validityParam(state.validity) && !window.location.hash) body.querySelector("#stint-laps")?.scrollIntoView?.({ block: "start" });
+  const phone = phoneQuery();
+  const listen = (target, type, fn) => {
+    const handler = () => { if (body.isConnected) fn(); else target.removeEventListener(type, handler); };
+    target.addEventListener(type, handler);
+  };
+  listen(window, "hashchange", openLinked);
+  if (phone && phone.addEventListener) listen(phone, "change", rerender);
 }
 
 // ------------------------------------------------------------------ folding (V1.0.5, F5/E5)
@@ -198,12 +227,15 @@ async function renderSession(container, lapId, compareLap) {
 export const isRace = (type) => Number.isInteger(type) && type >= 10 && type <= 13;
 // what only matters in a race: folded in practice and qualifying (one click opens it)
 export const RACE_ONLY = ["stint-pits", "stint-forecast", "stint-strategy"];
+// V1.1: all a phone shows open below the overview: pace and the laps
+export const OPEN_ON_PHONE = ["stint-pace", "stint-laps"];
 
 // Open or folded: what the user chose for this section last (kept over filter changes), else folded
 // when the section says it has nothing to say (data-collapsed) or only matters in a race.
 export function isOpen(node, data, state) {
   if (node.id in state.open) return state.open[node.id];
   if (node.getAttribute("data-collapsed") === "true") return false;
+  if (onPhone()) return OPEN_ON_PHONE.includes(node.id);
   return !(Number.isInteger(data.session_type) && !isRace(data.session_type) && RACE_ONLY.includes(node.id));
 }
 
@@ -237,7 +269,7 @@ function filterBar(box, data, state, rerender) {
   const win = el("select", { class: "input", "aria-label": t("Rolling average") }, [3, 5, 10].map((n) => el("option", { value: n, ...(n === state.window ? { selected: "selected" } : {}) }, tp("{0} lap", "{0} laps", n))));
   win.addEventListener("change", () => { state.window = Number(win.value); rerender(); });
   const reset = el("button", { type: "button", class: "btn btn--ghost" }, t("Reset filters"));
-  reset.addEventListener("click", () => { Object.assign(state, DEFAULT_STATE(), { compare: state.compare, open: state.open }); rerender(); });
+  reset.addEventListener("click", () => { Object.assign(state, DEFAULT_STATE(), { compare: state.compare, open: state.open }); rerender(); });   // state.validity stays
   box.appendChild(note(t("Charts: point at a lap to see every value of it in all charts, drag across a range to zoom (double-click: back), click a legend entry to hide it."), "stint-hint"));
   box.appendChild(el("div", { class: "stint-filters__row" }, [el("label", {}, [t("Rolling average over"), " ", win]), reset]));
 }

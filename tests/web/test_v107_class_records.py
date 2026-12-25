@@ -41,7 +41,7 @@ def test_every_class_has_its_record_in_the_leaderboards_order(client):
         ("Hypercar", ids["hyper_rival"], "Rival"), ("LMP2 WEC", ids["wec_rival"], "Rival"),
         ("LMP2 ELMS", ids["elms_rival"], "Rival"), ("GT3", ids["gt3_me"], "Me")]
     assert layout["fastest"]["lap_id"] == ids["hyper_rival"] and layout["classes"] == ["GT3", "Hypercar", "LMP2 ELMS", "LMP2 WEC"]
-    assert client.get(CIRCUITS).json()["classes"] == ["Hypercar", "LMP2 WEC", "LMP2 ELMS", "LMP3", "GTE", "GT3"]
+    assert client.get(CIRCUITS).json()["classes"] == ["Hypercar", "LMP2 WEC", "LMP2 ELMS", "LMP3", "GTE", "GT3", "NASCAR"]
 
 
 def test_every_record_is_the_first_place_of_its_leaderboard(client):

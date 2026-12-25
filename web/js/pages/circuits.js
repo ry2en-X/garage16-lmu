@@ -18,6 +18,7 @@ import { link, slugify } from "../core/link.js";
 import { classDot, currentClassSlug } from "../core/class_mark.js";
 import { formatGap } from "../core/goal.js";
 import { routeQuery, setAddress } from "../core/router.js";
+import { hotlapPercent, loadReferences, patchText, percentText, referenceTime, sourceNote } from "../core/references.js";
 const OUTLINE_HEIGHT = 170;
 
 
@@ -159,6 +160,34 @@ function recordTable(layout, records, signedIn) {
   return { table, showMine };
 }
 
+// V1.1: the reference times of Ohne Speed for the classes shown, in their own table (a reference is not a record);
+// behind each the signed-in driver's own best in percent of the hotlap. null when none of the classes has one.
+export function referenceBlock(refs, classes, bests = {}) {
+  const shown = refs ? classes.map((c) => refs.byClass[c]).filter(Boolean) : [];
+  if (!shown.length) return null;
+  const rows = shown.map((ref) => {
+    const own = (bests || {})[ref.car_class];
+    const percent = own ? hotlapPercent(own.lap_time, ref) : null;
+    const driven = !ref.calculated && ref.hotlap > 0;
+    return el("tr", { "data-class": ref.car_class }, [
+      el("th", { scope: "row" }, classDot(ref.car_class)),
+      el("td", {}, driven
+        ? [el("span", { class: "lap-time" }, referenceTime(ref.hotlap)), el("div", { class: "ref-patch" }, patchText(ref))]
+        : [el("span", { class: "ref-patch" }, t("Calculated only, no driven hotlap")), el("div", { class: "ref-patch" }, patchText(ref))]),
+      el("td", { class: "ref-own" }, percent === null ? "" : percentText(percent)),
+    ]);
+  });
+  const anyOwn = shown.some((ref) => bests?.[ref.car_class] && hotlapPercent(bests[ref.car_class].lap_time, ref) !== null);
+  return el("div", { class: "circuit__reference" }, [
+    el("table", { class: "circuit__records ref-table" }, [
+      el("thead", {}, el("tr", {}, [el("th", { scope: "col" }, t("Class")), el("th", { scope: "col" }, t("Reference (Hotlap/Q)")),
+        el("th", { scope: "col", class: "ref-own" }, anyOwn ? t("Your best") : "")])),
+      el("tbody", {}, rows),
+    ]),
+    sourceNote(refs.source, shown),
+  ]);
+}
+
 // `only`: a class name (the filter above the cards) or "". `known`: the classes LMU has, for "no record yet".
 function layoutBlock(layout, observer, cards = createCardLoader(), only = "", known = []) {
   const signedIn = store.isSignedIn();
@@ -180,6 +209,25 @@ function layoutBlock(layout, observer, cards = createCardLoader(), only = "", kn
     else if (best.car_model) mine.appendChild(el("a", { class: "circuit__history", href: link.training({ track: layout.track_name, car: best.car_model }) }, t("My history with the {0}", [best.car_model])));
   }
 
+  // V1.1: references are public, so they come for everybody when the card scrolls into view
+  const referenceHost = el("div");
+  let refs = null;
+  let bests = {};
+  let referencesAsked = false;
+  const drawReference = () => {
+    referenceHost.innerHTML = "";
+    const classes = records.map((r) => r.car_class);
+    if (only && !classes.includes(only)) classes.push(only);
+    const node = referenceBlock(refs, classes, bests);
+    if (node) referenceHost.appendChild(node);
+  };
+  async function showReferences() {
+    if (referencesAsked || !hasLaps) return;
+    referencesAsked = true;
+    refs = await loadReferences(layout.track_name);
+    drawReference();
+  }
+
   let loaded = false;
   async function loadOutline() {
     if (loaded || !hasLaps || !signedIn) return;
@@ -187,7 +235,11 @@ function layoutBlock(layout, observer, cards = createCardLoader(), only = "", kn
     const session = store.getSession();
     try {
       const card = await cards.load(layout.track_name);
-      if (session && session.driverId != null) showMine(card);
+      if (session && session.driverId != null) {
+        showMine(card);
+        bests = card.my_class_bests || {};
+        drawReference();
+      }
       if (!card.outline) throw Object.assign(new Error(card.error || t("No outline yet.")), { status: card.status });
       if (!drawOutline(canvas, card.outline)) throw new Error(t("Cannot draw here."));
       if (!meta.querySelector("[data-length]")) meta.prepend(el("span", { class: "tag", "data-length": "1" }, formatMetres(card.outline.length_m)));
@@ -207,6 +259,7 @@ function layoutBlock(layout, observer, cards = createCardLoader(), only = "", kn
     meta.appendChild(el("span", { class: "tag" }, tp("{0} driver", "{0} drivers", layout.driver_count)));
     children.push(meta);
     if (board) children.push(board.table);
+    children.push(referenceHost);
     if (only) {
       if (!board) children.push(el("div", { class: "circuit__open" }, t("No {0} record here yet.", [only])));
     } else {
@@ -216,9 +269,10 @@ function layoutBlock(layout, observer, cards = createCardLoader(), only = "", kn
     children.push(signedIn ? mine : el("div", { class: "subtitle", style: "margin:8px 0 0;" }, t("Sign in to see the outline and compare laps.")));
   }
   const block = el("div", { class: "circuit__layout" }, children);
-  if (hasLaps && signedIn) {
-    if (observer) observer.observe(block, loadOutline);
-    else loadOutline();
+  if (hasLaps) {
+    const load = () => { showReferences(); loadOutline(); };
+    if (observer) observer.observe(block, load);
+    else load();
   }
   return block;
 }

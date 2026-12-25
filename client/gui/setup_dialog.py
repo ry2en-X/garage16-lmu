@@ -12,6 +12,9 @@ If the person building the package baked a server URL in
 pre-filled and — since friends usually shouldn't touch it — the dialog
 shows it as a normal editable field.
 
+V1.1: a server that offers it also gets "Sign in in the browser" (client/browser_sign_in.py) — for accounts that sign
+in with Google, Discord or Steam.
+
 The driver signs in with the email and password of their Garage16
 account (POST /accounts/desktop-login hands the client its credentials) —
 nothing to copy from the website any more. Pasting an auth token and client
@@ -27,15 +30,22 @@ plain http:// to anything but this computer.
 
 from __future__ import annotations
 
+import logging
+import queue
 import re
 import socket
-from typing import Optional, Tuple
+import threading
+import webbrowser
+from typing import Callable, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
 
+from client import browser_sign_in
 from client.config import ClientConfig
 from client.i18n import N_, t
+
+logger = logging.getLogger("garage16.sign_in")
 
 LOGIN_TIMEOUT_S = 15
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+(:\d{1,5})?$")
@@ -201,6 +211,168 @@ def check_server_reachable(api_url: str, timeout: float = 5) -> bool:
 UNREACHABLE_KEY = N_("Couldn't reach that server. Check the address and your internet connection. Click again to save these settings anyway.")
 
 
+class _BrowserSignIn:
+    """The window's "Sign in in the browser" (V1.1). The server is asked from threads; the answers come back through a
+    queue that pump() empties on the UI thread. close() ends every thread's say."""
+
+    PROBE_DELAY_MS = 700
+    PUMP_MS = 150
+    DONE_MS = 1800
+
+    def __init__(self, dialog, result: dict, on_show: Callable[[bool], None], on_waiting: Callable[[bool], None],
+                 on_error: Callable[[str], None]):
+        import tkinter as tk
+        from tkinter import ttk
+
+        from client.gui.widgets import button, wrap_to_width
+
+        self.root, px = dialog.window, dialog.theme.px
+        self.result, self.on_show, self.on_waiting, self.on_error = result, on_show, on_waiting, on_error
+        self.events: "queue.Queue" = queue.Queue()
+        self.stop: Optional[threading.Event] = None          # set while a sign-in is under way
+        self.closed = False
+        self.url = self.probed = self.api_url = ""
+        self._probe_timer = None
+        self.offered = False
+
+        self.row = ttk.Frame(dialog.body)                    # the button, under "Create account"
+        self.button = button(self.row, t("Sign in in the browser"), lambda: None)
+        self.button.pack(anchor="w")
+        self.panel = ttk.Frame(dialog.body)                  # the code, while waiting
+
+        def wrap(label) -> None:
+            wrap_to_width(label).pack(fill="x", pady=(px(12), 0))
+
+        wrap(ttk.Label(self.panel, justify="left", text=t("Your browser opens the Garage16 website. Type this code there:")))
+        self.code = tk.StringVar(self.root, value="")
+        ttk.Label(self.panel, textvariable=self.code, style="Title.TLabel").pack(anchor="w", pady=(px(12), 0))
+        self.status = tk.StringVar(self.root, value="")
+        wrap(ttk.Label(self.panel, textvariable=self.status, style="Muted.TLabel", justify="left"))
+        row = ttk.Frame(self.panel)
+        row.pack(fill="x", pady=(px(12), 0))
+        self.again = button(row, t("Open the page again"), self._open)
+        self.again.pack(side="left", padx=(0, px(8)))
+        self.cancel_button = button(row, t("Cancel"), self.cancel)
+        self.cancel_button.pack(side="left")
+        self._pump_timer = self.root.after(self.PUMP_MS, self.pump)
+        self.root.bind("<Destroy>", lambda event: self.close() if event.widget is self.root else None, add="+")
+
+    def probe_later(self, raw_url: str) -> None:
+        """Asks (again) whether the server at `raw_url` offers it, a moment after the last change of the address."""
+        url = normalize_server_url(raw_url)
+        if url == self.probed:
+            return
+        self.probed = url
+        if self.offered:
+            self.offered = False
+            self.on_show(False)
+        if self._probe_timer is not None:
+            self.root.after_cancel(self._probe_timer)
+        self._probe_timer = self.root.after(self.PROBE_DELAY_MS, self._probe, url)
+
+    def _probe(self, url: str) -> None:
+        self._probe_timer = None
+        if website_link(url, "account") is None:
+            return
+        threading.Thread(target=lambda: self.events.put(("offered", url, browser_sign_in.offered(url))), daemon=True).start()
+
+    def begin(self, api_url: str) -> None:
+        if self.stop is not None:
+            return
+        self.api_url, stop = api_url, threading.Event()
+        self.stop = stop
+        self.code.set("…")
+        self.status.set(t("Connecting…"))
+        self.again.state(["disabled"])
+        self.on_waiting(True)
+        device = this_pc_name()
+
+        def work() -> None:
+            def report(kind: str, *data) -> None:
+                self.events.put((kind, stop, *data))
+
+            try:
+                started = browser_sign_in.start(api_url, device)
+                report("code", started.code, started.url)
+                browser_sign_in.wait_for_browser(api_url, started, stop, report)
+            except browser_sign_in.Failed as exc:
+                report("failed", str(exc))
+            except Exception:  # noqa: BLE001 — never leave the window waiting for nothing
+                logger.exception("Signing in in the browser failed")
+                report("failed", t("Signing in in the browser did not work. Please try again."))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _open(self) -> None:
+        if self.url:
+            webbrowser.open(self.url)
+
+    def cancel(self) -> None:
+        if self.stop is not None:
+            self.stop.set()
+            self.stop, self.url = None, ""
+            self.on_waiting(False)
+
+    def close(self) -> None:
+        """The window is gone: threads stay silent, and no timer is left behind."""
+        import tkinter as tk
+
+        if self.closed:
+            return
+        self.closed = True
+        if self.stop is not None:
+            self.stop.set()
+        for timer in (self._pump_timer, self._probe_timer):
+            if timer is not None:
+                try:
+                    self.root.after_cancel(timer)
+                except tk.TclError:
+                    pass
+
+    def pump(self) -> None:
+        if self.closed:
+            return
+        while True:
+            try:
+                kind, *data = self.events.get_nowait()
+            except queue.Empty:
+                break
+            self._handle(kind, data)
+        self._pump_timer = self.root.after(self.PUMP_MS, self.pump)
+
+    def _handle(self, kind: str, data: list) -> None:
+        if kind == "offered":
+            url, yes = data
+            if url == self.probed and yes != self.offered:
+                self.offered = yes
+                self.on_show(yes)
+            return
+        stop, *data = data
+        if stop is not self.stop:          # an answer for a sign-in that was cancelled
+            return
+        if kind == "code":
+            code, self.url = data
+            self.code.set(code)
+            self.status.set(t("Waiting for you to confirm it in the browser…"))
+            self.again.state(["!disabled"])
+            self._open()
+        elif kind == "waiting":
+            self.status.set(t("Waiting for you to confirm it in the browser…"))
+        elif kind == "offline":
+            self.status.set(t("The server can't be reached right now. Trying again…"))
+        elif kind == "failed":
+            self.cancel()
+            self.on_error(data[0])
+        elif kind == "connected":
+            config, name = data
+            self.result["config"] = config          # kept even if the window is closed during the good-bye
+            self.stop = None
+            self.status.set(t("Connected as {0}.", name))
+            self.again.state(["disabled"])
+            self.cancel_button.state(["disabled"])
+            self.root.after(self.DONE_MS, lambda: None if self.closed else self.root.destroy())
+
+
 def run_setup_dialog(default_api_url: str, parent=None) -> Optional[ClientConfig]:
     """Blocks until the user connects or closes the window. Returns the ClientConfig, or None if they closed it
     without finishing. `parent` (an existing Tk window) makes this a modal Toplevel of it — used by the running
@@ -210,7 +382,6 @@ def run_setup_dialog(default_api_url: str, parent=None) -> Optional[ClientConfig
     buttons, the server address is folded under "Advanced" together with the old way (auth token + client secret).
     The window opens "Advanced" by itself when the problem is the server address."""
     import tkinter as tk
-    import webbrowser
     from tkinter import ttk
 
     from client.gui.widgets import Dialog, button, icon_button, wrap_to_width
@@ -293,17 +464,20 @@ def run_setup_dialog(default_api_url: str, parent=None) -> Optional[ClientConfig
     button_var = tk.StringVar(root, value=t("Connect"))
 
     def toggle_token() -> None:
+        browser.cancel()
         error_var.set("")
         unreachable_warned["value"] = False
         button_var.set(t("Connect"))
         if use_token.get():
             login_frame.pack_forget()
             helpers.pack_forget()
+            browser.row.pack_forget()
             token_frame.pack(fill="x")
         else:
             token_frame.pack_forget()
             login_frame.pack(fill="x", after=head)
             helpers.pack(fill="x", pady=(px(8), 0), after=error_label)
+            show_browser_button(browser.offered)
 
     ttk.Checkbutton(advanced, text=t("Use an auth token instead"), variable=use_token, command=toggle_token).pack(anchor="w", pady=(px(12), 0))
 
@@ -328,6 +502,8 @@ def run_setup_dialog(default_api_url: str, parent=None) -> Optional[ClientConfig
             toggle_advanced(True)
 
     def on_connect() -> None:
+        if shown.get():
+            toggle_password()            # hidden again once it is sent
         if use_token.get():
             config, error = validate_setup_input(url_var.get(), token_var.get(), secret_var.get())
             if error:
@@ -366,7 +542,52 @@ def run_setup_dialog(default_api_url: str, parent=None) -> Optional[ClientConfig
         root.destroy()
 
     connect = dialog.add_button("", on_connect, primary=True, textvariable=button_var)
+
+    def show_browser_button(yes: bool) -> None:
+        if yes and not use_token.get() and browser.stop is None:
+            browser.row.pack(fill="x", pady=(px(12), 0), after=helpers)
+        else:
+            browser.row.pack_forget()
+
+    def show_waiting(waiting: bool) -> None:
+        if waiting:
+            error_var.set("")
+            login_frame.pack_forget()
+            helpers.pack_forget()
+            browser.row.pack_forget()
+            browser.panel.pack(fill="x", after=head)
+            connect.state(["disabled"])
+        else:
+            browser.panel.pack_forget()
+            connect.state(["!disabled"])
+            if not use_token.get():
+                login_frame.pack(fill="x", after=head)
+                helpers.pack(fill="x", pady=(px(8), 0), after=error_label)
+                show_browser_button(browser.offered)
+
+    browser = _BrowserSignIn(dialog, result, show_browser_button, show_waiting, lambda message: error_var.set(message))
+
+    def on_browser() -> None:
+        if shown.get():
+            toggle_password()
+        url = normalize_server_url(url_var.get())
+        if website_link(url, "account") is None:
+            fail(t("That server address doesn't look right. It should look like https://garage16.example.com"), server_problem=True)
+            return
+        if insecure_http(url) and not insecure_warned["value"]:
+            fail(t("This address starts with http:// — your sign-in would be sent unencrypted. "
+                   "Use https:// if you can, or click again to continue anyway."), server_problem=True)
+            insecure_warned["value"] = True
+            return
+        browser.begin(url)
+
+    browser.button.configure(command=on_browser)
+    url_var.trace_add("write", lambda *_: browser.probe_later(url_var.get()))
+    browser.probe_later(url_var.get())
     root.bind("<Return>", lambda event: connect.invoke() if isinstance(event.widget, ttk.Entry) else None)
     email_entry.focus_set()
-    dialog.run()
+    try:
+        dialog.run()
+    finally:
+        browser.close()
     return result["config"]

@@ -115,6 +115,8 @@ def test_the_telemetry_loop_pushes_changes_and_a_saved_lap_leaves_now_alone(tmp_
 
         def read_vehicle_catalog(self): return []
 
+        def game_version(self): return None
+
         def stream(self, **_kw):
             for _ in range(300):
                 yield frame
@@ -139,7 +141,8 @@ def test_the_telemetry_loop_pushes_changes_and_a_saved_lap_leaves_now_alone(tmp_
     saver["on_saved"](_lap(99.5), tmp_path / "lap_2.json")
     assert app.updates[-1].lap.delta == -0.5 and app.updates[-1].lap.is_new_best
     saver["on_saved"](_lap(99.0), None)
-    assert len(app.updates) == 2, "not saved: nothing is announced"
+    assert len(app.updates) == 3 and app.updates[-1].lap is None, "not saved: no lap is announced ..."
+    assert "not saved" in app.updates[-1].log_line and app.updates[-1].log_args == (1,), "... but its number is (V1.1)"
 
 
 # ------------------------------------------------------------------ the own best

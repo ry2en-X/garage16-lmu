@@ -104,6 +104,12 @@ def count_key(bucket: str, key: str) -> None:
     _check(bucket, _key_digest(key), max_requests, window_seconds)
 
 
+def clear_key(bucket: str, key: str) -> None:
+    """Forgets what was counted for `key`."""
+    with _lock:
+        _buckets.pop((bucket, _key_digest(key)), None)
+
+
 def _refusal(bucket: str, key: str, message: Optional[str] = None) -> HTTPException:
     """429 with the seconds until `key`'s window ends (V1.0.9: Retry-After, the desktop client waits that long)."""
     now = time.monotonic()

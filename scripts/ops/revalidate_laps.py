@@ -69,10 +69,10 @@ from types import SimpleNamespace
 
 from server.ops import audit
 
-from server.laps import integrity, track_limits
+from server.laps import integrity, scoring, track_limits
 from server.core.config import settings
 from server.core.database import SessionLocal
-from server.laps.official import HELD, official_filter
+from server.laps.official import HELD, NOT_SCORED, official_filter
 from server.laps.lap_check import (
     check_lap, inputs_for_lap, is_automatic_reason, link_neighbours, promoted_codes, stored_validation,
 )
@@ -168,6 +168,7 @@ def main(argv=None) -> int:
     shown = Counter()
     touched = []
     touched_integrity = []
+    flagged = []
     now = datetime.now(timezone.utc).isoformat()
     print(f"Track-limits rules version {track_limits.TRACK_LIMITS_VERSION}; "
           f"heuristics allowed to invalidate: {', '.join(sorted(promote)) or 'none (review only)'}\n")
@@ -251,6 +252,8 @@ def main(argv=None) -> int:
                     lap.invalid_reason = check.invalid_reason()   # same decision, current wording
             db.add(lap)
             touched.append(lap.id)
+            if lap.review_status != before["review_status"] or lap.review_status == NOT_SCORED:
+                flagged.append(lap.id)
             after = {"is_valid": bool(lap.is_valid), "review_status": lap.review_status,
                      "status": (lap.validation or {}).get("status")}
             if after != before or kind != T_SAME:
@@ -260,9 +263,15 @@ def main(argv=None) -> int:
         if args.apply:
             db.flush()
             linked = 0
+            late: list = []
             for lap_id in touched:
                 lap = db.get(Lap, lap_id)
-                linked += link_neighbours(db, lap)
+                linked += link_neighbours(db, lap, linked=late)
+            # V1.1 (server/laps/scoring.py): only what was flagged just now, laps that already waited stay in the queue;
+            # and a best may be gone
+            for lap_id in dict.fromkeys([*flagged, *(lap.id for lap in late)]):
+                scoring.settle(db, db.get(Lap, lap_id), actor="script")
+            scoring.requeue(db, "revalidated", actor="script")
             counts["laps given a late track-limits finding by their next lap"] += linked
             db.commit()
 

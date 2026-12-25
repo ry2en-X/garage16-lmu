@@ -2,8 +2,9 @@
 
 Source: the small JSON files next to every recorded lap (recorder.py). They stay on disk after the upload
 and after the telemetry file was cleaned up, so nothing has to be asked from the server. Compared is only
-what belongs together: same track, same car model, same class; only laps LMU let count and the server did
-not refuse. Where there is nothing to compare with, the answer is None — the window then shows no gap
+what belongs together: same track, same car model, same class; only laps LMU let count and the server counts, too.
+A lap that is not uploaded yet counts for now (without a server there is no better answer) and is dropped when the
+server's answer says otherwise; only one whose time LMU never confirmed waits for that answer. Where there is nothing to compare with, the answer is None — the window then shows no gap
 instead of a wrong one.
 
 Runs on the saver thread (client/main.py lap_saved), never on the 60 Hz telemetry loop. The folder of a
@@ -61,6 +62,19 @@ def _gap(time: Optional[float], reference: Optional[float]) -> Optional[float]:
     return None if time is None or reference is None else round(round(time, 3) - round(reference, 3), 3)
 
 
+def _unconfirmed(report) -> bool:
+    """LMU showed no new time after the lap (parser.py): the server holds it, the time may be another lap's."""
+    late = report.get("late") if isinstance(report, dict) else None
+    return bool(isinstance(late, dict) and late.get("complete") and report.get("lap_time_unconfirmed"))
+
+
+def _counts(meta: dict) -> bool:
+    if meta.get("is_valid") is not True or meta.get("rejected") or meta.get("server_is_valid") is False:
+        return False
+    counts = meta.get("server_counts")                 # None: not uploaded yet, or by a client before 1.1
+    return counts if isinstance(counts, bool) else not _unconfirmed(meta.get("lap_report"))
+
+
 def _merge(best: Best, lap_time, sectors: Sequence[Optional[float]]) -> Best:
     usable = isinstance(lap_time, (int, float)) and not isinstance(lap_time, bool) and lap_time > 0
     s = [_faster(a, b) for a, b in zip(best.sectors, sectors)]
@@ -85,14 +99,14 @@ class OwnBests:
             sectors = clean_sectors(lap.sector_times)
             delta = _gap(lap.lap_time, best.lap_time) if lap.lap_time > 0 else None
             gaps = tuple(_gap(s, b) for s, b in zip(sectors, best.sectors))
-            self._cache[key] = _merge(best, lap.lap_time, sectors) if lap.is_valid else best
+            self._cache[key] = _merge(best, lap.lap_time, sectors) if lap.is_valid and not _unconfirmed(getattr(lap, "lap_report", None)) else best
             if meta_path is not None:
                 self._keys[Path(meta_path).name] = key
         return Comparison(best_time=best.lap_time, delta=delta, sector_deltas=gaps)
 
     def forget(self, file_name: str) -> None:
-        """The server does not count this lap (its answer, stored in the lap's file as `server_is_valid: false`): drop what
-        was remembered for its track and car, so the next lap is compared with a best that does not include it."""
+        """What the server says about this lap changed (stored in the lap's file: recorder.py mark_uploaded,
+        note_decision): drop what was remembered for its track and car, so the next lap is compared with a fresh best."""
         with self._lock:
             key = self._keys.pop(file_name, None)
             if key is not None:
@@ -108,13 +122,12 @@ class OwnBests:
                 meta = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if not isinstance(meta, dict) or meta.get("is_valid") is not True or meta.get("rejected"):
-                continue
-            if meta.get("server_is_valid") is False:        # the server does not count this lap, so it is no best (WP-11d)
-                continue
-            if meta.get("track_name") != key[0]:
+            if not isinstance(meta, dict) or meta.get("track_name") != key[0]:
                 continue
             if _car_key(meta.get("vehicle_model"), meta.get("car_model"), meta.get("car_name"), meta.get("car_class")) != key[1:]:
+                continue
+            self._keys[path.name] = key                     # also a lap that does not count: an admin may still let it
+            if not _counts(meta):
                 continue
             best = _merge(best, meta.get("lap_time"), clean_sectors(meta.get("sector_times")))
         return best

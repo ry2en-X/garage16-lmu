@@ -26,11 +26,11 @@ from sqlalchemy.orm import Session
 from server.analysis.lap_insights import SESSION_GAP_SECONDS
 from server.analysis.session_report import KIND_RANGES
 from server.core.models import Lap
-from server.laps.official import visible_filter
+from server.laps.official import is_official, visible_filter
 
 # what the cut needs of every lap (callers add what they need besides)
 BASE_COLUMNS = (Lap.id, Lap.lap_number, Lap.lap_time, Lap.is_valid, Lap.recorded_at, Lap.session_type,
-                Lap.track_name, Lap.car_model, Lap.car_name)
+                Lap.track_name, Lap.car_model, Lap.car_name, Lap.review_status)
 
 
 def car_of(car_model, car_name):
@@ -118,6 +118,7 @@ def read_session(db: Session, columns: Sequence, driver_id: int, lap_id: int, *,
 def lap_dicts(rows, *, extra: Sequence[str] = ()) -> List[dict]:
     """Rows of read_cut / read_session as the slim dicts group_sessions reads (with the cut)."""
     return [{"id": r.id, "lap_number": r.lap_number, "lap_time": r.lap_time, "is_valid": bool(r.is_valid),
+             "counts": is_official(r),
              "recorded_at": r.recorded_at, "session_type": r.session_type, "track_name": r.track_name,
              "car_model": r.car_model or r.car_name, "stats": None, "starts_session": bool(r.starts),
              **{key: getattr(r, key) for key in extra}} for r in rows]

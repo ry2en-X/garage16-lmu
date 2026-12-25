@@ -4,9 +4,9 @@ Wähle deinen Weg. Sprachregel: Was Fahrer und der Betreiber lesen, ist **Deutsc
 Referenz für Entwickler ist **Englisch** (wie `README.md` und `CHANGELOG.md`).
 
 ## Ich fahre
-1. Auf der Website ein Konto anlegen und die E-Mail bestätigen.
+1. Auf der Website ein Konto anlegen und die E-Mail bestätigen (oder mit Google, Discord oder Steam, wenn eingerichtet).
 2. Den Client von der Seite **Download** (`/download`) installieren und mit E-Mail und Passwort
-   verbinden.
+   verbinden, oder „Im Browser anmelden“.
 3. Fahren — jede Runde landet von selbst im Leaderboard, in der **Rundenanalyse** und der
    **Stint-Analyse**.
 

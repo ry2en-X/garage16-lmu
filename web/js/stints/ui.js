@@ -11,7 +11,16 @@ export async function loadCharts() {
   if (!charts) charts = await import("./chart.js");
   return charts;
 }
-export const chart = (series, options = {}) => charts.chart(series, options);
+// V1.1: on a phone only a few sections start open; a chart there is drawn when its section is (drawLazy).
+export const phoneQuery = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(max-width: 700px)") : null);
+export const onPhone = () => Boolean(phoneQuery()?.matches);
+export const chart = (series, options = {}) => {
+  if (!onPhone()) return charts.chart(series, options);
+  const slot = el("div", { class: "stint-lazy" });
+  slot.draw = () => slot.replaceWith(charts.chart(series, options));
+  return slot;
+};
+export const drawLazy = (root) => { for (const slot of root.querySelectorAll(".stint-lazy")) slot.draw(); };
 export const legend = (items) => charts.legend(items);
 export const createGroup = () => charts.createChartGroup();
 
@@ -26,12 +35,13 @@ export const dateOf = (unix) => (unix ? formatDate(new Date(unix * 1000).toISOSt
 export const duration = (s) => (fin(s) ? `${Math.floor(s / 3600) ? `${Math.floor(s / 3600)} h ` : ""}${Math.floor((s % 3600) / 60)} min` : dash);
 
 export const FLAG_LABELS = () => ({
-  invalid: t("invalid"), outlap: t("out-lap"), inlap: t("in-lap"), pit_stop: t("pit stop"), traffic: t("traffic"),
+  invalid: t("invalid"), not_counted: t("not counted"), outlap: t("out-lap"), inlap: t("in-lap"), pit_stop: t("pit stop"), traffic: t("traffic"),
   blue_flag: t("blue flag"), race_start: t("race start"), wet: t("wet"), damage: t("damage"),
   gap_before: t("laps missing before"), outlier: t("outlier"),
 });
 export const FLAG_HELP = () => ({
   invalid: t("The lap is not valid."),
+  not_counted: t("Valid, but it does not count: in review, not scored or set aside."),
   outlap: t("Started in the pit lane (measured)."),
   inlap: t("Ended in the pit lane (measured)."),
   pit_stop: t("Stood still in the pit lane for at least 1 s (measured)."),
@@ -77,6 +87,7 @@ export function makeCollapsible(section, collapsed, onToggle) {
     button.setAttribute("aria-expanded", open ? "true" : "false");
     section.classList.toggle("stint-card--folded", !open);
     extra.hidden = open;
+    if (open) drawLazy(body);
   };
   set(!collapsed);
   section.setOpen = (open) => { set(open); };

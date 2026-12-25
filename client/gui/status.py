@@ -53,14 +53,18 @@ SERVER_STATES = {
 
 # --- the upload of the lap in the "Last lap" card: (icon, colour, text)
 UPLOAD_WAITING, UPLOAD_RUNNING, UPLOAD_DONE, UPLOAD_REJECTED = "waiting", "uploading", "uploaded", "rejected"
+UPLOAD_HELD = "held"           # V1.1: a lap with a measured time, kept until the server runs 1.1 (client/uploader/uploader.py)
 # V1.0.8: an uploaded lap that an admin looks at, and what the admin said (the window keeps these per lap, app.py _step)
 REVIEW_OPEN, REVIEW_APPROVED, REVIEW_REFUSED = "review", "approved", "refused"
+REVIEW_NOT_SCORED = "not_scored"       # V1.1: left the track and no best, so it does not count and nobody has to look
 UPLOAD_STATES = {
     UPLOAD_WAITING: ("clock", "muted", N_("Waiting to upload")),
+    UPLOAD_HELD: ("clock", "muted", N_("Waits until the server runs version 1.1")),
     UPLOAD_RUNNING: ("up", "gold", N_("Uploading…")),
     UPLOAD_DONE: ("check", "valid", N_("Uploaded")),
     UPLOAD_REJECTED: ("cross", "signal_text", N_("Not accepted by the server")),
     REVIEW_OPEN: ("clock", "gold", N_("Uploaded, under review")),
+    REVIEW_NOT_SCORED: ("check", "muted", N_("Uploaded, not scored: left the track")),
     REVIEW_APPROVED: ("check", "valid", N_("Approved")),
     REVIEW_REFUSED: ("cross", "signal_text", N_("Not approved")),
 }
@@ -112,6 +116,7 @@ class Notice:
     kind: str = ""                       # "" = NOTICE_KINDS[id]; else info|warning|error|good|best
     closable: bool = False
     record: Optional[Record] = None      # V1.0.9: the hint "best" as numbers, for the record window
+    news_url: str = ""                   # V1.1: a second link, "What's new" (the update hints)
 
     @property
     def level(self) -> str:
@@ -195,6 +200,8 @@ class ServerStatus:
     latency_ms: Optional[int] = None     # how long the last health request took
     waiting: Optional[int] = None        # laps recorded here that the server does not have yet
     checked_at: Optional[str] = None     # "19:42", when that request was made
+    held_back: int = 0                   # V1.1: how many of the waiting laps need a server from 1.1.0 on (measured lap time)
+    busy: bool = False                   # V1.1: the server answered "try later"
     in_review: int = 0                   # V1.0.7: uploaded laps that wait for an admin's decision
 
     def tooltip(self) -> str:
@@ -209,6 +216,33 @@ class ServerStatus:
         if self.checked_at and self.state != SERVER_CONNECTING:
             text += "\n" + t("Last checked at {0}", self.checked_at)
         return text
+
+
+# V1.1: why the laps in the queue are not on the server yet, by SERVER_… state
+WAITING_REASONS = {
+    SERVER_CONNECTING: N_("asking the server"),
+    SERVER_UPLOADING: N_("uploading"),
+    SERVER_OFFLINE: N_("server not reachable"),
+    SERVER_LOGIN: N_("sign-in rejected"),
+    SERVER_UPDATE: N_("this Garage16 is too old"),
+}
+
+
+def queue_line(server: ServerStatus) -> Tuple[str, str, bool]:
+    """V1.1: the upload queue as (text, reason, may the driver press "Try now"). The text says how many laps wait."""
+    if server.waiting is None:
+        return t("Looking for laps to upload"), "", False
+    if server.waiting <= 0:
+        return t("All laps are uploaded"), "", False
+    if server.state in WAITING_REASONS:
+        reason = t(WAITING_REASONS[server.state])
+    elif server.busy:
+        reason = t("server busy, next try soon")
+    elif server.held_back >= server.waiting:
+        reason = t("server needs version 1.1")
+    else:
+        reason = t("next upload in a moment")
+    return tp("{0} lap waiting", "{0} laps waiting", server.waiting), reason, server.state not in (SERVER_CONNECTING, SERVER_UPLOADING)
 
 
 def server_state_after_upload(checked: str, *, uploaded: int, unreachable: bool, auth_rejected: bool, update_required: bool) -> str:
@@ -237,6 +271,7 @@ class LapResult:
     sector_deltas: Tuple[Optional[float], ...] = (None, None, None)
     track: str = ""                                                # V1.0.9: for the record window
     car: str = ""
+    measured: bool = False                                         # V1.1: LMU gave no time, lap_time was measured by Garage16
 
     @property
     def is_new_best(self) -> bool:
@@ -297,6 +332,7 @@ class StatusUpdate:
     personal_best: Optional[bool] = None
     # V1.0.8: that lap waits for an admin (None = an older server) — and later decisions: ((server lap id, approved), …)
     in_review: Optional[bool] = None
+    not_scored: Optional[bool] = None    # V1.1: the lap left the track and does not count (None = an older server)
     reviewed: Tuple = ()
     best: Optional[Tuple["Notice", Tuple[int, float]]] = None       # a best that came with an approval: hint and rank
     # V1.0.9: new Garage16 Bests of other drivers (Record), and how many there are in all

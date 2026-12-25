@@ -15,6 +15,7 @@
 import { store } from "./state.js";
 
 import { t } from "./i18n.js";
+import { telemetryErrorText } from "./lap_mark.js";
 // GARAGE16_API_BASE_URL; config.js files of older deployments still set GARAGE16_API_BASE_URL
 const configured = typeof window.GARAGE16_API_BASE_URL === "string" ? window.GARAGE16_API_BASE_URL : window.GARAGE16_API_BASE_URL;
 export const API_BASE_URL = typeof configured === "string" ? configured : "http://localhost:8000";
@@ -34,9 +35,12 @@ export function assetUrl(path) {
 }
 
 class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, { code, lapId } = {}) {
     super(message);
     this.status = status;
+    // V1.1: which recording cannot be used, and why (server/analysis/lap_access.py)
+    this.code = code || null;
+    this.lapId = lapId || null;
   }
 }
 
@@ -54,7 +58,7 @@ function queryString(params) {
 // class options, cars, ...) are kept for 60 s. (3) Any POST/PUT/PATCH/DELETE and every sign-out empty
 // the cache; personal answers (auth: true) are shared while running only, never kept.
 const CATALOG_TTL_MS = 60_000;
-const PUBLIC_CATALOG = /\/api\/v1\/public\/catalog\//;
+const PUBLIC_CATALOG = /\/api\/v1\/public\/(catalog\/|reference-times)/;
 const inflight = new Map();   // key -> Promise of the parsed answer
 const kept = new Map();       // key -> { at, data } (public catalog only)
 let generation = 0;           // bumped by clearApiCache(): an answer from before it is not kept
@@ -114,7 +118,7 @@ async function request(path, options = {}) {
   return running.then(copy);
 }
 
-async function send(path, { method = "GET", params, body, auth = false, adminToken, headers: extraHeaders } = {}) {
+async function send(path, { method = "GET", params, body, auth = false, adminToken, headers: extraHeaders, ownUnauthorized } = {}) {
   let url = `${API_BASE_URL}${path}`;
   if (params) {
     const qs = queryString(params);
@@ -160,7 +164,12 @@ async function send(path, { method = "GET", params, body, auth = false, adminTok
     );
   }
 
-  if (res.status === 401 && !adminToken) {
+  // A wrong password is a 401, too, and ends no session. ownUnauthorized: true = no 401 of this request is about the
+  // session (signing in); "wrong_password" = that answer is not, any other 401 is.
+  let answer;
+  if (res.status === 401 && ownUnauthorized) answer = (await res.json().catch(() => null)) || {};
+  const mine = answer && (ownUnauthorized === true || answer.code === ownUnauthorized);
+  if (res.status === 401 && !adminToken && !mine) {
     clearApiCache();
     store.signOut();
     throw new ApiError(t("Session expired — sign in again."), 401);
@@ -168,9 +177,11 @@ async function send(path, { method = "GET", params, body, auth = false, adminTok
 
   if (!res.ok) {
     let detail = res.statusText;
+    let extra = {};
     try {
-      const data = await res.json();
+      const data = answer || await res.json();
       detail = data.detail || detail;
+      extra = { code: typeof data.code === "string" ? data.code : null, lapId: data.lap_id };
       // FastAPI's validation errors are a list of {msg, ...}
       if (Array.isArray(detail)) detail = detail.map((d) => (d && d.msg) || String(d)).join("; ");
       // Some answers are {code, message} (maintenance, desktop sign-in rules)
@@ -178,7 +189,7 @@ async function send(path, { method = "GET", params, body, auth = false, adminTok
     } catch {
       /* body wasn't JSON */
     }
-    throw new ApiError(detail, res.status);
+    throw new ApiError(telemetryErrorText(extra.code) || detail, res.status, extra);
   }
 
   if (res.status === 204) return null;
@@ -235,6 +246,7 @@ export const api = {
     return request("/api/v1/accounts/set-password", {
       method: "POST",
       auth: true,
+      ownUnauthorized: "wrong_password",
       body: { email, new_password: newPassword, current_password: currentPassword || undefined },
     });
   },
@@ -298,7 +310,75 @@ export const api = {
   },
 
   login(email, password) {
-    return request("/api/v1/accounts/login", { method: "POST", body: { email, password } });
+    return request("/api/v1/accounts/login", { method: "POST", ownUnauthorized: true, body: { email, password } });
+  },
+
+  // --- V1.1 C2: Google, Discord, Steam and the client's sign-in in the browser ---
+
+  authProviders() {
+    return request("/api/v1/auth/providers");
+  },
+
+  authPending() {
+    return request("/api/v1/auth/pending");
+  },
+
+  authPendingSignup({ displayName, email, acceptTerms, confirmMinAge, registrationSecret }) {
+    const headers = registrationSecret ? { "X-Registration-Secret": registrationSecret } : undefined;
+    return request("/api/v1/auth/pending/signup", {
+      method: "POST",
+      headers,
+      body: { display_name: displayName, email: email || undefined, accept_terms: !!acceptTerms, confirm_min_age: !!confirmMinAge },
+    });
+  },
+
+  authPendingSendCode() {
+    return request("/api/v1/auth/pending/send-code", { method: "POST", body: {} });
+  },
+
+  authPendingCode(code) {
+    return request("/api/v1/auth/pending/code", { method: "POST", body: { code } });
+  },
+
+  authPendingLink() {
+    return request("/api/v1/auth/pending/link", { method: "POST", auth: true, body: {} });
+  },
+
+  authPendingLeave() {
+    return request("/api/v1/auth/pending", { method: "DELETE" });
+  },
+
+  identities() {
+    return request("/api/v1/auth/identities", { auth: true });
+  },
+
+  linkProvider(provider, currentPassword) {
+    return request(`/api/v1/auth/${encodeURIComponent(provider)}/link`, {
+      method: "POST", auth: true, ownUnauthorized: "wrong_password", body: { current_password: currentPassword || undefined },
+    });
+  },
+
+  unlinkProvider(provider, currentPassword) {
+    return request(`/api/v1/auth/${encodeURIComponent(provider)}/link`, {
+      method: "DELETE", auth: true, ownUnauthorized: "wrong_password", body: { current_password: currentPassword || undefined },
+    });
+  },
+
+  reauthProvider(provider, returnTo) {
+    return request(`/api/v1/auth/${encodeURIComponent(provider)}/reauth`, { method: "POST", auth: true, body: { return_to: returnTo } });
+  },
+
+  clientLookup(code) {
+    return request("/api/v1/auth/client/lookup", { method: "POST", auth: true, body: { code } });
+  },
+
+  clientDecide(code, approve) {
+    return request(`/api/v1/auth/client/${approve ? "approve" : "deny"}`, { method: "POST", auth: true, body: { code } });
+  },
+
+  // whoami() for a browser that came back from a service: it has the cookie, the store does not know it yet
+  cookieWhoami() {
+    return request("/api/v1/accounts/me");
   },
 
   logout() {
@@ -321,6 +401,7 @@ export const api = {
     return request("/api/v1/accounts/change-password", {
       method: "POST",
       auth: true,
+      ownUnauthorized: "wrong_password",
       body: { current_password: currentPassword, new_password: newPassword },
     });
   },
@@ -329,10 +410,10 @@ export const api = {
     return request("/api/v1/accounts/password-reset/request", { method: "POST", body: { email } });
   },
 
-  confirmPasswordReset(token, newPassword) {
+  confirmPasswordReset(token, newPassword, endAllAccess = false) {
     return request("/api/v1/accounts/password-reset/confirm", {
       method: "POST",
-      body: { token, new_password: newPassword },
+      body: { token, new_password: newPassword, end_all_access: endAllAccess },
     });
   },
 
@@ -368,6 +449,14 @@ export const api = {
     return request("/api/v1/public/catalog/class-options", { params: { track_name: trackName } });
   },
 
+  // V1.1: the reference times of Ohne Speed for one track (LMU's track string, layout included)
+  referenceTimesOfTracks(trackNames) {
+    return request("/api/v1/public/reference-times/tracks", { params: { track_name: trackNames } });
+  },
+  referenceTimes(trackName) {
+    return request("/api/v1/public/reference-times", { params: { track_name: trackName } });
+  },
+
   catalogTracks() {
     return request("/api/v1/public/catalog/tracks");
   },
@@ -382,10 +471,10 @@ export const api = {
 
   // V1.0.6: offset pages on (newest upload first); carModel filters by car model; exact = trackName is an
   // exact track name, not a search
-  myLaps({ trackName, carName, carModel, exact, limit = 100, offset } = {}) {
+  myLaps({ trackName, carName, carModel, exact, limit = 100, offset, validity } = {}) {
     return request("/api/v1/laps", {
       auth: true,
-      params: { track_name: trackName, car_name: carName, car_model: carModel, exact: exact ? "true" : undefined, limit, offset: offset || undefined },
+      params: { track_name: trackName, car_name: carName, car_model: carModel, exact: exact ? "true" : undefined, limit, offset: offset || undefined, validity },
     });
   },
 
@@ -615,6 +704,15 @@ export const api = {
     return request("/api/v1/admin/review/batch", { method: "POST", adminToken, body: { lap_ids: lapIds, decision, note } });
   },
 
+  // V1.1: waiting laps that left the track and are no best
+  adminReviewCleanup(adminToken) {
+    return request("/api/v1/admin/review/cleanup", { adminToken });
+  },
+
+  adminReviewCleanupApply(adminToken, lapIds) {
+    return request("/api/v1/admin/review/cleanup", { method: "POST", adminToken, body: { lap_ids: lapIds } });
+  },
+
   adminReviewOutline(adminToken, trackName) {
     return request("/api/v1/admin/review/outline", { adminToken, params: { track_name: trackName } });
   },
@@ -746,10 +844,10 @@ export const api = {
     return request(`/api/v1/laps/${encodeURIComponent(lapId)}/analysis`, { auth: true });
   },
 
-  analysisDriverLaps(driverId, { trackName, carModel, limit = 50, offset } = {}) {
+  analysisDriverLaps(driverId, { trackName, carModel, limit = 50, offset, validity } = {}) {
     return request(`/api/v1/drivers/${encodeURIComponent(driverId)}/laps`, {
       auth: true,
-      params: { track_name: trackName, car_model: carModel, limit, offset: offset || undefined },
+      params: { track_name: trackName, car_model: carModel, limit, offset: offset || undefined, validity },
     });
   },
 
@@ -780,8 +878,8 @@ export const api = {
   },
 
   // ---- V1.0.5 — dashboard sessions + session report (server/api/v1/dashboard.py)
-  dashboardSessions({ limit = 10, offset = 0 } = {}) {
-    return request("/api/v1/dashboard/sessions", { auth: true, params: { limit, offset } });
+  dashboardSessions({ limit = 10, offset = 0, validity } = {}) {
+    return request("/api/v1/dashboard/sessions", { auth: true, params: { limit, offset, validity } });
   },
 
   shareSessionReport(keyLapId) {
@@ -791,10 +889,10 @@ export const api = {
   // ---- V0.9.4 — Stint Analyzer (server/api/v1/stints.py)
   // V1.0.6: sessionKind = practice | qualifying | race (a filter in the database); beforeId = the
   // next_before_id of the answer before (the next older block); facets = also list what was driven
-  stintSessions({ driverId, trackName, carModel, limit, sessionKind, beforeId, facets, untilDay } = {}) {
+  stintSessions({ driverId, trackName, carModel, limit, sessionKind, beforeId, facets, untilDay, validity } = {}) {
     return request("/api/v1/stints/sessions", {
       auth: true,
-      params: { driver_id: driverId, track_name: trackName, car_model: carModel, limit, session_kind: sessionKind, before_id: beforeId, facets: facets ? "true" : undefined, until_day: untilDay },
+      params: { driver_id: driverId, track_name: trackName, car_model: carModel, limit, session_kind: sessionKind, before_id: beforeId, facets: facets ? "true" : undefined, until_day: untilDay, validity },
     });
   },
 

@@ -7,6 +7,7 @@ code changes.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -22,6 +23,14 @@ DEFAULT_GITHUB_REPO = "ry2en-X/garage16-lmu"
 
 # V1.0.9: a shorter admin token is reported (start of the server, admin pages), never refused.
 MIN_ADMIN_TOKEN_LENGTH = 32
+
+# V1.1: values copied from a guide or from .env.example. A link like this is never shown to anybody (old guides put
+# https://discord.gg/DEIN-LINK on the live website); the admin pages name the setting instead.
+_PLACEHOLDER = re.compile(r"dein-link|your-invite|(?<![a-z0-9-])example\.com(?![a-z0-9-])", re.IGNORECASE)
+
+
+def is_placeholder(value: Optional[str]) -> bool:
+    return bool(value and _PLACEHOLDER.search(value))
 
 
 def _github_repo() -> str:
@@ -203,6 +212,12 @@ class Settings:
             # V1.0.9: "your password was changed" emails per account — not a setting: it only stops
             # somebody from filling a mailbox by changing his password over and over
             "password_changed_mail": (10, 3600.0),
+            # V1.1: wrong passwords of a driver who is signed in already, per driver. Apart from login_account, which anybody
+            # can use up from outside: that must not keep the owner from changing his password
+            "session_password": (10, 900.0),
+            # V1.1: the same for linked services and new PCs, counted apart: many of these must not silence the one above
+            "sign_in_mail": (10, 3600.0),
+            "new_pc_mail": (10, 3600.0),
             "password_reset": (
                 int(env("RATELIMIT_PASSWORDRESET_MAX", 5)),
                 float(env("RATELIMIT_PASSWORDRESET_WINDOW", 3600)),
@@ -240,6 +255,14 @@ class Settings:
                 int(env("RATELIMIT_APPSESSION_MAX", 30)),
                 float(env("RATELIMIT_APPSESSION_WINDOW", 3600)),
             ),
+            # V1.1: sign-in with Google, Discord, Steam and the client's sign-in in the browser. Not settings: they
+            # only stop scripts. A browser needs one call of the first two per sign-in; the client polls every 3 s.
+            "auth_start": (30, 900.0),
+            "auth_callback": (30, 900.0),
+            "auth_pending": (30, 900.0),
+            "client_start": (20, 900.0),
+            "client_poll": (900, 900.0),
+            "client_code": (20, 900.0),
             # V0.8-NAS §2 — resending a verification email.
             "email_verification": (
                 int(env("RATELIMIT_EMAILVERIFY_MAX", 5)),
@@ -386,6 +409,18 @@ class Settings:
         default_factory=lambda: env("FRONTEND_URL", "http://localhost:5173")
     )
 
+    # --- V1.1: sign-in with Google, Discord and Steam (server/accounts/sign_in_services.py) ---
+    # A service is offered only when it is set up here; with none of them the website looks as before.
+    # Address to register with Google / Discord: <frontend_url>/api/v1/auth/<service>/callback
+    google_client_id: Optional[str] = field(default_factory=lambda: (env("GOOGLE_CLIENT_ID") or "").strip() or None)
+    google_client_secret: Optional[str] = field(
+        default_factory=lambda: (env("GOOGLE_CLIENT_SECRET") or "").strip() or None, repr=False)
+    discord_client_id: Optional[str] = field(default_factory=lambda: (env("DISCORD_CLIENT_ID") or "").strip() or None)
+    discord_client_secret: Optional[str] = field(
+        default_factory=lambda: (env("DISCORD_CLIENT_SECRET") or "").strip() or None, repr=False)
+    steam_login: bool = field(
+        default_factory=lambda: env("STEAM_LOGIN", "").strip().lower() in ("1", "true", "yes"))
+
     def site_url(self) -> str:
         """frontend_url without a trailing slash — what every link in an email starts with."""
         return (self.frontend_url or "").strip().rstrip("/")
@@ -422,6 +457,25 @@ class Settings:
         default_factory=lambda: Path(env("WEB_DIR")
                                      or Path(__file__).resolve().parents[2] / "web")
     )
+
+    # V1.1: the .env names of the settings above that hold a placeholder (see __post_init__).
+    placeholder_settings: list = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """A placeholder link counts as not set (the download links fall back to the GitHub release). The website's
+        own address is only reported: every email link needs it, so it is never taken away."""
+        for attr, name, fallback in (
+                ("client_download_url", "CLIENT_DOWNLOAD_URL", _github_asset("Garage16-Client-Setup.exe")),
+                ("client_app_download_url", "CLIENT_APP_DOWNLOAD_URL", _github_asset("Garage16-Client-Analysis-Setup.exe")),
+                ("client_release_page_url", "CLIENT_RELEASE_PAGE_URL", _github_release_page()),
+                ("discord_invite_url", "DISCORD_INVITE_URL", None),
+                ("migrated_to_url", "MIGRATED_TO", None),
+                ("frontend_url", "FRONTEND_URL", None)):
+            if not is_placeholder(getattr(self, attr)):
+                continue
+            self.placeholder_settings.append(f"GARAGE16_{name}")
+            if attr != "frontend_url":
+                setattr(self, attr, fallback)
 
     @property
     def is_production(self) -> bool:
@@ -476,7 +530,8 @@ def warn_about_questionable_client_facing_urls(cfg: Settings) -> list:
     from urllib.parse import urlparse
 
     log = logging.getLogger("garage16.config")
-    messages = []
+    messages = [f"{name} still holds a placeholder from a guide — replace it with your own address or remove the line "
+                "from .env." for name in cfg.placeholder_settings]
     if cfg.migrated_to_url:
         parsed = urlparse(cfg.migrated_to_url)
         if parsed.scheme != "https" or not parsed.netloc:
@@ -494,6 +549,12 @@ def warn_about_questionable_client_facing_urls(cfg: Settings) -> list:
                 f"{name}={value!r} is not a valid http(s) URL — "
                 "clients and the download page won't offer it."
             )
+    for service in ("google", "discord"):       # V1.1: half set up = not offered; say so
+        given = [bool(getattr(cfg, f"{service}_client_{part}", None)) for part in ("id", "secret")]
+        if any(given) and not all(given):
+            missing = "SECRET" if given[0] else "ID"
+            messages.append(f"GARAGE16_{service.upper()}_CLIENT_{missing} is missing — signing in with "
+                            f"{service.capitalize()} is not offered until both values are set.")
     for message in messages:
         log.warning(message)
     return messages

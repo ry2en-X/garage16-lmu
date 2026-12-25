@@ -31,7 +31,8 @@ INSTRUCTIONS = (
     "the corner table and delta_by_segment; for set-up work use setup_data (one lap or a stint); fetch "
     "lap_telemetry only for the stretch you need (mode='minmax' keeps peaks) "
     "(start_m/end_m) — it is the largest answer. Lap times are seconds, distances metres from the "
-    "start/finish line, speeds km/h, pedals %. Positive delta = lap A slower."
+    "start/finish line, speeds km/h, pedals %. Positive delta = lap A slower. Invalid, waiting, not scored and measured laps can be analysed too; "
+    "counts=false marks them: never call such a time a best."
 )
 
 
@@ -60,7 +61,8 @@ def _tools() -> Dict[str, dict]:
     p_list: dict = {
         "track": {"type": "string", "description": "Part of the track name, e.g. 'spa' or 'le mans'."},
         "car": {"type": "string", "description": "Part of the car model, e.g. '499p' or 'gt3'."},
-        "valid_only": {"type": "boolean", "description": "Only laps that count."},
+        "valid_only": {"type": "boolean", "description": "Only valid laps (the column scoring says which of them count)."},
+        "validity": {"type": "string", "enum": ["all", "valid", "invalid"], "description": "All laps (default), only valid or only invalid ones."},
     }
     _int(p_list, "limit", "How many (default 20, max 100).", 1, 100)
     _int(p_list, "before_id", "Paging: laps older than this id (next_before_id of the previous call).")
@@ -92,15 +94,15 @@ def _tools() -> Dict[str, dict]:
 
     p_board: dict = {
         "track": {"type": "string", "description": "Track name or part of it."},
-        "car_class": {"type": "string", "description": "Hypercar, LMP2, LMP3, GTE, GT3 …"},
+        "car_class": {"type": "string", "description": "Hypercar, LMP2, LMP3, GTE, GT3, NASCAR …"},
         "car": {"type": "string", "description": "Exact car model, instead of car_class."},
     }
     _int(p_board, "limit", "Entries (default 10, max 50).", 1, 50)
 
     tools = [
         _tool("garage16_overview", "Who you are on Garage16 and what you have driven: per track and car the lap "
-              "count and best valid lap (with its id).", {}, (), lambda db, d, a: digest.overview(db, d)),
-        _tool("list_laps", "Your laps, newest first, with times, sectors and validity.", p_list, (),
+              "count and best lap that counts (with its id).", {}, (), lambda db, d, a: digest.overview(db, d)),
+        _tool("list_laps", "Your laps, newest first, with times, sectors, validity and why a lap does not count (invalid, in review, not scored, measured time).", p_list, (),
               lambda db, d, a: digest.list_laps(db, d, **a)),
         _tool("lap_summary", "One lap: times, conditions, why it is (in)valid, per-lap figures (fuel, tyres, "
               "top speed …) and the channels its telemetry holds.", p_lap, ("lap_id",),

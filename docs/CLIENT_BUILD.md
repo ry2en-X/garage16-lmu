@@ -237,3 +237,29 @@ einen echten PC mit LMU.
 - [ ] Stufe **„Aus“**: kein Fenster, der Hinweis im Hauptfenster bleibt. Stufe **„Auch neues Garage16 Best anderer Fahrer“**: nach dem
       Rekord eines anderen erscheint nach spätestens etwa 11 Minuten **ein** Fenster, auch bei mehreren Rekorden; alte Rekorde nicht
 - [ ] Freigabe einer eigenen Bestzeit im Admin: das Fenster erscheint auch dann
+
+### Zusätzlich ab 1.1.0 (Runden, Anmeldung, Overlays)
+
+Alles hier ist bisher nur nachgebaut geprüft. Braucht einen Windows-PC mit LMU.
+
+**Runden und Anmeldung**
+
+- [ ] Eine Runde absichtlich ungültig fahren (Strecke weit verlassen): jede Rundennummer ist gespeichert oder mit Grund genannt; im
+      Client-Log nachsehen, ob LMU eine Zeit geliefert hat
+- [ ] Die gezeigte LMU-Version einer Runde notieren und mit der Version im Spiel vergleichen
+- [ ] Eine NASCAR-Runde fahren: erscheint sie in der Klasse „NASCAR“ (grau)?
+- [ ] **„Im Browser anmelden“:** Code auf der Website eintippen und bestätigen; der Client meldet „Verbunden als …“
+
+**Overlays (Beta)**
+
+- [ ] LMU **randlos**: die Overlays liegen darüber; Lenkrad, Tastatur und Klicks gehen ans Spiel, auch direkt nach dem Einschalten
+- [ ] **Umschalt + F8 / F9** wirken im Spiel und lösen dort sonst nichts aus
+- [ ] Verschieben, Größe, zweiter Monitor mit anderer Skalierung, Monitor abziehen, Neustart: Positionen bleiben
+- [ ] **Delta** am Rundenende gegen die Rundenanalyse; in Box, Out-Lap, nach Dreher und Neustart ausgeblendet
+- [ ] **Nächste Kurve** und **Größter Zeitverlust** gegen die Rundenanalyse mit derselben Referenz
+- [ ] **Track-Limits:** „Runde zählt nicht“ nur, wenn LMU es sagt; Warnstellen liegen vor dem Fehler
+- [ ] **Fahrlinie:** bewusst links, dann rechts fahren: Seite und Meter plausibel, auf zwei Strecken
+- [ ] **Ziel** an der Linie gegen LMUs Rundenzeit; **Stint** nach einigen Runden gegen die Stint-Analyse, nach Boxenstopp neu
+- [ ] Zusammenstellungen wechseln bei Training → Qualifying → Rennen
+- [ ] fps in LMU und Prozessorlast ohne und mit allen Overlays; fehlen Runden oder Daten?
+- [ ] Overlay-Prozess im Task-Manager beenden: er kommt wieder, die Runde wird gespeichert. Garage16 beenden: kein Prozess bleibt

@@ -308,3 +308,37 @@ assert app.compact.visible and app.compact.window.state() == "normal"
 app.close()
 print("WINDOW-OK")
 """)
+
+
+def test_the_overlays_shared_area_and_a_window_the_mouse_goes_through():
+    """V1.1 (client/overlays/): another process reads the named mapping; the window has the styles that leave the game alone."""
+    import tkinter as tk
+
+    from client.gui import windows
+    from client.overlays.shared import Area
+
+    area = Area.create()
+    area.control.write(7, 1, 2, 3, 0, 0)
+    read = subprocess.run([sys.executable, "-c", f"from client.overlays.shared import Area; print(Area({area.name!r}).control.read().beat)"],
+                          cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert read.stdout.strip() == "7", read.stderr
+    area.close()
+
+    root = tk.Tk()
+    root.withdraw()
+    window = tk.Toplevel(root)
+    window.withdraw()
+    window.overrideredirect(True)
+    window.attributes("-topmost", True)
+    window.attributes("-alpha", 0.0)
+    window.geometry("200x80+50+50")
+    user32 = windows._style_calls()
+    windows.show_without_focus(window)
+    for through in (True, False, True):
+        assert windows.set_click_through(window, through)
+        window.attributes("-alpha", 0.9)
+        root.update()
+        windows.set_click_through(window, through)
+        style = user32.GetWindowLongPtrW(windows.window_handle(window), windows._GWL_EXSTYLE)
+        assert bool(style & windows._WS_EX_TRANSPARENT) is through and style & windows._WS_EX_NOACTIVATE and style & windows._WS_EX_LAYERED
+    root.destroy()

@@ -159,7 +159,12 @@ def test_laps_without_condition_data_are_counted_not_hidden(client):
     for w in ("fl", "fr", "rl", "rr"):
         if f"surface_type_{w}" in df:
             del df[f"surface_type_{w}"]
-    upload_df(client, me, df, lap_time=90.0)
+    unknown = upload_df(client, me, df, lap_time=90.0)["lap_id"]
+    from server.core.database import SessionLocal
+    from server.core.models import Lap
+    with SessionLocal() as db:
+        db.get(Lap, unknown).review_status = "cleared"      # without its signals it waits; only a lap that counts is a best (V1.1)
+        db.commit()
     upload_df(client, me, _surfaces(clean_lap(seed=81, lap_time=91.0)), lap_time=91.0, lap_number=2, recorded_at=1_700_000_100)
     res = client.get("/telemetry/analysis/theoretical-best", params={"track_name": "Le Mans", "car_model": "499P (2025)"},
                      headers=headers(me)).json()

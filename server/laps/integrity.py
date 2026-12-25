@@ -267,6 +267,7 @@ HOLD_STATES = ("held", "quarantined")
 def quarantine(db, lap, result: Result, *, actor: str = "system", request_id: Optional[str] = None) -> bool:
     """Puts the lap into quarantine in the caller's transaction (the caller commits). Idempotent:
     a lap already in quarantine only gets its finding refreshed. Returns True if it changed."""
+    from server.laps import scoring
     from server.ops import audit
 
     validation = dict(lap.validation or {})
@@ -281,6 +282,7 @@ def quarantine(db, lap, result: Result, *, actor: str = "system", request_id: Op
     lap.review_status = "quarantined"
     db.add(lap)
     if not already:
+        scoring.best_lost(db, lap, "quarantined", actor=actor)
         audit.append(db, "lap.quarantined", actor=actor, lap_id=lap.id, driver_id=lap.driver_id,
                      request_id=request_id, detail={"reason": result.status, **(result.detail or {})})
         logger.error("Lap %s quarantined: %s %s (request %s)", lap.id, result.status, result.detail or "", request_id)
@@ -290,6 +292,7 @@ def quarantine(db, lap, result: Result, *, actor: str = "system", request_id: Op
 def release(db, lap, *, actor: str = "admin", note: Optional[str] = None, request_id: Optional[str] = None) -> Result:
     """Releases a quarantined lap — only when its file verifies again. Returns the check result;
     the lap is changed (and audited) only when it is OK."""
+    from server.laps import scoring
     from server.ops import audit
 
     result = verify(lap)
@@ -304,6 +307,8 @@ def release(db, lap, *, actor: str = "admin", note: Optional[str] = None, reques
     lap.validation = validation
     lap.review_status = previous
     db.add(lap)
+    if previous == "not_scored":        # it may be the driver's best by now
+        scoring.best_lost(db, lap, "released", actor=actor)
     audit.append(db, "lap.released", actor=actor, lap_id=lap.id, driver_id=lap.driver_id, request_id=request_id,
                  detail={"restored_review_status": previous, "note": note})
     return result

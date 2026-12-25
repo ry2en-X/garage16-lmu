@@ -73,6 +73,22 @@ export function basicDataNotice(data) {
   return t("{0} Missing for those laps: {1}. They only exist for laps recorded with client {2} or newer — update the client and drive the lap again. Speed, throttle, brake, steering, gear, RPM, fuel, tyre pressure/temperature, brake temperature and the track map work as usual.", [parts.join(" "), BASIC_DATA_MISSING, FULL_DATA_CLIENT]);
 }
 
+// V1.1: the places on the lap where a lap that does not count lost it (the reasons with a position), for the map
+// and the charts: [{ side, at, until, review, reason }]
+export function lapPlaces(data) {
+  return ["a", "b", ...EXTRA_SIDES].flatMap((side) => {
+    const lap = data?.laps?.[side];
+    return ((lap && lap.reasons) || []).filter((r) => Number.isFinite(r.at))
+      .map((r) => ({ side, at: r.at, until: Number.isFinite(r.until) ? r.until : r.at, review: r.severity === "review", reason: r }));
+  });
+}
+
+// V1.1: LMU gave no time for this lap, the client measured it (such a lap never counts).
+export const isMeasured = (lap) => !!lap && lap.lap_time_source === "measured";
+
+// V1.1: the number LMU reports as its version. How it relates to names like "1.5" is not known, so only the number.
+export const lmuVersionText = (lap) => (lap && lap.game_version != null ? t("LMU version {0}", [lap.game_version]) : t("LMU version unknown"));
+
 // For lists (leaderboard rows, lap tables): the server's version-based label.
 export function isBasicLap(item) {
   return !!item && item.data_level === "basic";

@@ -187,7 +187,7 @@ def test_a_lap_held_for_review_is_no_new_personal_best_in_the_report():
 
     def lap(i, t, rec, official=True):
         return {"id": i, "lap_number": i, "lap_time": t, "is_valid": True, "recorded_at": rec, "session_type": 1,
-                "track_name": "Imola", "car_model": "Oreca 07", "sector_times": None, "stats": None, "official": official}
+                "track_name": "Imola", "car_model": "Oreca 07", "sector_times": None, "stats": None, "counts": official}
 
     old = [lap(1, 92.0, 1000.0), lap(2, 91.8, 1100.0)]
     new = [lap(3, 91.5, 90000.0, official=False), lap(4, 91.9, 90100.0)]
@@ -196,5 +196,5 @@ def test_a_lap_held_for_review_is_no_new_personal_best_in_the_report():
     report = build_report(session, laps)
     assert report["new_pb"] is False
     # once it counts, it is one
-    laps[2]["official"] = True
+    laps[2]["counts"] = True
     assert build_report(session, laps)["new_pb"] is True

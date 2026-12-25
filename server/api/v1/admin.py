@@ -37,7 +37,7 @@ from server.core.models import CarAlias, Driver, Lap, LapReport, RaceRuleSet
 from server.core.rate_limit import count_key, key_blocked, key_refusal
 from server.core.request_context import current_request_id
 from server.core.security import secret_matches
-from server.laps import integrity, review, track_limits
+from server.laps import integrity, review, scoring, track_limits
 from server.laps.official import HELD, QUARANTINED
 from server.laps.schemas import (
     AdminDriverOut,
@@ -47,6 +47,7 @@ from server.laps.schemas import (
     AdminAutoRelease,
     AdminLockRequest,
     AdminReviewBatch,
+    AdminReviewCleanup,
     AdminReviewDecision,
     RaceRuleSetIn,
     RaceRuleSetOut,
@@ -106,8 +107,10 @@ def _lap_summary(lap: Lap, driver_name: str) -> AdminLapSummary:
 @router.get("/access", dependencies=[Depends(require_admin)])
 def admin_access() -> dict:
     """V1.0.9: what is weak about the admin access itself, for the notice on every admin page. "short": the token has
-    fewer than MIN_ADMIN_TOKEN_LENGTH characters. Only for somebody who has the token."""
-    return {"token_problem": settings.admin_token_problem(), "min_length": MIN_ADMIN_TOKEN_LENGTH}
+    fewer than MIN_ADMIN_TOKEN_LENGTH characters. V1.1 "placeholder_settings": .env lines that still hold a
+    placeholder from a guide. Only for somebody who has the token."""
+    return {"token_problem": settings.admin_token_problem(), "min_length": MIN_ADMIN_TOKEN_LENGTH,
+            "placeholder_settings": settings.placeholder_settings}
 
 
 @router.get("/reports", response_model=List[AdminLapReportOut], dependencies=[Depends(require_admin)])
@@ -186,6 +189,7 @@ def invalidate_lap(
     lap.is_valid = False
     lap.invalid_reason = [f"admin: {body.reason}"]
     db.add(lap)
+    scoring.best_lost(db, lap, "invalidated", actor="admin")
     audit.append(db, "lap.invalidated", actor="admin", lap_id=lap.id, driver_id=lap.driver_id,
                  request_id=current_request_id(), detail={"reason": body.reason})
     db.commit()
@@ -197,7 +201,7 @@ def invalidate_lap(
 @router.get("/review", response_model=List[AdminLapSummary], dependencies=[Depends(require_admin)])
 def review_queue(
     status_filter: str = Query(default="pending", alias="status",
-                               pattern="^(pending|held|quarantined|cleared|invalidated)$"),
+                               pattern="^(pending|held|quarantined|cleared|invalidated|not_scored)$"),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ) -> List[AdminLapSummary]:
@@ -206,7 +210,8 @@ def review_queue(
 
     "pending" lists every lap waiting for a decision — "held" (REVIEW: not official until
     cleared) and the older "pending" ones (counting provisionally, flagged before V0.9.9).
-    "held" / "quarantined" (integrity failures, see GET /admin/integrity) list only those."""
+    "held" / "quarantined" (integrity failures, see GET /admin/integrity) list only those, "not_scored" the laps nobody has to
+    look at (server/laps/scoring.py)."""
     wanted = ("pending", HELD) if status_filter == "pending" else (status_filter,)
     laps = (
         db.query(Lap).filter(Lap.review_status.in_(wanted))
@@ -259,6 +264,21 @@ def review_batch(body: AdminReviewBatch, db: Session = Depends(get_db)) -> dict:
     """One decision (clear | invalidate) for a list of laps, e.g. a group of the groups view. Each lap
     gets its own audit event (detail.batch = true). Laps that do not wait for a decision are skipped."""
     out = review.decide_many(db, body.lap_ids, body.decision, (body.note or "").strip())
+    db.commit()
+    return {"status": "ok", **out}
+
+
+@router.get("/review/cleanup", dependencies=[Depends(require_admin)])
+def review_cleanup_preview(db: Session = Depends(get_db)) -> dict:
+    """V1.1: the waiting laps that only left the track and are no best of their driver (server/laps/scoring.py).
+    Changes nothing; `lap_ids` is what the POST then takes."""
+    return scoring.cleanup_preview(db)
+
+
+@router.post("/review/cleanup", dependencies=[Depends(require_admin)])
+def review_cleanup_apply(body: AdminReviewCleanup, db: Session = Depends(get_db)) -> dict:
+    """Takes the previewed laps out of the queue ("not_scored"). Only ever run by an admin."""
+    out = scoring.cleanup_apply(db, body.lap_ids)
     db.commit()
     return {"status": "ok", **out}
 
@@ -615,6 +635,7 @@ def operations(hours: int = Query(24, ge=1, le=24 * 30),
     from server.main import VERSION
     from server.ops import alerts
     from server.ops.upload_log import find, summary
+    from server.references import ohne_speed
 
     stats = analysis_cache.stats()
     return {
@@ -625,6 +646,7 @@ def operations(hours: int = Query(24, ge=1, le=24 * 30),
         "insights_version": INSIGHTS_VERSION,
         "uploads": summary(db, hours=hours, client_version=client_version, outcome=outcome),
         "alerts": alerts.status(),      # V1.0.9: is the Discord alarm on, what is open (never the address)
+        "references": ohne_speed.status(db),    # V1.1: did the last fetch of the reference times work
         "analysis_cache": {"entries": stats.entries, "bytes": stats.bytes, "hits": stats.hits, "misses": stats.misses},
     }
 

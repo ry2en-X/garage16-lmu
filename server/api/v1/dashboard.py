@@ -35,6 +35,8 @@ from server.analysis.session_report import build_report, read_slim_laps, session
 from server.core.database import get_db
 from server.core.models import AppSetting, DiscordChannel, Driver, Team, TeamMembership
 from server.core.rate_limit import rate_limit
+from server.laps.lap_marks import marks_for_ids
+from server.laps.official import VALIDITY_HELP, VALIDITY_PATTERN, matches_validity
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -78,15 +80,24 @@ def _report_block(db: Session, viewer: Driver, laps: List[dict], sessions: List[
 def my_sessions(
     limit: int = Query(default=10, ge=1, le=50),
     offset: int = Query(default=0, ge=0),
+    validity: Optional[str] = Query(default=None, pattern=VALIDITY_PATTERN, description=VALIDITY_HELP),
     viewer: Driver = Depends(get_current_driver),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
     """Newest sessions first. The first page (offset 0) also carries the report of the newest session
-    and the share state — the dashboard needs it, and the laps are read once."""
+    and the share state — the dashboard needs it, and the laps are read once.
+
+    V1.1: every lap carries the marks of server/laps/lap_marks.py. validity=valid|invalid: only sessions with such
+    laps, and only those in `laps`; figures, counts, key_lap_id and the report stay those of the whole session."""
     laps = read_slim_laps(db, viewer.id)
     sessions = sessions_of(laps)
-    out = {"total": len(sessions), "offset": offset, "sessions": [summarize(s) for s in sessions[offset:offset + limit]]}
+    wanted = [s for s in sessions if any(matches_validity(lap, validity) for lap in s["laps"])]
+    rows = [summarize(s) for s in wanted[offset:offset + limit]]
+    marks = marks_for_ids(db, [lap["id"] for row in rows for lap in row["laps"]])
+    for row in rows:
+        row["laps"] = [{**lap, **marks[lap["id"]]} for lap in row["laps"] if matches_validity(marks[lap["id"]], validity)]
+    out = {"total": len(wanted), "offset": offset, "sessions": rows}
     if offset == 0:
         out.update(_report_block(db, viewer, laps, sessions))
     return out

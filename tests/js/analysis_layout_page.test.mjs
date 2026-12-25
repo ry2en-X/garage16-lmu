@@ -74,7 +74,7 @@ function compareBody(requested, withB, g = grid) {
   const delta = withB ? rampN((i) => 0.3 * Math.sin(theta(i) * 2) + i * 0.001) : null;
   return {
     grid: g,
-    laps: { a: lapHeader(1, "Me", 90.0, [30.0, 30.5, 29.5]), b: withB ? lapHeader(2, "Rival", 85.0, [28.0, 29.0, 28.0]) : null },
+    laps: { a: lapHeader(1, "Me", 90.0, [30.0, 30.5, 29.5], { is_valid: false, lap_time_source: "measured", game_version: 1410 }), b: withB ? lapHeader(2, "Rival", 85.0, [28.0, 29.0, 28.0]) : null },
     recording: {
       a: world.aBasic ? { level: "basic", client_version: "0.8.6", channels_available: 31, channels_total: 96 } : { level: "full", client_version: "0.9.0", channels_available: 96, channels_total: 96 },
       b: withB ? { level: "full", client_version: "0.9.0", channels_available: 96, channels_total: 96 } : null,
@@ -192,6 +192,9 @@ assert.equal(text(app.querySelector(".analysis-customize")), "Customise view");
 assert.equal(app.querySelector("[data-editor]"), null, "no setup assistant, no editor until asked for");
 assert.equal(app.querySelectorAll(".awin__handle").length, 0, "no drag handles outside edit mode: a normal drag can never move a window");
 assert.equal(app.querySelectorAll(".awin__bar").length, 0);
+// V1.1 (A1/A4): the lap cards say that a time was measured, and LMU's version
+assert.deepEqual([...app.querySelectorAll(".analysis-lap__source")].map(text), ["measured, not from LMU"]);
+assert.deepEqual([...app.querySelectorAll(".analysis-lap__version")].map(text), ["LMU version 1410", "LMU version unknown"]);
 assert.equal(localStorage.getItem(LAYOUT_KEY), null, "opening the analysis stores nothing");
 assert.ok(drawn.stroke > 10, "charts were drawn");
 

@@ -7,12 +7,14 @@ import { el, formatLapTime, formatDate, recordTypeLabel, roleLabel } from "../co
 
 import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
+import { lapCountsSection } from "./lap_counts.js";
 import { link } from "../core/link.js";
 import { classDot } from "../core/class_mark.js";
 import { copyLinkButton } from "../core/copy_link.js";
 import { setTitle } from "../core/router.js";
 import { progressSection } from "./driver_progress.js";
 import { helpNote } from "../analysis/help.js";
+import { store } from "../core/state.js";
 export async function renderDriverProfile(container, driverId) {
   let profile;
   try {
@@ -32,15 +34,18 @@ export async function renderDriverProfile(container, driverId) {
 
   // --- Statistics ---
   // V1.0.5 WP-E: "Laps" was the number of OFFICIAL laps — the API shows all uploaded ones. Say which is which.
-  // V1.0.9: uploaded = valid + invalid + in review, for everyone to see; an older server (no laps_review) keeps the
+  // V1.0.9: uploaded = valid + invalid + in review (V1.1: + not scored), for everyone to see; an older server (no laps_review) keeps the
   // official laps with "uploaded · valid"
   const figures = lapFigures(profile);
+  // V1.1: on your own profile the numbers open the laps behind them (the lap picker, filtered)
+  const own = store.getSession()?.driverId === profile.driver_id;
+  const ownLaps = own ? { uploaded: link.analysis(), valid: link.analysis({ validity: "valid" }), invalid: link.analysis({ validity: "invalid" }) } : {};
   container.appendChild(
     el("div", { class: "card driver-stats" }, [
       figures
-        ? el("div", { class: "driver-stats__row driver-stats__laps" }, figures.map(([key, value, label]) => _stat(value, label, null, null, key)))
+        ? el("div", { class: "driver-stats__row driver-stats__laps" }, figures.map(([key, value, label]) => _stat(value, label, null, null, key, ownLaps[key])))
         : null,
-      figures ? helpNote(lapFiguresHelp(), { className: "driver-stats__help" }) : null,
+      figures ? helpNote(profile.laps_not_scored > 0 ? `${lapFiguresHelp()} ${t("Not scored: you left the track, and the lap was no best. It does not count, and nobody has to check it.")}` : lapFiguresHelp(), { className: "driver-stats__help" }) : null,
       el("div", { class: "driver-stats__row" }, [
         figures ? null : _stat(profile.total_laps, t("Official laps"), officialLapsHelp(), lapsDetail(profile)),
         _stat(profile.tracks_driven, t("Tracks")),
@@ -49,6 +54,8 @@ export async function renderDriverProfile(container, driverId) {
       ]),
     ])
   );
+
+  container.appendChild(lapCountsSection(profile.driver_id || driverId));   // V1.1: only on your own page
 
   // --- Teams ---
   if (profile.teams.length) {
@@ -82,9 +89,9 @@ export async function renderDriverProfile(container, driverId) {
   container.appendChild(renderActivityList(profile.recent_activity, { limit: 15 }));
 }
 
-function _stat(value, label, help, detail, key) {
+function _stat(value, label, help, detail, key, href) {
   return el("div", { style: "min-width:90px;", ...(key ? { "data-stat": key } : {}) }, [
-    el("div", { style: "font-size:1.6em; font-weight:700;" }, String(value)),
+    el("div", { style: "font-size:1.6em; font-weight:700;" }, href ? el("a", { href, class: "driver-stats__own", title: t("Show these laps") }, String(value)) : String(value)),
     el("div", { class: "subtitle", title: help || null }, help ? `${label} ?` : label),
     detail ? el("div", { class: "subtitle", style: "font-size:0.85em;" }, detail) : null,
   ]);
@@ -102,6 +109,7 @@ export function lapFigures(profile) {
     ["valid", profile.laps_accepted, t("Valid")],
     ["invalid", profile.laps_invalid, t("Invalid")],
     ["review", profile.laps_review, t("In review")],
+    ...(profile.laps_not_scored > 0 ? [["not_scored", profile.laps_not_scored, t("Not scored")]] : []),
   ];
 }
 

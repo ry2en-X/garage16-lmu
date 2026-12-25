@@ -4,9 +4,11 @@ from __future__ import annotations
 
 
 from pathlib import Path
+from typing import Optional
 
 from fastapi import (
     APIRouter,
+    Cookie,
     Depends,
     HTTPException,
     status,
@@ -14,13 +16,14 @@ from fastapi import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from server.accounts import discord_link
+from server.accounts import discord_link, identities
 from server.accounts.auth import get_current_driver
 from server.accounts.driver_lifecycle import delete_driver_rows
 from server.accounts.names import (
     NAME_TAKEN_MESSAGE,
     name_key,
 )
+from server.accounts.sessions import SESSION_COOKIE_NAME
 from server.accounts.schemas import (
     AccountExport,
     DiscordLinkStatusOut,
@@ -37,9 +40,12 @@ from server.core.database import get_db
 from server.core.models import (
     ApiKey,
     SessionNote,
+    ReferenceLap,
     TrackGoal,
     DeviceToken,
     Driver,
+    ClientSignIn,
+    DriverIdentity,
     Lap,
     RecordEvent,
     Team,
@@ -161,6 +167,8 @@ def export_my_data(
                 ambient_temp=lap.ambient_temp,
                 track_temp=lap.track_temp,
                 uploaded_at=lap.uploaded_at.isoformat(),
+                lap_time_source=lap.lap_time_source or "lmu",
+                game_version=lap.game_version,
             )
             for lap in laps
         ],
@@ -200,6 +208,16 @@ def export_my_data(
         track_goals=[{"track": g.track_name, "car_model": g.car_model, "target_time": g.target_time,
                       "sector_times": g.sector_times, "updated_at": _iso(g.updated_at)}
                      for g in db.query(TrackGoal).filter(TrackGoal.driver_id == driver.id).order_by(TrackGoal.id)],
+        # V1.1: reference laps (lap_id null = that lap was deleted)
+        reference_laps=[{"track": r.track_name, "car_model": r.car_model, "lap_id": r.lap_id, "updated_at": _iso(r.updated_at)}
+                        for r in db.query(ReferenceLap).filter(ReferenceLap.driver_id == driver.id).order_by(ReferenceLap.id)],
+        # V1.1: sign-in with Google, Discord, Steam; the client's sign-in in the browser
+        sign_in_services=[{"service": i.provider, "user_id": i.subject, "linked_at": _iso(i.created_at),
+                           "last_used_at": _iso(i.last_used_at)}
+                          for i in db.query(DriverIdentity).filter(DriverIdentity.driver_id == driver.id).order_by(DriverIdentity.id)],
+        client_sign_ins=[{"device_name": c.device_name, "client_version": c.client_version,
+                          "approved_at": _iso(c.approved_at), "used_at": _iso(c.used_at)}
+                         for c in db.query(ClientSignIn).filter(ClientSignIn.driver_id == driver.id).order_by(ClientSignIn.id)],
     )
 
 
@@ -212,6 +230,7 @@ def _export_teams(db: Session, driver_id: int) -> list:
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 def delete_my_account(
     driver: Driver = Depends(get_current_driver),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
 ) -> None:
 
@@ -232,7 +251,12 @@ def delete_my_account(
     .../transfer-ownership) or deleted by its owner first — see
     server/accounts/team_lifecycle.py's resolve_owned_teams_before_driver_deletion
     for why this isn't done automatically here.
+
+    V1.1: an account without a password that signs in with a service needs a new sign-in there first
+    (403, code reauth_required; server/accounts/identities.py).
     """
+    if driver.password_hash is None:
+        identities.require_proof(db, driver, session_cookie)
     try:
         resolve_owned_teams_before_driver_deletion(db, driver.id, force=False)
     except TeamOwnershipConflict as exc:

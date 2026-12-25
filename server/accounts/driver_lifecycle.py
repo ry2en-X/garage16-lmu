@@ -35,7 +35,10 @@ from sqlalchemy.orm import Session
 
 from server.core.models import (
     ApiKey,
+    ClientSignIn,
+    DriverIdentity,
     SessionNote,
+    SignInFlow,
     TrackGoal,
     DeviceToken,
     DiscordChannel,
@@ -46,6 +49,7 @@ from server.core.models import (
     LinkCode,
     PasswordResetToken,
     RecordEvent,
+    ReferenceLap,
     TeamInvitation,
     TeamMembership,
     UploadEvent,
@@ -72,6 +76,10 @@ HANDLED_DRIVER_REFERENCES = frozenset(
         ("api_keys", "driver_id"),
         ("session_notes", "driver_id"),   # V1.0.5 WP-G
         ("track_goals", "driver_id"),
+        ("reference_laps", "driver_id"),   # V1.1
+        ("driver_identities", "driver_id"),   # V1.1: sign-in with Google, Discord, Steam
+        ("sign_in_flows", "driver_id"),
+        ("client_sign_ins", "driver_id"),
     }
 )
 
@@ -82,6 +90,7 @@ def delete_driver_rows(db: Session, driver: Driver) -> List[str]:
     the telemetry file paths of their laps for the caller's best-effort
     file cleanup AFTER this commit — the DB is the source of truth; a
     leftover file is an orphan, not undeleted personal data."""
+    db.flush()      # the request's own web session has a new last_used_at: written now, its row is deleted below (V1.1, was a 500)
     driver_id = driver.id
     lap_ids = [lap_id for (lap_id,) in db.query(Lap.id).filter(Lap.driver_id == driver_id).all()]
     telemetry_paths = [p for (p,) in db.query(Lap.telemetry_path).filter(Lap.driver_id == driver_id).all()]
@@ -89,6 +98,9 @@ def delete_driver_rows(db: Session, driver: Driver) -> List[str]:
     if lap_ids:
         db.query(RecordEvent).filter(RecordEvent.lap_id.in_(lap_ids)).delete(synchronize_session=False)
         db.query(LapReport).filter(LapReport.lap_id.in_(lap_ids)).delete(synchronize_session=False)
+        # V1.1: another driver's reference lap may be one of these; his row stays and says the lap is gone
+        db.query(ReferenceLap).filter(ReferenceLap.lap_id.in_(lap_ids)).update({ReferenceLap.lap_id: None}, synchronize_session=False)
+    db.query(ReferenceLap).filter(ReferenceLap.driver_id == driver_id).delete(synchronize_session=False)
     db.query(RecordEvent).filter(RecordEvent.driver_id == driver_id).delete(synchronize_session=False)
     db.query(LapReport).filter(LapReport.reported_by_driver_id == driver_id).delete(synchronize_session=False)
     db.query(Lap).filter(Lap.driver_id == driver_id).delete(synchronize_session=False)
@@ -105,6 +117,11 @@ def delete_driver_rows(db: Session, driver: Driver) -> List[str]:
     # V1.0.5 WP-G: set-up diary and goals
     db.query(SessionNote).filter(SessionNote.driver_id == driver_id).delete(synchronize_session=False)
     db.query(TrackGoal).filter(TrackGoal.driver_id == driver_id).delete(synchronize_session=False)
+    # V1.1: linked sign-ins; also what is under way with his address (no driver_id yet)
+    db.query(DriverIdentity).filter(DriverIdentity.driver_id == driver_id).delete(synchronize_session=False)
+    db.query(SignInFlow).filter(or_(SignInFlow.driver_id == driver_id, SignInFlow.email == driver.email)
+                                if driver.email else SignInFlow.driver_id == driver_id).delete(synchronize_session=False)
+    db.query(ClientSignIn).filter(ClientSignIn.driver_id == driver_id).delete(synchronize_session=False)
     # The upload log of this driver (no FK — it is a log — but it is their data)
     db.query(UploadEvent).filter(UploadEvent.driver_id == driver_id).delete(synchronize_session=False)
     # No FK here (registered_by is a plain string) but it's the driver's data.
@@ -134,10 +151,12 @@ def prune_unverified_signups(db: Session, days: int, now: datetime | None = None
     cutoff = now - timedelta(days=days)
     has_laps = db.query(Lap.id).filter(Lap.driver_id == Driver.id).exists()
     in_team = db.query(TeamMembership.id).filter(TeamMembership.driver_id == Driver.id).exists()
+    # V1.1: made with a sign-in service, so an address was confirmed once; only changing it leaves it open again
+    linked = db.query(DriverIdentity.id).filter(DriverIdentity.driver_id == Driver.id).exists()
     candidates = (
         db.query(Driver)
         .filter(Driver.terms_version.isnot(None), Driver.email_verified.is_(False),
-                Driver.created_at < cutoff, ~has_laps, ~in_team)
+                Driver.created_at < cutoff, ~has_laps, ~in_team, ~linked)
         .limit(200)
         .all()
     )

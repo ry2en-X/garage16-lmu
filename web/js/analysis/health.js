@@ -78,6 +78,7 @@ function checkText({ key, status, values: v = {} }) {
 export function validityText(validation) {
   if (!validation) return "";
   if (validation.is_valid && validation.review_status === "held") return t("Lap stored — counts after an admin review");
+  if (validation.is_valid && validation.review_status === "not_scored") return t("Not scored: left the track");
   if (validation.is_valid && validation.review_status === "quarantined") return t("Lap set aside — its file failed the integrity check");
   if (validation.is_valid) return validation.review_status === "pending" ? t("Lap valid — waiting for an admin review") : t("Lap valid");
   const reasons = (validation.reasons || []).map((r) => (typeof r === "string" ? r : r && (r.text || r.code))).filter(Boolean);

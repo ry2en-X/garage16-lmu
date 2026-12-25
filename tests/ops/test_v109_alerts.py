@@ -481,3 +481,11 @@ def test_the_new_settings_reach_the_container():
     compose, example = (ROOT / "docker-compose.yml").read_text(), (ROOT / ".env.example").read_text()
     for name in ("GARAGE16_ALERT_WEBHOOK_URL", "GARAGE16_ALERT_BACKUP_MAX_AGE_H", "GARAGE16_DISK_WARN_FREE_MB"):
         assert f"{name}: ${{{name}:-" in compose and name in example
+
+
+def test_every_background_task_has_a_german_name():
+    """V1.1 N10: "sign_ins" was missing."""
+    from server.ops import alerts
+    from server.ops.background import BackgroundTasks
+
+    assert set(BackgroundTasks().cycles) - {"alerts", "errors"} <= set(alerts.TASK_NAMES)

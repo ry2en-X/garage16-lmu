@@ -196,7 +196,8 @@ def quick_pair(
             return QuickPair(mode, None, ReferenceResult(mode, None, NO_OWN_LAP))
         track_name = latest.track_name
         car_model = car_model or latest.car_model
-    own = [Lap.driver_id == viewer.id, visible_filter(), Lap.track_name == track_name]
+    # V1.1: "your best" is an official lap (a waiting or not scored one is no best); "your most recent" may be any visible one
+    own = [Lap.driver_id == viewer.id, visible_filter() if mode == "my_best" else official_filter(), Lap.track_name == track_name]
     if car_model:
         own.append(Lap.car_model == car_model)
     order = (Lap.uploaded_at.desc(), Lap.id.desc()) if mode == "my_best" else (Lap.lap_time.asc(), Lap.id.asc())

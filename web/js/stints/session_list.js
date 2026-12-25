@@ -17,6 +17,7 @@ import { locale, t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import { createFilterBar, kindBadge, sessionKind } from "../core/lap_filters.js";
 import { trackLabel } from "../core/tracks.js";
+import { validityFilter, validityParam } from "../core/lap_mark.js";
 import { shortDate } from "../pages/dashboard_sessions.js";
 import { dash, slopeText } from "./ui.js";
 
@@ -39,8 +40,9 @@ function trendNode(session) {
 }
 
 // One compact row. The whole title is the link; "Open" repeats it for those who look for a button.
-export function sessionRow(session, { driverId, own }) {
-  const href = link.stints({ lap: session.key_lap_id, driver: own ? null : driverId });
+export function sessionRow(session, { driverId, own, validity }) {
+  const wanted = validityParam(validity);
+  const href = link.stints({ lap: session.key_lap_id, driver: own ? null : driverId, validity: wanted });
   const c = session.consistency || {};
   const badge = kindBadge(session.session_type);
   const laps = Array.isArray(session.laps) ? session.laps.length : 0;
@@ -53,7 +55,8 @@ export function sessionRow(session, { driverId, own }) {
         badge,
       ]),
       el("div", { class: "session__figures" }, [
-        figure(t("Laps"), String(laps), "laps"),
+        // V1.1: under the filter the server sends only the matching laps; lap_count is the whole session
+        figure(t("Laps"), wanted && session.lap_count != null ? t("{0} of {1}", [laps, session.lap_count]) : String(laps), "laps"),
         figure(t("Best"), el("span", { class: "lap-time" }, num(c.best) ? formatLapTime(c.best) : dash), "best"),
         figure(t("Median"), num(c.median) ? formatLapTime(c.median) : dash, "median"),
         figure(t("Trend"), trendNode(session), "trend"),
@@ -64,11 +67,11 @@ export function sessionRow(session, { driverId, own }) {
 }
 
 // host: where the list goes; first: the answer of the first request (page one, with facets when the server has them)
-export function mountSessionList(host, { first, driverId }) {
+export function mountSessionList(host, { first, driverId, validity = "all" }) {
   const own = !!first.own;
   const paged = "has_more" in first;          // an old server answers without it
   const state = { track: "", car: "", kind: "", hasMore: !!first.has_more, nextBefore: first.next_before_id || null,
-    loading: false, token: 0, seen: new Set(), count: 0, filtered: false, error: null };
+    loading: false, token: 0, seen: new Set(), count: 0, filtered: !!validityParam(validity), error: null, validity };
 
   const list = el("div", { class: "sessions slist" });
   const footer = el("div", { class: "sessions__more slist__footer" });
@@ -79,7 +82,7 @@ export function mountSessionList(host, { first, driverId }) {
       if (state.seen.has(session.key_lap_id)) continue;     // never twice (a double click, a block that overlaps)
       state.seen.add(session.key_lap_id);
       state.count += 1;
-      list.appendChild(sessionRow(session, { driverId: page.driver_id ?? driverId, own }));
+      list.appendChild(sessionRow(session, { driverId: page.driver_id ?? driverId, own, validity: state.validity }));
     }
     state.hasMore = !!page.has_more;
     state.nextBefore = page.next_before_id || null;
@@ -121,7 +124,7 @@ export function mountSessionList(host, { first, driverId }) {
       const page = await api.stintSessions({
         driverId: own ? undefined : driverId, limit: PAGE_SIZE,
         trackName: state.track || undefined, carModel: state.car || undefined, sessionKind: state.kind || undefined,
-        beforeId: reset ? undefined : state.nextBefore,
+        beforeId: reset ? undefined : state.nextBefore, validity: validityParam(state.validity),
       });
       if (mine !== state.token) return;                     // the filter changed meanwhile: this answer is old
       addPage(page);
@@ -131,16 +134,30 @@ export function mountSessionList(host, { first, driverId }) {
     }
     state.loading = false;
     drawFooter();
+    await onwards();
+  }
+
+  // V1.1: a block without a matching session is not the end — go on to the older ones
+  function onwards() {
+    return validityParam(state.validity) && !state.count && state.hasMore && !state.error ? load(false) : null;
   }
 
   if (paged && Array.isArray(first.facets) && first.facets.length) {
     host.appendChild(createFilterBar({
       facets: first.facets, state, useKind: true,
-      onChange: () => { state.filtered = !!(state.track || state.car || state.kind); load(true); },
+      onChange: () => { state.filtered = !!(state.track || state.car || state.kind || validityParam(state.validity)); load(true); },
+    }));
+  }
+  if (own && paged) {
+    host.appendChild(validityFilter(state.validity, (next) => {
+      state.validity = next;
+      state.filtered = !!(state.track || state.car || state.kind || validityParam(next));
+      load(true);
     }));
   }
   host.append(list, status, footer);
   addPage(first);
   drawFooter();
+  onwards();
   return { state, load };
 }

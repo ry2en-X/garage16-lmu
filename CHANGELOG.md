@@ -1,5 +1,95 @@
 # Changelog
 
+## V1.1.0 — no lap gets lost, sign in with Google, Discord or Steam, overlays (Beta), reference times
+
+Server `1.1.0`, desktop client `1.1.0` (`LATEST_CLIENT_VERSION` 1.1.0; `MIN_CLIENT_VERSION` unchanged at 0.5.3, clients from 1.0.6 on keep
+uploading). **Migrations 0027–0031**, no new dependency, no mandatory `.env` line. **The legal texts changed (`TERMS_VERSION` 2026-12-25):**
+everybody accepts them once more, connected clients go on uploading in the meantime.
+
+### Fixed
+- **Laps without an LMU time were thrown away**, with only a log line. The client now measures such a lap from line to line, uploads it marked
+  "measured" (always invalid, never a record or reference) and names every lap number it still cannot record, with the reason. It keeps measured
+  laps until the server reports 1.1.0 or newer. The assumed cause (LMU gives no time for some invalid laps) is not proven.
+- **Deleting an account in the browser ended in an error 500.**
+- **A wrong password signed you out** ("Session expired"), at sign-in and when changing the password.
+- **Waiting laps counted in figures outside the leaderboards:** goals, training history, theoretical best, best sectors, consistency, the floor
+  of the forecast, dashboard and session report (also the text for Discord), circuit map, team comparison and the AI overview now count official
+  laps only. **Figures may change visibly after the update.**
+- Two errors 500 on unusable telemetry (lap health without usable time values, text in numeric columns); analysis now answers with a code.
+- **The time of an earlier lap could count for the next one:** when LMU shows no new time after the line and the old one happens to fit the
+  recording, the lap now waits for an admin ("No new lap time from LMU", `lap_time_repeated`). Two really identical times are only told apart
+  when LMU showed something else in between. That LMU leaves the old time standing has not been observed for certain.
+- **"Your best lap" in the client included laps that wait for an admin or are not scored.** The upload answer has a new field `counts`; an approval
+  makes the lap a best again. A lap that is not uploaded yet counts until the server answers.
+- Corner comparison and coach use only laps that count as "your earlier laps". A reference lap follows when the server re-groups its car model.
+- The dashboard asks once for the reference times of all tracks (new `GET /public/reference-times/tracks`), not once per track.
+- Overlays: switching them off no longer holds up the window for up to 4 s; keys still held by an old overlay process are asked for again.
+- The way back (downgrade 0027) also covers quarantined laps that were not scored before.
+- Placeholder links (`DEIN-LINK`, `your-invite`, `example.com`) in `.env` are no longer shown; the start log and the admin pages name them.
+
+### Changed behaviour
+- **A password reset for an address that was never confirmed ends every way into the account:** password, web sessions, linked sign-in services,
+  the Discord bot link, connected PCs and AI keys; the address counts as confirmed afterwards (answer `status: "all_access_ended"`). Before,
+  such PCs stayed connected. The reset email announces it.
+- A reset with a confirmed address keeps PCs connected, as before. A new box on the reset page ("Somebody else may have had access")
+  ends the same things as above.
+- **A lap that only left the track waits for an admin only if it would be a best** (own, team or Garage16 Best of its car and class). Otherwise it
+  is "not scored": not official, not in any figure, still analysable. It goes back into review when the faster lap goes. Suspicions of cheating
+  always go to review. Waiting laps are not changed by the update; "Tidy up the queue" in Admin → Review does that, with a preview.
+- Wrong passwords typed in an open session have their own counter (10 in 15 minutes per driver), so failed sign-ins from outside lock nobody out who
+  is signed in. Setting a password ends open links, codes and other browsers, also for accounts that had none.
+- An email tells the owner when a PC is connected with email and password, too.
+
+### Laps
+- **Every own lap can be picked and analysed**, with one mark for invalid, in review, not scored and measured time, the reason in plain words
+  ("track limits, turn 5") and the place on map and charts. Filter all / valid / invalid (`validity=`, kept in the address). Only official laps count.
+- **LMU's version number** is stored per lap (migration 0027) and shown; comparing laps of two versions says so. It is LMU's own integer; how it
+  maps to names such as "1.5" is not known.
+- **Driven laps** per class, track and car on your own driver page and the dashboard (only you see the split).
+- **Reference lap** per track layout and car model (migration 0028), offered in the lap analysis and used by the overlays; in export and deletion.
+- **Class NASCAR** (grey), migration 0031 renames stored laps of the known names. Which name LMU really sends is unverified.
+
+### Reference times of Ohne Speed
+- Fetched once a day from the public sheet, checked and stored (migration 0030, `GARAGE16_REFERENCE_TIMES`, `0` = off); a failed or implausible
+  fetch keeps the last state. Used with Ohne Speed's permission; source, patch and date are always shown.
+- On circuits, leaderboard, dashboard and Stint Analyzer: best laps against the hotlap time, a stint's median against the race pace levels. Never a
+  record. Not verified: the server's real fetch from Google (the parser was checked against a CSV export of 22.12.2026).
+
+### Sign-in
+- **Google, Discord and Steam** (migration 0029), each only when set up (`GARAGE16_GOOGLE_CLIENT_ID`/`_SECRET`,
+  `GARAGE16_DISCORD_CLIENT_ID`/`_SECRET`, `GARAGE16_STEAM_LOGIN=1`; addresses come from `GARAGE16_FRONTEND_URL`). No token of a service is stored.
+  An email address never signs anybody in by itself; linking needs a sign-in to the account or a code from its mailbox. Steam gives no address: new
+  drivers enter and confirm one. Account → Security links and unlinks; the last way in cannot be removed. Tested against stand-ins only.
+- **Desktop client: "Sign in in the browser"** with a short code that the driver types on the website and confirms.
+- A show-password button on every password box.
+
+### Website
+- Page "What's new" (`/whats-new`), German and English. Phones: Stint and lap analysis open with their main sections, the rest folded and drawn
+  when first opened.
+
+### Desktop client 1.1.0
+- **Overlays (Beta), off by default**, in a process of their own: Delta, Inputs, Next corner, Biggest time loss, Track limits, Goal, Stint, Racing
+  line; compilations Qualifying, Race and Training that can follow the session. Reference laps are loaded at the start of a session and kept on the
+  PC. Shift + F8 show/hide, Shift + F9 edit mode. **Tested only with simulated laps, not with LMU or on a real Windows PC**; not visible in
+  exclusive fullscreen or VR, probably. Check your league's rules.
+- Waiting uploads are shown in the window with the reason and "Try now"; a "Not scored" answer is shown; the update hint links to "What's new".
+
+### Operations
+- Migrations 0027 (`laps.lap_time_source`, `laps.game_version`), 0028 (`reference_laps`), 0029 (`driver_identities`, `sign_in_flows`,
+  `client_sign_ins`; new columns in `sessions`, `link_codes`, `password_reset_tokens`), 0030 (`reference_times`), 0031 (class names). Going back to
+  V1.0.9 is `alembic downgrade 0026`, see `docs/ROLLBACK.md`.
+- The server needs outgoing HTTPS to the sign-in services in use and to `docs.google.com` / `*.googleusercontent.com`.
+- jsdom 31 (tests; needs Node 22.22.2 or newer in the 22 line), newer GitHub Actions; the workflows have not run on GitHub yet.
+
+### API changes (additions only)
+- New: `/auth/providers`, `/auth/{provider}/start|callback|link|reauth`, `/auth/identities`, `/auth/pending[/signup|/code|/send-code|/link]`,
+  `/auth/client/start|lookup|approve|deny|poll`, `GET /drivers/me/lap-counts`, `GET/PUT/DELETE /reference-laps`, `GET /overlays/references`,
+  `GET /public/reference-times`, `GET/POST /admin/review/cleanup`.
+- New fields: `LapSummary` (`counts`, `reasons`, `lap_time_source`, `game_version`), `UploadResponse.not_scored`,
+  `DriverProfileOut.laps_not_scored`, `AccountExport` (`reference_laps`, `sign_in_services`, `client_sign_ins`),
+  `PasswordResetConfirmRequest.end_all_access` (optional). `validity` filter on the lap and session lists; `not_scored` as a review status of
+  `GET /admin/review`. Upload metadata accepts `lap_time_source` and `game_version`.
+
 ## V1.0.9 — harder to cheat, faults reported to Discord, a driver search, an icon next to the clock
 
 Server `1.0.9`, desktop client `1.0.9` (`LATEST_CLIENT_VERSION` 1.0.9; `MIN_CLIENT_VERSION` unchanged at 0.5.3, clients from 1.0.6 on keep

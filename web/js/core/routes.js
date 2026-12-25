@@ -168,6 +168,7 @@ export const ROUTES = [
   { name: "drivers", paths: ["/drivers"], load: mod("../pages/drivers.js", "renderDrivers"), title: () => t("Drivers"), auth: true },
   { name: "account", paths: ["/account"], load: mod("../pages/account.js", "renderAccount"), title: () => t("Account") },
   { name: "download", paths: ["/download"], load: mod("../pages/download.js", "renderDownload"), title: () => t("Download") },
+  { name: "whats-new", paths: ["/whats-new"], load: mod("../pages/whats_new.js", "renderWhatsNew"), title: () => t("What's new"), nav: "setup" },
   { name: "setup", paths: ["/setup"], load: mod("../pages/setup.js", "renderSetup"), title: () => t("Setup guide") },
   // V1.0.6 WP-5: the Discord guide (bring the bot to a server); nav "setup": no menu entry of its own
   { name: "discord", paths: ["/discord"], load: mod("../pages/discord.js", "renderDiscord"), title: () => t("Discord guide"), nav: "setup" },
@@ -272,11 +273,11 @@ export function legacyHashToPath(hash) {
       const where = [q.get("track") && slugify(q.get("track")), q.get("track") && q.get("model") && slugify(q.get("model"))].filter(Boolean);
       return `/analysis/${[...where, "vs", against].join("/")}${keep(["note"])}`;
     }
-    return "/analysis";
+    return `/analysis${keep(["validity"])}`;
   }
   if (path === "stints" || path === "sessions") {
     const lap = int(q.get("lap"));
-    return lap ? `/stints/lap/${lap}${keep(["compare", "driver"])}` : `/stints${keep(["driver"])}`;
+    return lap ? `/stints/lap/${lap}${keep(["compare", "driver", "validity"])}` : `/stints${keep(["driver", "validity"])}`;
   }
   if (path === "legal") {
     return { privacy: "/datenschutz", terms: "/terms", licenses: "/licenses" }[q.get("tab")] || "/impressum";

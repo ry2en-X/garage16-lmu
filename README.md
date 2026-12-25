@@ -5,9 +5,11 @@ LMU's shared memory while you drive and uploads every lap; a self-hosted server 
 (track limits, data quality, integrity), keeps personal bests, team bests and the Garage16 Best per
 track and car, and a web app shows leaderboards, teams, the **LapTime Analyzer** (lap against lap,
 every channel, racing lines on the track) and the **Stint Analyzer** (pace, tyres, fuel, strategy).
+Since V1.1: sign-in with Google, Discord or Steam (each optional), overlays on top of the game (**Beta**), reference lap times of
+[Ohne Speed](https://docs.google.com/spreadsheets/d/e/2PACX-1vTN03UvJDm99byA6vQPZHKOCYVvfxLu1zkJAzdaKyROykzEKY2-Xl1rl1q5znZEf36m88dxMKsY2eaO/pubhtml), and every own lap can be analysed.
 A Discord bot announces records.
 
-**Current version: server 1.0.9 / desktop client 1.0.9.** What changed: [`CHANGELOG.md`](CHANGELOG.md).
+**Current version: server 1.1.0 / desktop client 1.1.0.** What changed: [`CHANGELOG.md`](CHANGELOG.md).
 
 Deutsch: Anleitungen für Fahrer und Betreiber stehen auf Deutsch in [`docs/`](docs/README.md) —
 [Fahrer-Leitfaden](docs/FRIENDS_GUIDE.md) · [Admin-Leitfaden](docs/ADMIN_GUIDE.md).
@@ -31,14 +33,14 @@ Deutsch: Anleitungen für Fahrer und Betreiber stehen auf Deutsch in [`docs/`](d
 | Dir | What it is | Run with |
 |---|---|---|
 | `server/` | FastAPI backend in areas (`core/`, `laps/`, `analysis/`, `accounts/`, `catalog/`, `ops/`), the API in `api/v1/` | `uvicorn server.main:app --reload` (dev) or `docker compose up` (prod) |
-| `client/` | Windows recorder/uploader (Tkinter, optional analysis window) | `python -m client.main` |
+| `client/` | Windows recorder/uploader (Tkinter, optional analysis window, overlays in a process of their own) | `python -m client.main` |
 | `web/` | Static web app (no build step; `js/core/` shared, `js/pages/` pages, `functions/` the Cloudflare Pages function) | Cloudflare Pages or Caddy; dev: `python -m scripts.dev.serve_web` |
 | `discord_bot/` | Record announcements + slash commands | `python -m discord_bot.bot` |
 | `alembic/` | Database migrations (run automatically at container start) | see `alembic/README.md` |
 | `docker/` | Dockerfiles, entrypoints, Caddy configuration | see `docs/DEPLOYMENT.md` |
 | `packaging/` | Windows installer (PyInstaller + Inno Setup) | see `docs/CLIENT_BUILD.md` |
 | `scripts/` | `ops/` backup, restore, checks · `dev/` benchmarks, probes · `release/` gate, website build | see each script's header |
-| `tests/` | about 2970 tests by topic (pytest + jsdom), run by the release gate; `tests_windows/` runs on a real Windows in CI | quick: `python -m pytest -m "not slow"`; all: `python -m scripts.release.release_check` |
+| `tests/` | tests by topic (pytest + jsdom), run by the release gate; `tests_windows/` runs on a real Windows in CI | quick: `python -m pytest -m "not slow"`; all: `python -m scripts.release.release_check` |
 
 ## Develop
 

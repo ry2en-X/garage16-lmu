@@ -348,4 +348,175 @@ DE = {
     "+{0} more": "+{0} weitere",
     "New Garage16 Best by {0}: {1}, {2}, {3}": "Neues Garage16 Best von {0}: {1}, {2}, {3}",
     "{0} more new Garage16 Bests by other drivers.": "{0} weitere neue Garage16 Bests anderer Fahrer.",
+    # V1.1 P1
+    "Lap {0} not saved: no lap time from LMU, and the car went back to the garage on the way.":
+        "Runde {0} nicht gespeichert: keine Zeit von LMU, und das Auto kam unterwegs zurück in die Garage.",
+    "Lap {0} not saved: no lap time from LMU, and the lap did not begin at the finish line (out lap, or recording started later).":
+        "Runde {0} nicht gespeichert: keine Zeit von LMU, und die Runde begann nicht an der Ziellinie (Outlap oder Aufzeichnung später gestartet).",
+    "Lap {0} not saved: no lap time from LMU, and only {1} of {2} km were driven.":
+        "Runde {0} nicht gespeichert: keine Zeit von LMU, und nur {1} von {2} km gefahren.",
+    "Lap {0} not saved: no lap time from LMU, and it took more than an hour.":
+        "Runde {0} nicht gespeichert: keine Zeit von LMU, und sie dauerte über eine Stunde.",
+    "Lap {0} not saved: no telemetry was recorded for it.": "Runde {0} nicht gespeichert: Dazu wurde keine Telemetrie aufgezeichnet.",
+    "Lap {0} not saved: a new session or a restart came before the finish line.":
+        "Runde {0} nicht gespeichert: Vor der Ziellinie kam eine neue Session oder ein Neustart.",
+    "Lap {0} not saved: LMU's lap counter jumped from {0} to {1}.": "Runde {0} nicht gespeichert: Der Rundenzähler von LMU sprang von {0} auf {1}.",
+    "Lap {0} not recorded: LMU's lap counter passed it without any data.":
+        "Runde {0} nicht aufgezeichnet: Der Rundenzähler von LMU ging ohne Daten daran vorbei.",
+    "Laps {0} to {1} not recorded: LMU's lap counter passed them without any data.":
+        "Runden {0} bis {1} nicht aufgezeichnet: Der Rundenzähler von LMU ging ohne Daten daran vorbei.",
+    "Lap {0} not saved: LMU was closed before the finish line.": "Runde {0} nicht gespeichert: LMU wurde vor der Ziellinie beendet.",
+    "Lap {0} not saved: the connection to LMU broke off. The log file says why.":
+        "Runde {0} nicht gespeichert: Die Verbindung zu LMU brach ab. Der Grund steht in der Protokolldatei.",
+    "Lap {0} not saved: Garage16 was closed before the finish line.": "Runde {0} nicht gespeichert: Garage16 wurde vor der Ziellinie beendet.",
+    "Lap {0} saved: {1} s (measured, not from LMU, invalid)": "Runde {0} gespeichert: {1} s (gemessen, nicht von LMU, ungültig)",
+    "measured, not from LMU": "gemessen, nicht von LMU",
+    "LMU gave no time for this lap. Garage16 measured it from the recording, finish line to finish line. It never counts.":
+        "LMU gab für diese Runde keine Zeit. Garage16 hat sie aus der Aufzeichnung gemessen, von Ziellinie zu Ziellinie. Sie wird nie gewertet.",
+    "Waits until the server runs version 1.1": "Wartet, bis der Server Version 1.1 hat",
+    "Looking for laps to upload": "Suche nach Runden zum Hochladen",
+    "All laps are uploaded": "Alle Runden sind hochgeladen",
+    "Try now": "Jetzt versuchen",
+    "asking the server": "Prüfung läuft",
+    "uploading": "Upload läuft",
+    "server not reachable": "Server nicht erreichbar",
+    "sign-in rejected": "Anmeldung abgelehnt",
+    "this Garage16 is too old": "dieses Garage16 ist zu alt",
+    "server busy, next try soon": "Server ausgelastet, nächster Versuch bald",
+    "server needs version 1.1": "Server braucht Version 1.1",
+    "next upload in a moment": "nächster Upload gleich",
+    "{0} lap without a lap time from LMU waits until the server runs version 1.1. Other laps are not held up.":
+        "{0} Runde ohne Zeit von LMU wartet, bis der Server Version 1.1 hat. Andere Runden hält sie nicht auf.",
+    "{0} laps without a lap time from LMU wait until the server runs version 1.1. Other laps are not held up.":
+        "{0} Runden ohne Zeit von LMU warten, bis der Server Version 1.1 hat. Andere Runden halten sie nicht auf.",
+    # V1.1 P2
+    "Uploaded, not scored: left the track": "Hochgeladen, nicht gewertet: Strecke verlassen",
+    # V1.1 P3
+    # V1.1 P4
+    # V1.1 P5
+    # V1.1 P6
+    # V1.1 P7
+    # V1.1 P8
+    "Cancel": "Abbrechen",
+    "This server does not offer signing in in the browser. Use email and password.":
+        "Dieser Server bietet die Anmeldung im Browser nicht an. Nimm E-Mail und Passwort.",
+    "The server wants to open a page at a different address than the server address set here, so Garage16 did not open it.":
+        "Der Server will eine Seite unter einer anderen Adresse öffnen als der hier eingestellten Serveradresse. Garage16 hat sie deshalb nicht geöffnet.",
+    "The code has expired. Start again.":
+        "Der Code ist abgelaufen. Beginne noch einmal.",
+    "The sign-in was rejected in the browser.":
+        "Die Anmeldung wurde im Browser abgelehnt.",
+    "Sign in in the browser":
+        "Im Browser anmelden",
+    "Your browser opens the Garage16 website. Type this code there:":
+        "Dein Browser öffnet die Garage16-Website. Gib dort diesen Code ein:",
+    "Open the page again":
+        "Seite noch einmal öffnen",
+    "Signing in in the browser did not work. Please try again.":
+        "Die Anmeldung im Browser hat nicht geklappt. Bitte versuche es noch einmal.",
+    "Waiting for you to confirm it in the browser…":
+        "Warte auf deine Bestätigung im Browser …",
+    "The server can't be reached right now. Trying again…":
+        "Der Server ist gerade nicht erreichbar. Neuer Versuch …",
+    "Connected as {0}.":
+        "Verbunden als {0}.",
+    "This address starts with http:// — your sign-in would be sent unencrypted. Use https:// if you can, or click again to continue anyway.":
+        "Diese Adresse beginnt mit http:// – deine Anmeldung würde unverschlüsselt gesendet. Nimm wenn möglich https:// oder klicke noch einmal, um trotzdem fortzufahren.",
+    # V1.1 P9
+    # V1.1 P10
+    "What's new": "Was ist neu",
+    # V1.1 P11
+    "Overlays (Beta)": "Overlays (Beta)",
+    "Not yet checked in every situation. Please report errors.": "Noch nicht in jeder Situation geprüft. Bitte melde Fehler.",
+    "Windows over the game": "Fenster über dem Spiel",
+    "Delta": "Delta",
+    "Faster or slower than the reference lap at this point of the track.": "Schneller oder langsamer als die Referenzrunde an dieser Stelle der Strecke.",
+    "Inputs": "Eingaben",
+    "Throttle, brake and steering, with those of the reference lap at the same place in pale.":
+        "Gas, Bremse und Lenkung, blass dahinter die der Referenzrunde an derselben Stelle.",
+    "Your best lap": "Deine Bestzeit",
+    "Your reference lap": "Deine Referenzrunde",
+    "No reference lap yet": "Noch keine Referenzrunde",
+    "Done": "Fertig",
+    "Reference lap": "Referenzrunde",
+    "Garage16 Best": "Garage16 Best",
+    "Team Best": "Team Best",
+    "Compare with": "Vergleichen mit",
+    "Loaded at the start of a session, only from valid, official laps.": "Wird beim Start der Session geladen, nur aus gültigen, offiziellen Runden.",
+    "Reference lap ready: {0}": "Referenzrunde bereit: {0}",
+    "Appearance": "Darstellung",
+    "Opacity": "Deckkraft",
+    "Position and size": "Position und Größe",
+    "Move and resize": "Verschieben und Größe ändern",
+    "Back to standard": "Auf Standard zurücksetzen",
+    "Keys": "Tasten",
+    "Shift + F8: show or hide": "Umschalt + F8: ein- oder ausblenden",
+    "Shift + F9: move and resize": "Umschalt + F9: verschieben und Größe ändern",
+    "Another program already uses one of the keys.": "Ein anderes Programm benutzt eine der Tasten bereits.",
+    "Compilations": "Zusammenstellungen",
+    "Session type": "Session-Art",
+    "Switch automatically": "Automatisch umschalten",
+    "Training": "Training",
+    "Preview": "Vorschau",
+    "Switched off": "Ausgeschaltet",
+    "Running": "Läuft",
+    "Starting again …": "Startet neu …",
+    "Stopped after several errors. Switch an overlay off and on to try again.":
+        "Nach mehreren Fehlern gestoppt. Schalte ein Overlay aus und wieder ein, um es erneut zu versuchen.",
+    "The overlays stopped several times and stay off now. Your recording is not affected. The log file says why.":
+        "Die Overlays wurden mehrmals unerwartet beendet und bleiben jetzt aus. Deine Aufzeichnung ist nicht betroffen. Der Grund steht in der Log-Datei.",
+    # V1.1 P12
+    "Biggest time loss": "Größter Zeitverlust",
+    "After a lap: the one corner that cost the most against the reference lap.":
+        "Nach einer Runde: die eine Kurve, die gegenüber der Referenzrunde am meisten gekostet hat.",
+    "Track limits": "Track-Limits",
+    "A warning before places where you have lost laps yourself, and at once when the running lap does not count.":
+        "Warnt vor Stellen, an denen du selbst schon Runden verloren hast, und sagt sofort, wenn die laufende Runde nicht zählt.",
+    "Lap does not count": "Runde zählt nicht",
+    "LMU has declared it invalid": "LMU hat sie für ungültig erklärt",
+    "LMU counts neither lap nor time": "LMU zählt weder Runde noch Zeit",
+    "LMU does not count its time": "LMU wertet ihre Zeit nicht",
+    "track limits": "Streckengrenzen",
+    "Track limits in {0} m": "Streckengrenzen in {0} m",
+    "Track limits ahead": "Gleich Streckengrenzen",
+    "a lap lost here before": "hier schon eine Runde verloren",
+    "{0} laps lost here before": "hier schon {0} Runden verloren",
+    "Goal": "Ziel",
+    "The lap time you are heading for, against your goal for this track and car.":
+        "Die Rundenzeit, auf die du zusteuerst, gegen dein Ziel für diese Strecke und dieses Auto.",
+    "Expected lap time": "Voraussichtliche Rundenzeit",
+    "Goal {0}": "Ziel {0}",
+    "No goal for this track and car": "Kein Ziel für diese Strecke und dieses Auto",
+    "Stint": "Stint",
+    "The pace of the running stint against the levels of Ohne Speed, its consistency and the fuel per lap.":
+        "Das Tempo des laufenden Stints gegen die Stufen von Ohne Speed, dazu Konstanz und Verbrauch je Runde.",
+    "Stint · 1 clean lap": "Stint · 1 saubere Runde",
+    "Stint · {0} clean laps": "Stint · {0} saubere Runden",
+    "Level from {0} clean laps": "Stufe ab {0} sauberen Runden",
+    "{0} s to {1}": "{0} s bis {1}",
+    "{0} per lap": "{0} je Runde",
+    "No reference times for this track and class": "Keine Referenzzeiten für diese Strecke und Klasse",
+    "patch {0}": "Patch {0}",
+    "patch not stated": "Patch nicht angegeben",
+    "as of {0}": "Stand {0}",
+    "calculated": "berechnet",
+    "Median {0}": "Median {0}",
+    "Reference times: {0}": "Referenzzeiten: {0}",
+    "Racing line": "Fahrlinie",
+    "How many metres you are left or right of the line of the reference lap.": "Wie viele Meter du links oder rechts von der Linie der Referenzrunde bist.",
+    "on the line": "auf der Linie",
+    "{0} m left": "{0} m links",
+    "{0} m right": "{0} m rechts",
+    "Next corner": "Nächste Kurve",
+    "Before a corner: braking point, gear and lowest speed of the reference lap. After it: what you lost or won there.":
+        "Vor einer Kurve: Bremspunkt, Gang und Scheiteltempo der Referenzrunde. Danach: was du dort verloren oder gewonnen hast.",
+    "Corner {0}": "Kurve {0}",
+    "braking point in {0} m": "Bremspunkt in {0} m",
+    "braking point": "Bremspunkt",
+    "apex in {0} m": "Scheitel in {0} m",
+    "no braking · apex in {0} m": "ohne Bremsen · Scheitel in {0} m",
+    "Gear {0}": "Gang {0}",
+    "braked {0} m later": "{0} m später gebremst",
+    "braked {0} m earlier": "{0} m früher gebremst",
+    "braked {0} m too early": "{0} m zu früh gebremst",
 }

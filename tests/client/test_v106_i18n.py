@@ -163,8 +163,8 @@ def test_banners_are_translated_as_one_text_and_the_log_stays_english():
         "Deine aufgezeichneten Runden bleiben erhalten und werden nach dem Update hochgeladen. "
         "Frage bei dem nach, der deinen Garage16-Server betreibt, um die neue Version zu bekommen."
     )
-    available = update_notice.update_available_notice("1.0.9", "https://example.org/garage16")
-    assert i18n.t(available.text, *available.args).startswith("Garage16 v1.0.9 ist verfügbar.")
+    available = update_notice.update_available_notice("1.1.0", "https://example.org/garage16")
+    assert i18n.t(available.text, *available.args).startswith("Garage16 v1.1.0 ist verfügbar.")
     assert available.action == "download", "the link stays a button, not part of the text"
     # The log file and the server check's plain notice text stay English, whatever the window language is
     assert update_notice.format_update_required_message("1.0.6", None).startswith("A new version of Garage16 (v1.0.6 or newer)")

@@ -395,13 +395,16 @@ class Banner(ttk.Frame):
         self._on_close: Optional[Callable[[], None]] = None
         self.close = button(inner, "×", self._closed, kind="link", width=2)
         self.action = button(inner, "", self._act, kind="small")
+        self._on_more: Optional[Callable[[], None]] = None
+        self.more = button(inner, "", self._more, kind="link")      # V1.1: a second link ("What's new")
 
     @property
     def visible(self) -> bool:
         return bool(self.winfo_manager())
 
     def show(self, text: str, kind: str = "warning", action: str = "", on_action: Optional[Callable[[], None]] = None,
-             closable: bool = False, on_close: Optional[Callable[[], None]] = None) -> None:
+             closable: bool = False, on_close: Optional[Callable[[], None]] = None, more: str = "",
+             on_more: Optional[Callable[[], None]] = None) -> None:
         edge, icon, color = self.KINDS[kind]
         px = theme_of(self).px
         self.edge.configure(style=f"{edge}.Bar.TFrame")
@@ -416,6 +419,12 @@ class Banner(ttk.Frame):
                 self.action.grid(row=1, column=1, sticky="w", pady=(px(8), px(4)))
         else:
             self.action.grid_remove()
+        self._on_more = on_more
+        if more and on_more is not None:
+            self.more.configure(text=more)
+            self.more.grid(row=1 if self._inline else 2, column=1, sticky="w")
+        else:
+            self.more.grid_remove()
         self._on_close = on_close
         if closable:
             self.close.grid(row=0, column=3, sticky="ne", padx=(px(8), 0))
@@ -436,6 +445,10 @@ class Banner(ttk.Frame):
     def _act(self) -> None:
         if self._on_action is not None:
             self._on_action()
+
+    def _more(self) -> None:
+        if self._on_more is not None:
+            self._on_more()
 
 
 # ------------------------------------------------------------------ list of lines

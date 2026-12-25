@@ -15,7 +15,7 @@ dom.window.localStorage.setItem("garage16_language", "en");
 
 const { classDot } = await import("../../web/js/core/class_mark.js");
 const css = readFileSync(fileURLToPath(new URL("../../web/css/styles.css", import.meta.url)), "utf8");
-for (const [name, color] of [["Hypercar", "hypercar"], ["LMP2 WEC", "lmp2-wec"], ["LMP2 ELMS", "lmp2-elms"], ["LMP3", "lmp3"], ["GTE", "gte"], ["GT3", "gt3"]]) {
+for (const [name, color] of [["Hypercar", "hypercar"], ["LMP2 WEC", "lmp2-wec"], ["LMP2 ELMS", "lmp2-elms"], ["LMP3", "lmp3"], ["GTE", "gte"], ["GT3", "gt3"], ["NASCAR", "nascar"]]) {
   const dot = classDot(name);
   assert.equal(dot.textContent, name);
   assert.equal(dot.dataset.color, color);

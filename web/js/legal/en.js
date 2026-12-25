@@ -2,7 +2,7 @@
 // Same structure and content as legal/de.js (see there). The German version is the binding one;
 // this is a translation for convenience (said on the page).
 
-export const DATE = "23 December 2026";
+export const DATE = "25 December 2026";
 
 export const LABELS = {
   title: "Legal",
@@ -55,7 +55,7 @@ export const PRIVACY = [
         ul: [
           "We only store what Garage16 needs to work: your account, your laps and their telemetry, and what you enter yourself (set-up notes and goals, for example).",
           "No advertising, no tracking, no analytics services, no selling of data. Data goes to other services only as described in section 9.",
-          "Only one technically necessary sign-in cookie is set. Fonts and all scripts come from the website's own address.",
+          "Only technically necessary sign-in cookies are set. Fonts and all scripts come from the website's own address.",
           "Your driver name, your valid lap times and the figures on your driver profile are public — that is the core of Garage16.",
           "You can download your data and delete your account with all its laps yourself at any time (Account → Data and privacy).",
         ],
@@ -73,16 +73,22 @@ export const PRIVACY = [
         table: {
           head: ["Data", "Purpose", "Legal basis", "Kept for"],
           rows: [
-            ["Account: driver name, email address, password (only as an Argon2 hash, never in plain text), email confirmation status, creation date, acceptance of these terms (time, version)",
+            ["Account: driver name, email address, password (only as an Argon2 hash, never in plain text; an account that signs in with Google, Discord or Steam needs none), email confirmation status, creation date, acceptance of these terms (time, version)",
               "create the account and sign in, reset the password, leaderboards, proof of acceptance",
               "Art. 6(1)(b) GDPR (contract of use); proof of acceptance: (c) and (f)", "until you delete your account; a sign-up whose email is never confirmed (no laps, no team): 7 days"],
+            ["Sign-in with Google, Discord or Steam (only if you use it): service, your fixed user id there (for Steam the SteamID), time of linking and of last use; we store no passwords and no access tokens of the service",
+              "sign you in; you link and unlink the services under Account → Security", "Art. 6(1)(b) GDPR", "until you unlink or delete your account"],
+            ["A sign-in under way: service, user id there, the email address confirmed by the service or entered by you, name suggestion, check values (hashes) of cookie and confirmation code; for \"Sign in in the browser\" from the client also the PC's name, client version and times",
+              "finish the sign-in and protect it against abuse", "Art. 6(1)(b) and (f) GDPR", "valid for 10 minutes (an unfinished new account or a link by emailed code: 30 minutes). The server removes expired entries regularly by itself, those of a PC code at the earliest a day after expiry"],
             ["Desktop client credentials per connected PC: token (only as a hash), the PC's name (computer name), time of connecting and of last use, client version and time of the last upload; client secret encrypted", "upload and sign laps securely, point out outdated clients; you see and disconnect your PCs under Account → My PCs", "Art. 6(1)(b) GDPR", "the token is valid until you disconnect the PC or renew the credentials; the PC's entry (name, times, version) stays until you delete your account"],
-            ["Web sessions: session id (as a hash), expiry, browser identifier (user agent)", "stay signed in; you see and end your sign-ins under Account → Security", "Art. 6(1)(b) GDPR", "valid until expiry (30 days), sign-out or a change of password; the expired entry stays until you delete your account"],
-            ["Laps: track, car, class, lap and sector times, validity with reason, temperatures, statistics, client version", "leaderboards, records, analysis, driver profile, check for validity and tampering (also by comparison with other laps on the same track and in the same car)", "Art. 6(1)(b) GDPR", "until you delete your account"],
+            ["Web sessions: session id (as a hash), expiry, browser identifier (user agent), time of the last repeated sign-in", "stay signed in; you see and end your sign-ins under Account → Security", "Art. 6(1)(b) GDPR", "valid until expiry (30 days), sign-out or a change of password; the expired entry stays until you delete your account"],
+            ["Laps, invalid ones too: track, car, class, lap and sector times, where the lap time comes from (given by LMU or measured by the client from the recording), LMU's version number, validity with reason, temperatures, statistics, client version", "leaderboards, records, analysis, driver profile, check for validity and tampering (also by comparison with other laps on the same track and in the same car)", "Art. 6(1)(b) GDPR", "until you delete your account"],
             ["Telemetry of every lap (inputs such as throttle, brake, steering; speed; position on track; car data such as tyres, suspension, temperatures) as the unchanged original file with checksum and server signature",
               "LapTime Analyzer, Stint Analyzer, lap comparison, verifiable records", "Art. 6(1)(b) GDPR", "like the lap"],
             ["Teams: memberships, roles, invitations; reports about laps; record events", "team features, moderation, record announcements", "Art. 6(1)(b) GDPR", "until you leave or delete your account"],
             ["Set-up notes and goals you enter yourself (set-up name, text, target times)", "training history and Stint Analyzer; your team mates can read the notes too", "Art. 6(1)(b) GDPR", "until you delete them or your account"],
+            ["Reference lap (only if you set one): per track and car the number of the chosen lap – your own or another driver's lap that is visible to you",
+              "comparison in the lap analysis and in the overlays", "Art. 6(1)(b) GDPR", "until you release it or delete your account"],
             ["Keys of the AI interface (only if you create one): key (only as a hash) and its first characters, name, time of creation and of last use",
               "an AI assistant of your choice reads, on your behalf, what you see on the website (read only, see section 9)", "Art. 6(1)(b) GDPR", "the key is valid until you delete it; its entry (name, times) stays until you delete your account"],
             ["Discord user id (only if you link Discord yourself)", "mention you in record announcements, bot commands like /pb and /teambest", "Art. 6(1)(b) GDPR", "until you unlink or delete your account"],
@@ -102,10 +108,10 @@ export const PRIVACY = [
     blocks: [
       {
         ul: [
-          "Public, without signing in: leaderboards (driver name, lap time, track, car, date), your public driver profile (number of uploaded, valid and invalid laps and of laps in review, tracks, records, teams, best time per day), recent activity and the circuit library.",
-          "Signed-in users: additionally the telemetry of valid laps, so that drivers can compare themselves with others in the LapTime Analyzer, and the driver search. The search finds you with your driver name, team and last driven track once at least one of your laps counts in the leaderboards; before that only somebody who enters your exact driver name. Your email address can never be found.",
+          "Public, without signing in: leaderboards (driver name, lap time, track, car, date), your public driver profile (number of uploaded, valid, invalid and not scored laps and of laps in review, tracks, records, teams, best time per day), recent activity and the circuit library.",
+          "Signed-in users: additionally the telemetry of valid laps (also of those still in review or not scored), so that drivers can compare themselves with others in the LapTime Analyzer, and the driver search. The search finds you with your driver name, team and last driven track once at least one of your laps counts in the leaderboards; before that only somebody who enters your exact driver name. Your email address can never be found.",
           "Team members: the team page with members and team bests, and the sessions and set-up notes of their team mates (valid laps only).",
-          "Only you (and the administrators): your email address, the individual invalid or held laps (only their number is public), your PCs and sign-ins, upload log.",
+          "Only you (and the administrators): your email address, the individual invalid laps and laps set aside because of damaged data, with their reasons (only their number is public), your driven laps per class, track and car, your reference laps, linked sign-ins, PCs and upload log.",
           "Administrators: whatever operation and moderation require — but never your password.",
         ],
       },
@@ -114,11 +120,12 @@ export const PRIVACY = [
   },
   {
     h: "6. Automatic lap check",
-    blocks: ["Every uploaded lap is checked automatically for plausibility and signs of tampering (track limits, data quality, the game's own verdict, whether lap and sector times fit the telemetry, whether track and car values fit the known laps, and whether the telemetry was uploaded before, among others). For this it is also compared with stored laps of other drivers. Something unusual in these comparisons never makes a lap invalid by itself, it holds the lap for review; it is not an accusation. The result — valid, invalid or held for review — is shown with its reason next to the lap. It only decides whether a lap counts in the leaderboards and has no legal or similarly significant effect within the meaning of Art. 22 GDPR. An administrator looks at held laps — and, before it counts, at the lap of a new driver (with only a few counted laps) that beats the previous best of others. You can contest a decision by email at any time."],
+    blocks: ["Every uploaded lap is checked automatically for plausibility and signs of tampering (track limits, data quality, the game's own verdict, whether lap and sector times fit the telemetry, whether track and car values fit the known laps, and whether the telemetry was uploaded before, among others). For this it is also compared with stored laps of other drivers. Something unusual in these comparisons never makes a lap invalid by itself, it holds the lap for review; it is not an accusation. The result — valid, invalid or held for review — is shown with its reason next to the lap. It only decides whether a lap counts in the leaderboards and has no legal or similarly significant effect within the meaning of Art. 22 GDPR. An administrator looks at held laps. For the track limits alone a lap is only held if it would be a best; otherwise it is not scored. A lap whose time does not come from LMU but was measured is always invalid. An administrator also looks, before it counts, at the lap of a new driver (with only a few counted laps) that beats the previous best of others. You can contest a decision by email at any time."],
   },
   {
     h: "7. The desktop client",
-    blocks: ["While you drive, the Windows client reads the telemetry from Le Mans Ultimate's shared memory. It also looks in the list of running programs whether the game is running, and how much space is free on the drive; both stay on your PC. It keeps finished laps in your user folder (%LOCALAPPDATA%\\Garage16) and writes a log for troubleshooting there. It deletes uploaded laps there after the period you choose in the settings (default: 14 days). These files only leave your PC as a lap upload. If you want, the client makes a diagnostics file (versions, settings, number of laps, log) or records the raw timing values of one lap. Both files stay on your PC until you send them to somebody yourself; before that, the client removes your sign-in, email and IP addresses, your Windows user name and the PC's name from the diagnostics file. The client asks the server for the current version, for decisions about your laps in review and, if you set it so, for new records by other drivers. It stores your credentials encrypted on Windows (Windows Data Protection API, readable only by your Windows user). When connecting to your account it sends your PC's name, so you can tell your PCs apart on the website, and its version with every upload."],
+    blocks: ["While you drive, the Windows client reads the telemetry from Le Mans Ultimate's shared memory. It also looks in the list of running programs whether the game is running, and how much space is free on the drive; both stay on your PC. It keeps finished laps in your user folder (%LOCALAPPDATA%\\Garage16) and writes a log for troubleshooting there. It deletes uploaded laps there after the period you choose in the settings (default: 14 days). These files only leave your PC as a lap upload. If you want, the client makes a diagnostics file (versions, settings, number of laps, log) or records the raw timing values of one lap. Both files stay on your PC until you send them to somebody yourself; before that, the client removes your sign-in, email and IP addresses, your Windows user name and the PC's name from the diagnostics file. The client asks the server for the current version, for decisions about your laps in review and, if you set it so, for new records by other drivers. It stores your credentials encrypted on Windows (Windows Data Protection API, readable only by your Windows user). When connecting to your account it sends your PC's name, so you can tell your PCs apart on the website, and its version with every upload. With \"Sign in in the browser\" it shows you a short code that you confirm on the website.",
+      "Overlays (Beta, off by default): when they are on, the client loads the laps to compare with at the start of a session (and at most now and then while the car stands in the pits) and saves them on your PC: your own and, depending on the setting, the Team Best or Garage16 Best of other drivers with driver name, time and telemetry, also your goal, the places where you have lost laps to the track limits, and the reference times. It does not ask the server for this while you drive. At most 60 laps are kept; those of another account are removed once the overlays have loaded laps for the newly connected account. Nothing of these files is uploaded."],
   },
   {
     h: "8. Cookies and browser storage",
@@ -129,6 +136,8 @@ export const PRIVACY = [
           head: ["Name", "Type", "Purpose", "Duration"],
           rows: [
             ["garage16_session", "Cookie (HttpOnly, Secure)", "keeps you signed in", "30 days or until sign-out"],
+            ["garage16_sign_in", "Cookie (HttpOnly, Secure)", "only when signing in with Google, Discord or Steam: ties the service's answer to your browser", "10 minutes"],
+            ["garage16_sign_in_pending", "Cookie (HttpOnly, Secure)", "only when something is still missing then (new account, confirmation code)", "30 minutes"],
             ["lmu_garage_session", "Local storage", "shows your name in the menu (no credentials)", "until sign-out"],
             ["garage16_language", "Local storage", "chosen language", "until you delete it"],
             ["garage16_theme", "Local storage", "chosen theme (dark, light)", "until you delete it"],
@@ -153,22 +162,29 @@ export const PRIVACY = [
               "all requests to the website and the server with their content, incl. IP address and browser identifier", "Art. 6(1)(f) GDPR (secure reachability)"],
             ["GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA", "hosting the desktop client's installers",
               "on download: IP address and browser identifier (Garage16 itself learns nothing of it)", "Art. 6(1)(f) GDPR"],
-            ["Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland (Gmail)", "sending the emails about your account: confirming your address, resetting your password, a note after a password change",
+            ["Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland (Gmail)", "sending the emails about your account: confirming your address, confirmation codes, resetting your password, notes after a password change, a changed sign-in (service linked or unlinked) and a newly connected PC",
               "your email address and the content of these emails", "Art. 6(1)(b) GDPR"],
+            ["Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland (sign-in with Google)", "sign-in with Google, only if you use the button",
+              "Google learns that you sign in to Garage16, with IP address and browser identifier. We receive your Google user id, your email address with whether Google has confirmed it, and your name (only as a suggestion for the driver name)", "Art. 6(1)(b) GDPR"],
+            ["Discord Inc., 444 De Haro Street, Suite 200, San Francisco, CA 94107, USA (sign-in with Discord)", "sign-in with Discord, only if you use the button",
+              "Discord learns that you sign in to Garage16, with IP address and browser identifier. We receive your Discord profile (user id, user and display name, avatar id and the like), your email address and whether Discord has confirmed it; only the user id, a confirmed email address and the name suggestion are stored", "Art. 6(1)(b) GDPR"],
+            ["Valve Corporation, Bellevue, Washington, USA (sign-in with Steam)", "sign-in with Steam, only if you use the button",
+              "Steam learns that you sign in to Garage16, with IP address and browser identifier. We receive only your SteamID, no email address and no name", "Art. 6(1)(b) GDPR"],
             ["Discord Inc., 444 De Haro Street, Suite 200, San Francisco, CA 94107, USA", "record announcements in Discord channels where the Garage16 bot is set up; leaderboards and best times as answers to bot commands; session reports if you share them yourself; fault messages of the server to the operator (without drivers' names)",
               "driver name, track, car, lap time, record type; with a shared report its figures; your Discord id only if you linked it", "Art. 6(1)(b) and (f) GDPR"],
           ],
         },
       },
-      "With Cloudflare, GitHub, Google and Discord, data may be transferred to the USA. Such transfers rely on the European Commission's adequacy decision on the EU-US Data Privacy Framework of 10 July 2023 where the provider is certified under it, and otherwise on the European Commission's standard contractual clauses used by these providers.",
+      "With Cloudflare, GitHub, Google, Discord and Valve, data may be transferred to the USA. Such transfers rely on the European Commission's adequacy decision on the EU-US Data Privacy Framework of 10 July 2023 where the provider is certified under it, and otherwise on the European Commission's standard contractual clauses used by these providers.",
+      "Reference times: once a day the server fetches a public Google spreadsheet of Ohne Speed. No driver data is sent with it, and your browser does not talk to Google for this.",
       "AI assistants: if you connect an assistant yourself (Claude or ChatGPT, for example) with a key from your account, it fetches laps, telemetry, leaderboards and your notes on your behalf, as you see them on the website. You thereby pass this data on to the assistant's provider yourself, whose terms apply. Garage16 never sends anything to AI providers on its own. If your lap is in the leaderboards, another signed-in driver can have it analysed this way too.",
-      "Links to other sites: the button that adds the Discord bot leads to top.gg, the downloads lead to GitHub. Only when you click such a link does the other site learn your IP address; its privacy policy applies.",
+      "Links to other sites: the button that adds the Discord bot leads to top.gg, the downloads lead to GitHub, the source of the reference times to Google Docs. Only when you click such a link does the other site learn your IP address; its privacy policy applies.",
       "Messages already posted in Discord stay with Discord and are not removed automatically when you delete your Garage16 account — a team owner can switch team announcements off.",
     ],
   },
   {
     h: "10. Deleting and downloading",
-    blocks: ["Under Account → Data and privacy you download the data stored for your account as a JSON file (account, laps, PCs, sign-ins, teams, records, logs, notes, goals; without telemetry files, password and keys) and delete your account. Deletion immediately and irrevocably removes your account, all laps with their telemetry files, records, reports, team memberships, invitations, connected PCs, sign-ins, keys, notes, goals and your upload log. If you own a team with other members, hand it over or delete it first. In the audit log the reference to you is removed. Limits: backups still contain the data for up to 14 days; server logs disappear after the periods in section 4; Discord messages see above."],
+    blocks: ["Under Account → Data and privacy you download the data stored for your account as a JSON file (account, laps, PCs, sign-ins, linked services, teams, records, logs, notes, goals, reference laps; without telemetry files, password and keys) and delete your account. Deletion immediately and irrevocably removes your account, all laps with their telemetry files, records, reports, team memberships, invitations, connected PCs, sign-ins, linked services, keys, notes, goals, reference laps and your upload log. If you own a team with other members, hand it over or delete it first. In the audit log the reference to you is removed. Limits: backups still contain the data for up to 14 days; copies of your laps that the overlays of other drivers saved on their PCs are not deleted at once (they drop out when newer ones push them out); server logs disappear after the periods in section 4; Discord messages see above."],
   },
   {
     h: "11. Your rights",
@@ -183,7 +199,7 @@ export const PRIVACY = [
   },
   {
     h: "13. Security",
-    blocks: ["Passwords are only stored as Argon2 hashes, client credentials only hashed or encrypted, every connection is encrypted with HTTPS, stored laps are signed, and access to the server is restricted to the operator. Nobody can guarantee absolute security, though."],
+    blocks: ["Passwords are only stored as Argon2 hashes, access tokens of Google, Discord and Steam not at all, client credentials only hashed or encrypted, every connection is encrypted with HTTPS, stored laps are signed, and access to the server is restricted to the operator. Nobody can guarantee absolute security, though."],
   },
   {
     h: "14. Changes",
@@ -203,6 +219,7 @@ export const TERMS = [
         ul: [
           "You must be at least {min_age} years old.",
           "One account per person. Your details must be correct, your email address in particular.",
+          "Instead of with a password you can also sign in with Google, Discord or Steam; the terms of that service then apply there. Protect that account well too.",
           "Keep your password and the client's credentials secret. If you suspect somebody knows them, change the password (this signs out all other browsers) or renew the credentials in your account. The same goes for keys of the AI interface: delete them there.",
           "By signing up you accept these terms and confirm that you have read the privacy policy.",
         ],
@@ -213,7 +230,7 @@ export const TERMS = [
     h: "3. Driver name and content",
     blocks: [
       "Your driver name and team names must not be insulting, discriminatory, sexually offensive or otherwise unlawful, and must not impersonate another person, team or brand. We may change such names or lock the account.",
-      "You grant the operator the simple, free right to store and show your driver name, your lap times and the telemetry of your laps within Garage16 — in leaderboards, profiles, the driver search, team pages, in other signed-in users' analysis (also when they use the AI interface for it) and in record announcements on Discord. The right ends when you delete your account (exceptions: backups for up to 14 days, Discord messages already posted).",
+      "You grant the operator the simple, free right to store and show your driver name, your lap times and the telemetry of your laps within Garage16 — in leaderboards, profiles, the driver search, team pages, in other signed-in users' analysis (also when they use the AI interface for it), as a reference lap in their overlays (with a copy on their PC) and in record announcements on Discord. The right ends when you delete your account (exceptions: backups for up to 14 days, Discord messages already posted, copies saved on other drivers' PCs).",
     ],
   },
   {
@@ -264,6 +281,13 @@ export const LICENSES = [
     blocks: [
       "Garage16's source code is published on GitHub so that everybody can see what runs on their PC and on the server. It is not under an open-source licence: all rights reserved. It is published together with the complete third-party notices (THIRD_PARTY_NOTICES.md).",
       { links: [["Garage16 on GitHub", "https://github.com/ry2en-X/garage16-lmu"], ["THIRD_PARTY_NOTICES.md", "https://github.com/ry2en-X/garage16-lmu/blob/HEAD/THIRD_PARTY_NOTICES.md"]] },
+    ],
+  },
+  {
+    h: "Reference times",
+    blocks: [
+      "The reference times (hotlap and race pace) come from Ohne Speed and are used with their permission. They are not a record and count in no ranking.",
+      { links: [["Ohne Speed: Laptimes", "https://docs.google.com/spreadsheets/d/e/2PACX-1vTN03UvJDm99byA6vQPZHKOCYVvfxLu1zkJAzdaKyROykzEKY2-Xl1rl1q5znZEf36m88dxMKsY2eaO/pubhtml"]] },
     ],
   },
   {

@@ -10,6 +10,8 @@ const FINDINGS = {
   lap_time_mismatch: [{ lap_time: 87.5, telemetry_s: 90, difference_s: 2.5, limit_s: 0.5 },
     "Reported lap time 87.500 s, but the telemetry takes 90.000 s (difference 2.500 s, allowed 0.5 s)",
     "Gemeldete Rundenzeit 87.500 s, die Telemetrie dauert aber 90.000 s (Unterschied 2.500 s, erlaubt 0.5 s)"],
+  lap_time_repeated: [{ lap_time: 79.523 }, "LMU showed no new time after this lap, only that of an earlier lap (79.523 s)",
+    "LMU hat nach dieser Runde keine neue Zeit gezeigt, nur die einer früheren Runde (79.523 s)"],
   sector_times_mismatch: [{ sector: 1, reported_s: 28.1, measured_s: 29.6, difference_s: 1.5 },
     "Sector 1 ends at 28.100 s according to the sector times, at 29.600 s according to the telemetry",
     "Sektor 1 endet laut Sektorzeiten bei 28.100 s, laut Telemetrie bei 29.600 s"],

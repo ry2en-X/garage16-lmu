@@ -1,4 +1,4 @@
-# Garage16 — architecture (V1.0.9)
+# Garage16 — architecture (V1.1)
 
 How the parts fit together, where data lives, and the decisions behind the design. Written so
 that someone who has never seen the project can run, change and repair it.
@@ -11,7 +11,7 @@ that someone who has never seen the project can run, change and repair it.
  │ Le Mans Ultimate          │                  │  caddy (reverse proxy; web/ only without Pages)      │
  │   shared memory           │                  │     │  X-Forwarded-For rewritten / appended          │
  │        │ 60 Hz            │   HTTPS          │     ▼                                                │
- │ Desktop client (1.0.9)    │ ───────────────▶ │  server (FastAPI, uvicorn, 1 worker)                 │
+ │ Desktop client (1.1.0)    │ ───────────────▶ │  server (FastAPI, uvicorn, 1 worker)                 │
  │  reader → recorder →      │  upload: signed  │     │ SQL                  │ files                   │
  │  lap file (parquet) →     │  envelope + file │     ▼                      ▼                         │
  │  uploader (retries)       │                  │  db (PostgreSQL 16)    telemetry_data volume         │
@@ -29,6 +29,7 @@ that someone who has never seen the project can run, change and repair it.
 | Server (`server/`) | authenticate, verify the upload signature, validate the lap (plausibility, track limits), store file + row atomically, compute records, serve the analysis | trust client-supplied paths, names or headers without checking |
 | Web frontend (`web/`) | the pages; every analysis is computed by the server, the browser only draws and filters | hold data the server does not have |
 | Pages function (`web/functions/_middleware.js`) | on Cloudflare Pages: pass `/api/*` and the old API paths to the NAS with the visitor's address, fill each page's title for link previews | cache anything private |
+| Overlays (`client/overlays/`, V1.1, Beta) | a process of their own that draws windows over the game from a shared memory area the recorder writes; loads reference laps at the start of a session and keeps them on the PC | read LMU; hold up or take down the recording |
 | Discord bot (`discord_bot/`) | announce new records, answer slash commands, link accounts and channels | read passwords, tokens or emails (V1.0.9: with its own database role it cannot, `server/ops/bot_role.py`) |
 | Caddy (`docker/Caddyfile`) | TLS, compression, forward the API (and the old API paths), set the forwarding header; static files and page titles only when the NAS serves the website | — |
 | Backup (`docker/backup-loop.sh`, `scripts/ops/backup.sh`) | database dump + file archive from ONE moment, checked, with manifest; leaves its success or failure where the server's alarm reads it (V1.0.9) | publish an unchecked or partial backup |
@@ -41,7 +42,8 @@ server/
   api/upload_gate.py the upload's token, places and limits, checked before the body is read (V1.0.9)
   api/legacy.py      the paths of V1.0.1, translated before routing (old clients)
   api/caching.py     Cache-Control + ETag of public and analysis reads
-  api/v1/            one module per area: telemetry (laps/upload), analysis, circuits, stints,
+  api/v1/            one module per area: telemetry (laps/upload), analysis, circuits, stints, auth_providers,
+                     my_laps, overlays, references,
                      leaderboard, drivers, accounts, web_sessions, account_data, teams, admin, dashboard,
                      notes_goals, llm, legal, pages (slugs, page titles)
   core/              config, env (GARAGE16_* / LMU_GARAGE_*), database, models, slugs, security,
@@ -52,7 +54,8 @@ server/
   analysis/          telemetry_analysis (loading, grid, delta), corners, racing_line, distribution,
                      comparison, lap_access, telemetry_channels, distance_axis, lap_insights,
                      analysis_cache, analysis_reference, stints, telemetry_health
-  accounts/          auth, sessions, password_security (V1.0.9), names, driver_lifecycle, email_provider,
+  references/        ohne_speed: reference lap times from outside, fetched once a day (V1.1)
+  accounts/          identities, sign_in_services, client_sign_in (V1.1), auth, sessions, password_security (V1.0.9), names, driver_lifecycle, email_provider,
                      client_versions, discord_link, team_lifecycle, schemas, team_schemas
   llm/               the read-only interface for AI assistants (MCP and REST)
   catalog/           catalog (venues, layouts, classes), car_identity, schemas
@@ -65,6 +68,9 @@ web/
   js/core/           api, router (history API), routes (THE table of pages), link (THE link
                      builder), copy_link, i18n, format, state, tracks, activity, terms_gate, …
   js/pages/          one module per page, loaded when opened
+client/
+  telemetry/, uploader/, gui/   recording, upload queue, windows
+  overlays/          V1.1: the overlay process (see its __init__.py)
   js/analysis/, js/stints/, js/legal/   the analysers' parts, the legal texts
   functions/         the Cloudflare Pages function
 scripts/ops|dev|release/   operator tools · developer tools · release gate and website build
@@ -82,8 +88,9 @@ link is built by `web/js/core/link.js`. The server knows the same pages for link
 | Where | What | Kept |
 |---|---|---|
 | PostgreSQL | drivers, connected PCs (`device_tokens`, V1.0.1), laps (metadata, verdict, figures), records, teams, sessions, invitations, upload log, audit log | until deleted; upload log 30 days; audit log 365 days; unconfirmed sign-ups 7 days |
+| PostgreSQL (V1.1) | linked sign-ins (`driver_identities`), sign-ins under way (`sign_in_flows`, `client_sign_ins`), reference laps, reference times | until removed; sign-ins under way for minutes |
 | `telemetry_data` volume | one parquet file per lap, content-addressed (`<sha256>.parquet`) | as long as its lap |
-| Client PC | laps not yet accepted, the client's config (token and secret DPAPI-encrypted on Windows, V1.0.1) and log | until uploaded / by the driver |
+| Client PC | (V1.1, overlays on) up to 60 reference laps, own goal and track-limit places; laps not yet accepted, the client's config (token and secret DPAPI-encrypted on Windows, V1.0.1) and log | until uploaded / by the driver |
 | Backups | `garage16_<stamp>/` = dump + file list + manifest; the files once in `telemetry-store/` (V1.0.2) | 14 days (configurable); a stored file as long as a backup lists it |
 
 Details per field and the deletion rules: `docs/DATA_PROTECTION.md`.
@@ -130,7 +137,7 @@ file ──► 1 input        schema, ranges, required fields          schemas.p
                  ├─ REVIEW   is_valid = true, review_status = held: stored, analysable, NOT official
                  │           until an admin clears it → then records are evaluated (admin.review_lap)
                  └─ VALID    official at once: records evaluated in the upload transaction
-official = is_valid AND review_status NOT IN (held, quarantined)            server/laps/official.py
+official = is_valid AND review_status NOT IN (held, quarantined, not_scored)  server/laps/official.py
 ```
 
 One function judges both new uploads and stored laps (`lap_check.check_lap`, used by
@@ -204,6 +211,16 @@ website (the same code), so Pages is a choice, not a dependency.
 its body with many clients), one table (`server/api/legacy.py`); the proxies route precisely the old
 API paths so that look-alike page addresses (`/leaderboard/<track>`, `/teams`) reach the website
 even when a link-preview bot sends `Accept: */*`.
+
+**ADR-21 Only what would count waits for an admin (V1.1).** A lap that only left the track is compared with the driver's own official
+laps (same track, car model, class): beating the Team or Garage16 Best implies beating the own one. Otherwise it becomes `not_scored`;
+when a best goes away, such laps come back into review (`server/laps/scoring.py`). Suspicions of cheating always go to review.
+
+**ADR-22 A service proves who somebody is, an email address never does (V1.1).** Accounts are tied to the service's fixed user id.
+Linking needs a sign-in to the account or a code from its mailbox, typed in the same browser. No token of a service is stored.
+
+**ADR-23 Overlays cannot cost a lap (V1.1).** The telemetry loop only copies numbers into a shared area without a lock; drawing,
+files and network live in another process that may crash and is restarted a few times. Only official laps are references.
 
 **ADR-1 One server process, state in memory.** Rate limits and the analysis cache live in the
 process (`GARAGE16_WORKERS=1`). For a circle of friends this is enough and needs no Redis; with

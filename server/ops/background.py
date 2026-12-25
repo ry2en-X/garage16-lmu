@@ -1,7 +1,7 @@
 """
 background.py — what the server does by itself while it runs (V1.0.6).
 
-Up to three tasks, started by the server's lifespan (server/main.py) and ended with it:
+Up to four tasks, started by the server's lifespan (server/main.py) and ended with it:
 
   auto release     the admin's "release after X days" (server/laps/review.py auto_release): every
                    GARAGE16_AUTO_RELEASE_INTERVAL_S seconds (default 900, first run after
@@ -15,6 +15,9 @@ Up to three tasks, started by the server's lifespan (server/main.py) and ended w
                    do not wait for it.
   alarm            V1.0.9, only with GARAGE16_ALERT_WEBHOOK_URL: looks for faults every minute and tells a
                    Discord channel (server/ops/alerts.py). `failing` below is what it reports about the others.
+  references       V1.1, unless GARAGE16_REFERENCE_TIMES=0: the reference times of Ohne Speed, fetched once a day
+                   (server/references/ohne_speed.py). It looks every hour whether they are due; a sheet that
+                   cannot be read is no error here, the last good state stays.
 
 How they run: an asyncio task per job, the work itself in a worker thread (a block of laps reads and writes
 the database — never on the event loop). A failing cycle is logged and the next one comes at its time; the
@@ -43,6 +46,9 @@ logger = logging.getLogger("garage16.background")
 DEFAULT_RELEASE_INTERVAL_S = 900.0
 DEFAULT_RELEASE_FIRST_S = 60.0
 DEFAULT_PREWARM_DELAY_S = 5.0
+REFERENCES_FIRST_S, REFERENCES_EVERY_S = 120.0, 3600.0
+# V1.1: sign-ins nobody finished (server/accounts/identities.py sweep)
+SIGN_INS_FIRST_S, SIGN_INS_EVERY_S = 60.0, 900.0
 RELEASE_PAUSE_S = 0.05          # between two blocks of laps: leave room for the uploads and the pages
 SHUTDOWN_WAIT_S = 10.0
 
@@ -86,13 +92,16 @@ class BackgroundTasks:
         self.stop = threading.Event()               # seen by the work in its thread
         self._wake: Optional[asyncio.Event] = None  # ends the waits between two cycles
         self._tasks: List[asyncio.Task] = []
-        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "errors": 0}
+        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "references": 0, "sign_ins": 0, "errors": 0}
         self.failing: Dict[str, float] = {}         # tasks whose last run ended with an error, since when
 
     def start(self, *, release: Optional[Callable] = None, prewarm: Optional[Callable] = None,
-              alerts: Optional[Callable] = None) -> None:
+              alerts: Optional[Callable] = None, references: Optional[Callable] = None,
+              sign_ins: Optional[Callable] = None) -> None:
         """`release` / `prewarm`: the work of the two jobs, `fn(stop_event)` (the real ones by default).
-        `alerts`: the alarm's round; None = the alarm is off."""
+        `alerts`: the alarm's round; None = the alarm is off.
+        `references`: the round of the reference times; None = off.
+        `sign_ins`: removes sign-ins nobody finished (they hold an email); None = off."""
         release, prewarm = release or release_cycle, prewarm or prewarm_cycle
         self._wake = asyncio.Event()
         self._tasks = [
@@ -106,6 +115,12 @@ class BackgroundTasks:
             from server.ops.alerts import FIRST_S, INTERVAL_S
 
             self._tasks.append(asyncio.create_task(self._loop("alerts", alerts, FIRST_S, INTERVAL_S), name="garage16-alerts"))
+        if references is not None:
+            self._tasks.append(asyncio.create_task(self._loop("references", references, REFERENCES_FIRST_S, REFERENCES_EVERY_S),
+                                                   name="garage16-references"))
+        if sign_ins is not None:
+            self._tasks.append(asyncio.create_task(self._loop("sign_ins", sign_ins, SIGN_INS_FIRST_S, SIGN_INS_EVERY_S),
+                                                   name="garage16-sign-ins"))
 
     async def _sleep(self, seconds: float) -> bool:
         """Waits; True when the server is shutting down."""

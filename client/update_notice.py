@@ -31,23 +31,29 @@ UPDATE_AVAILABLE_ANY_NO_LINK = N_("A newer Garage16 is available. This version k
                                   "Ask whoever runs your Garage16 server for it.")
 
 
-def update_required_notice(min_version: Optional[str], download_url: Optional[str]) -> Notice:
+def whats_new_url(api_url: str) -> str:
+    """The website's "What's new" page on the driver's own server ("" for an address that is no http(s) URL)."""
+    url = f"{(api_url or '').rstrip('/')}/#/whats-new"
+    return url if is_safe_download_url(url) else ""
+
+
+def update_required_notice(min_version: Optional[str], download_url: Optional[str], news_url: str = "") -> Notice:
     """The banner "a new Garage16 is required", with the button "Open download page" when there is a safe link."""
     link = download_url if is_safe_download_url(download_url) else ""
     if link:
         text = UPDATE_REQUIRED if min_version else UPDATE_REQUIRED_ANY
     else:
         text = UPDATE_REQUIRED_NO_LINK if min_version else UPDATE_REQUIRED_ANY_NO_LINK
-    return Notice("update_required", text, (min_version,) if min_version else (), "download" if link else "", link)
+    return Notice("update_required", text, (min_version,) if min_version else (), "download" if link else "", link, news_url=news_url)
 
 
-def update_available_notice(latest_version: Optional[str], download_url: Optional[str]) -> Notice:
+def update_available_notice(latest_version: Optional[str], download_url: Optional[str], news_url: str = "") -> Notice:
     link = download_url if is_safe_download_url(download_url) else ""
     if link:
         text = UPDATE_AVAILABLE if latest_version else UPDATE_AVAILABLE_ANY
     else:
         text = UPDATE_AVAILABLE_NO_LINK if latest_version else UPDATE_AVAILABLE_ANY_NO_LINK
-    return Notice("update_available", text, (latest_version,) if latest_version else (), "download" if link else "", link)
+    return Notice("update_available", text, (latest_version,) if latest_version else (), "download" if link else "", link, news_url=news_url)
 
 
 def format_update_required_message(min_version: Optional[str], download_url: Optional[str]) -> str:

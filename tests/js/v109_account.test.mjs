@@ -35,6 +35,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (p === "discord") return json({ linked: back.linked });
   if (p === "llm") return json(back.llm);
   if (p === "sessions") return json(back.sessions);
+  if (p === "/api/v1/auth/identities") return json({ has_password: true, proven: false, linked: [], can_link: [] });
   if (p === "set-password") return json({ status: "ok" });
   return json({ detail: `unexpected ${p}` }, 404);
 };
@@ -73,7 +74,9 @@ assert.ok(q("#accountConnections #llmCard").textContent.includes("Not enabled fo
 assert.equal(q("#llmKeyName"), null);
 assert.equal(q("#accountAdvanced").open, false);
 assert.ok(text("#accountProfile").includes("Your other sign-ins end") || text("#accountProfile").includes("your other sign-ins end"));
-assert.deepEqual([...calls].sort(), ["GET devices", "GET discord", "GET llm", "GET me", "GET sessions"], "the same requests as before, one each");
+// V1.1: plus the ways to sign in (nothing set up: nothing of them on the page)
+assert.deepEqual([...calls].sort(), ["GET /api/v1/auth/identities", "GET devices", "GET discord", "GET llm", "GET me", "GET sessions"], "one request each");
+assert.equal(q("#waysCard").hidden, true, "no service set up: Security looks as before");
 
 // ---------------------------------------------------------------- the overview: what is missing
 assert.ok(status("email").includes("not confirmed") && status("email").includes("Confirm email"));

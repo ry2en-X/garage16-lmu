@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 
 from server.analysis.analysis_cache import ANALYSIS_CACHE_VERSION
 from server.analysis.corners import _find_corners, corner_analysis, delta_facts
-from server.analysis.lap_access import PAIR_CHANNELS, _recording
+from server.analysis.lap_access import PAIR_CHANNELS, LapDataError, _recording
 from server.analysis.racing_line import (
     corner_turns,
     inside_sign,
@@ -92,7 +92,7 @@ def _compute_comparison(
     try:
         grid, used_step = make_grid(lo, hi, step, max_points)
     except AnalysisError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
+        raise LapDataError(exc.code, str(exc))
 
     laps: Dict[str, Optional[LapSeries]] = {"a": series_a, "b": series_b}
     rows: Dict[str, Optional[Lap]] = {"a": lap_a_row, "b": lap_b_row}

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import (
     BaseModel,
@@ -229,6 +229,10 @@ class LapMetadata(BaseModel):
     lap_report: Optional[LapReport] = None
     # V0.9.4
     lap_context: Optional[LapContext] = None
+    # V1.1. "measured": LMU gave no lap time, lap_time is the client's measurement — never a valid lap, whatever is_valid
+    # says (server/laps/lap_check.py). Missing = LMU's own time.
+    lap_time_source: Literal["lmu", "measured"] = "lmu"
+    game_version: Optional[int] = Field(default=None, ge=0, le=2**31 - 1)
 
     @field_validator("track_name", "car_name", "telemetry_file")
     @classmethod
@@ -304,6 +308,10 @@ class UploadResponse(BaseModel):
     # V1.0.8: the lap waits for an admin's decision ("held": it does not count until then; "pending": it counts meanwhile).
     # None: the answer comes from an older server.
     in_review: Optional[bool] = None
+    # V1.1: the lap left the track and is no best: stored, not counted, and no admin looks at it.
+    not_scored: Optional[bool] = None
+    # V1.1: the lap counts for leaderboards and records right now (server/laps/official.py). None: an older server.
+    counts: Optional[bool] = None
 
 
 class LapSummary(BaseModel):
@@ -327,6 +335,12 @@ class LapSummary(BaseModel):
     car_model: Optional[str] = None
     validation_status: Optional[str] = None
     review_status: Optional[str] = None
+    # V1.1: "lmu" | "measured" (LMU gave no time), and LMU's version number (null: unknown)
+    lap_time_source: str = "lmu"
+    game_version: Optional[int] = None
+    # V1.1: the lap is official, and if not why: [{code, kind, severity, text, at?, until?, corner?}] (server/laps/lap_marks.py)
+    counts: Optional[bool] = None
+    reasons: List[dict] = Field(default_factory=list)
 
 
 class LeaderboardEntry(BaseModel):
@@ -482,6 +496,12 @@ class AdminReviewBatch(BaseModel):
     lap_ids: List[int] = Field(min_length=1, max_length=300)
     decision: str = Field(pattern="^(clear|invalidate)$")
     note: Optional[str] = Field(default=None, max_length=500)
+
+
+class AdminReviewCleanup(BaseModel):
+    """POST /admin/review/cleanup: the laps of the preview (V1.1; scoring.CLEANUP_MAX)."""
+
+    lap_ids: List[int] = Field(min_length=1, max_length=5000)
 
 
 class AdminAutoRelease(BaseModel):

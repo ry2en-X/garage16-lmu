@@ -289,6 +289,29 @@ def lookup_alias(db, key: str) -> Optional[str]:
     return model_identity(row.canonical) or row.canonical
 
 
+def move_reference_laps(db, identity: str) -> int:
+    """V1.1: laps were re-grouped to `identity`; the reference laps that point at them follow (reference_laps is keyed by
+    the car model). A driver keeps one per track and model: the one chosen last, but never one whose lap is gone."""
+    from server.core.models import Lap, ReferenceLap
+
+    db.flush()
+    rows = (db.query(ReferenceLap).join(Lap, Lap.id == ReferenceLap.lap_id)
+            .filter(Lap.car_model == identity, ReferenceLap.car_model != identity).order_by(ReferenceLap.id).all())
+    for row in rows:
+        there = (db.query(ReferenceLap).filter(ReferenceLap.driver_id == row.driver_id, ReferenceLap.track_name == row.track_name,
+                                               ReferenceLap.car_model == identity).one_or_none())
+        if there is not None:
+            if there.lap_id is not None and (there.updated_at, there.id) > (row.updated_at, row.id):
+                db.delete(row)
+                db.flush()
+                continue
+            db.delete(there)
+            db.flush()
+        db.query(ReferenceLap).filter(ReferenceLap.id == row.id).update(
+            {ReferenceLap.car_model: identity, ReferenceLap.updated_at: row.updated_at}, synchronize_session="fetch")
+    return len(rows)
+
+
 def learn_aliases(db, pairs: Iterable[Tuple[str, str, str]]) -> dict:
     """Stores what the game reported and re-groups laps that only had the fallback.
 
@@ -306,11 +329,14 @@ def learn_aliases(db, pairs: Iterable[Tuple[str, str, str]]) -> dict:
     from server.core.models import CarAlias, Lap
 
     def move(key: str, identity: str) -> int:
-        return (
+        moved = (
             db.query(Lap)
             .filter(Lap.car_identity_source == SOURCE_VEH_FILE, Lap.car_model == key)
             .update({Lap.car_model: identity, Lap.car_identity_source: SOURCE_ALIAS}, synchronize_session=False)
         ) or 0
+        if moved:
+            move_reference_laps(db, identity)
+        return moved
 
     now = datetime.now(timezone.utc)
     stats = {"learned": 0, "confirmed": 0, "conflicts": 0, "laps_moved": 0}
@@ -350,6 +376,8 @@ def learn_aliases(db, pairs: Iterable[Tuple[str, str, str]]) -> dict:
                     lap.car_model = key
                     lap.car_identity_source = SOURCE_VEH_FILE
                     reverted += 1
+            if reverted:
+                move_reference_laps(db, key)
             stats["laps_moved"] += reverted
     return stats
 

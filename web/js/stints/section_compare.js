@@ -7,6 +7,7 @@ import { el, formatLapTime } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import * as S from "./stats.js";
+import { lapBadge, lapTimeCell, lapTimeNode, matchesValidity, validityFilter } from "../core/lap_mark.js";
 import { FLAG_LABELS, card, chart, dash, f, fin, lapTime, note, signed, slopeText, table } from "./ui.js";
 
 export function compareSection({ data, clean }) {
@@ -72,10 +73,10 @@ export function sectorsSection({ data, clean }) {
     return `hsla(${hue.toFixed(0)}, 60%, 45%, ${(0.18 + 0.5 * share).toFixed(2)})`;
   };
   const rows = laps.map((l) => ({ cls: clean.has(l.id) ? null : "stint-row--filtered", cells: [
-    el("a", { href: link.analysis({ a: l.id }) }, String(l.lap_number)),
+    el("span", {}, [el("a", { href: link.analysis({ a: l.id }) }, String(l.lap_number)), " ", lapBadge(l)]),
     String(l.stint || dash),
     ...l.sector_times.map((v, k) => el("span", { class: "heat", style: `background:${shade(k, v)}`, title: `${t("best")} ${f(best[k], 3)} · ${signed(v - best[k], 3)}` }, [f(v, 3), el("small", {}, ` ${signed(v - best[k], 2, "")}`)])),
-    lapTime(l.lap_time),
+    lapTimeNode(l),
   ] }));
   const where = [0, 1, 2].map((k) => [k, medianLoss[k]]).filter(([, v]) => fin(v)).sort((a, b) => b[1] - a[1])[0];
   return card(t("Sectors"), [
@@ -155,18 +156,28 @@ function csvButton(data, clean) {
   return button;
 }
 
-export function lapsSection({ data, clean }) {
+export function lapsSection({ data, clean, state }) {
   const labels = FLAG_LABELS();
-  return card(t("All laps"), [el("div", { class: "stint-toolbar" }, csvButton(data, clean)), table([t("Lap"), t("Stint"), t("Time"), "S1", "S2", "S3", t("Tyre age"), t("Fuel used"), t("Fuel left"), t("Tread left"), t("Tyre temp."), t("Position"), t("Notes")],
-    data.laps.map((l) => ({ cls: clean.has(l.id) ? null : "stint-row--filtered", cells: [
-      el("a", { href: link.analysis({ a: l.id }), title: t("Open in the LapTime Analyzer") }, String(l.lap_number)),
-      String(l.stint || dash), lapTime(l.lap_time),
-      ...(l.sector_times || [null, null, null]).map((v) => f(v, 3)),
-      String(l.tyre_age || dash), f(l.fuel_used_l, 2), f(l.fuel_end_l, 1), f(l.wear_left_avg, 1), f(l.tyre_temp_avg, 0),
-      l.place ? String(l.place) : dash,
-      el("span", { title: (l.invalid_reason || []).join(" · ") || null }, [
-        l.flags.map((x) => labels[x] || x).join(", "),
-        l.invalid_reason && l.invalid_reason.length ? el("div", { class: "stint-reason" }, l.invalid_reason.join(" · ")) : null,
-      ]),
-    ] }))), note(t("Greyed: not counted as clean with the current filter. Under an invalid lap: why the server did not count it."))], { id: "stint-laps" });
+  const box = el("div");
+  // V1.1: all / only valid / only invalid (?validity=); it chooses the rows here, never the session's figures
+  const draw = () => {
+    box.innerHTML = "";
+    const shown = data.laps.filter((l) => matchesValidity(l, state?.validity));
+    if (!shown.length) { box.appendChild(note(t("No laps match this filter."))); return; }
+    box.appendChild(table([t("Lap"), t("Stint"), t("Time"), "S1", "S2", "S3", t("Tyre age"), t("Fuel used"), t("Fuel left"), t("Tread left"), t("Tyre temp."), t("Position"), t("Notes")],
+      shown.map((l) => ({ cls: clean.has(l.id) ? null : "stint-row--filtered", cells: [
+        el("a", { href: link.analysis({ a: l.id }), title: t("Open in the LapTime Analyzer") }, String(l.lap_number)),
+        String(l.stint || dash),
+        lapTimeCell(l),
+        ...(l.sector_times || [null, null, null]).map((v) => f(v, 3)),
+        String(l.tyre_age || dash), f(l.fuel_used_l, 2), f(l.fuel_end_l, 1), f(l.wear_left_avg, 1), f(l.tyre_temp_avg, 0),
+        l.place ? String(l.place) : dash,
+        // "invalid" and "not counted" are said by the mark at the time
+        l.flags.filter((x) => x !== "invalid" && x !== "not_counted").map((x) => labels[x] || x).join(", "),
+      ] }))));
+  };
+  draw();
+  const filter = data.partial || !state ? null : validityFilter(state.validity || "all", (next) => { state.validity = next; draw(); });
+  return card(t("All laps"), [el("div", { class: "stint-toolbar" }, [filter, csvButton(data, clean)]), box,
+    note(t("Greyed: not counted as clean with the current filter. The mark at a time says why a lap does not count."))], { id: "stint-laps" });
 }

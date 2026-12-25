@@ -41,6 +41,13 @@
     servers {
         trusted_proxies static private_ranges
     }
+    # V1.1: when the app does not answer, Caddy writes the whole address into its general log: without the LLM key and
+    # the one-time code of a sign-in, like the access log below
+    log default {
+        format filter {
+            request>uri regexp "(/llm/mcp/k/)[^/?]+|(/api/v1/auth/[^/?]+/(?:start|callback)[?]).*" "${1}${2}REDACTED"
+        }
+    }
 }
 
 # The security headers of the web pages (the API sets its own, server/main.py). The pages
@@ -152,6 +159,10 @@
     }
 
     encode zstd gzip
+
+    # V1.1: the addresses of a sign-in with Google, Discord or Steam hold one-time codes: not into the log
+    @sign_in path_regexp ^/api/v1/auth/[^/]+/(start|callback)
+    log_skip @sign_in
 
     # The access log holds IP addresses — kept 7 days (privacy policy, section 4)
     log {

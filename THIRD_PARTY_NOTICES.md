@@ -20,6 +20,14 @@ reserves the name "Plex"). They stay under the SIL Open Font License 1.1; the te
 copyright lines are next to them (`OFL-Garage16-Display.txt`, `OFL-Garage16-Mono.txt`) and are part of the
 installed client.
 
+## Ohne Speed — reference lap times (V1.1)
+
+The reference lap times (hotlap and race pace per class and track) come from "Ohne Speed's - LMU laptimes
+spreadsheet", <https://docs.google.com/spreadsheets/d/e/2PACX-1vTN03UvJDm99byA6vQPZHKOCYVvfxLu1zkJAzdaKyROykzEKY2-Xl1rl1q5znZEf36m88dxMKsY2eaO/pubhtml>.
+Used with the permission of Ohne Speed (24.12.2026). The server fetches the sheet once a day and stores the
+values (`server/references/ohne_speed.py`); the source and its link are part of every answer. The sheet
+is not part of this repository (the tests use invented times and three of its hotlaps) and not covered by its licence.
+
 ## ApexDash — idea and feature list (MIT)
 
 <https://github.com/AlexiMarin/ApexDash> — Copyright (c) 2026 ApexDash Contributors.

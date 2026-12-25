@@ -13,7 +13,9 @@ from client.telemetry.channels import EXTENDED_COLUMNS
 from client.telemetry.parser import LapParser
 
 
-def _frame(lap_number, lap_dist, t, *, steps=0, last_lap_time=90.0, surface=0, flag=2, in_pits=False):
+def _frame(lap_number, lap_dist, t, *, steps=0, last_lap_time=None, surface=0, flag=2, in_pits=False):
+    if last_lap_time is None:                                  # LMU shows the lap before until the line
+        last_lap_time = 90.0 if lap_number > 1 else 91.0
     wheel = SimpleNamespace(pressure=180.0, temperature=(350.0, 351.0, 352.0), brake_temp=600.0, surface_type=surface)
     tele = SimpleNamespace(
         lap_number=lap_number, elapsed_time=t, vehicle_name=b"499P Custom Team 2025 #397",
@@ -153,7 +155,7 @@ def _lap_with_report():
                is_valid=True, started_at=0.0, ambient_temp=20.0, track_temp=30.0, samples=[sample] * 3,
                game_lap_state={"count_lap_flag": 2},
                lap_report={"reasons": ["track_limits_points"], "late": {"seconds": 6.0, "complete": True}},
-               lap_context={"pitstops": 0, "place": 2})
+               lap_context={"pitstops": 0, "place": 2}, game_version=1410)
 
 
 def test_the_recorder_stores_the_lap_report(tmp_path):
@@ -171,14 +173,14 @@ class _Resp:
         return self._payload
 
 
-@pytest.mark.parametrize("server_knows,expected_level", [("0.9.4", 0), ("0.9.3.1", 1), ("0.9.3", 2), ("0.9.2", 3)])
+@pytest.mark.parametrize("server_knows,expected_level", [("1.1.0", 0), ("0.9.4", 1), ("0.9.3.1", 2), ("0.9.3", 3), ("0.9.2", 4)])
 def test_the_uploader_steps_down_one_metadata_level_at_a_time(tmp_path, monkeypatch, server_knows, expected_level):
     from client.telemetry.recorder import LapRecorder
     from client.uploader import uploader as up
 
     recorder = LapRecorder(data_dir=str(tmp_path))
     meta_path = recorder.save(_lap_with_report())
-    accepted = {"0.9.4": up._LEVELS[0], "0.9.3.1": up._LEVELS[1], "0.9.3": up._LEVELS[2], "0.9.2": up._LEVELS[3]}[server_knows]
+    accepted = dict(zip(("1.1.0", "0.9.4", "0.9.3.1", "0.9.3", "0.9.2"), up._LEVELS))[server_knows]
     sent = []
 
     class Body:
@@ -206,11 +208,11 @@ def test_the_uploader_steps_down_one_metadata_level_at_a_time(tmp_path, monkeypa
     assert uploader.upload_one(meta_path) is True
     assert uploader.metadata_level == expected_level
     assert len(sent) == expected_level + 1
-    if expected_level == 1:
-        assert "lap_report" in sent[-1] and "lap_context" not in sent[-1], "a 0.9.3.1 server still gets its fields"
     if expected_level == 2:
+        assert "lap_report" in sent[-1] and "lap_context" not in sent[-1], "a 0.9.3.1 server still gets its fields"
+    if expected_level == 3:
         assert "game_lap_state" in sent[-1] and "lap_report" not in sent[-1], "a 0.9.3 server still gets the 0.9.3 fields"
-    assert uploader.legacy_metadata is (expected_level == 3)
+    assert uploader.legacy_metadata is (expected_level == 4)
 
 
 def test_the_track_limits_probe_writes_every_frame_and_prints_every_change(tmp_path, monkeypatch, capsys):

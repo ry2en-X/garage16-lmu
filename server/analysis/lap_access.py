@@ -21,6 +21,7 @@ import logging
 from server.core.models import Driver, Lap
 from server.core.request_context import current_request_id
 from server.laps import integrity
+from server.laps.lap_marks import marks_for_laps
 from server.laps.official import is_visible
 
 logger = logging.getLogger("garage16.analysis")
@@ -103,9 +104,10 @@ def _telemetry_file(lap: Lap) -> Path:
             session.rollback()
         integrity.quarantine_by_id(lap_id, result, request_id=request_id)
     if result.status in (integrity.MISSING, integrity.OUTSIDE):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "The telemetry of this lap is no longer stored."
-                            if result.status == integrity.MISSING else "Telemetry file is not available.")
-    raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, INTEGRITY_MESSAGE)
+        raise LapDataError("telemetry_missing", "The telemetry of this lap is no longer stored."
+                           if result.status == integrity.MISSING else "Telemetry file is not available.", lap_id,
+                           status.HTTP_404_NOT_FOUND)
+    raise LapDataError("telemetry_changed", INTEGRITY_MESSAGE, lap_id)
 
 
 def _parse_channels(channels: Optional[str]) -> List[str]:
@@ -134,7 +136,19 @@ def _recording(offered: set, lap: Lap) -> dict:
     }
 
 
+class LapDataError(HTTPException):
+    """V1.1: a lap whose telemetry cannot be used. The answer has "code" and "lap_id" next to "detail" (server/main.py),
+    so a page can say what is wrong with which lap. Codes: AnalysisError's, telemetry_missing, telemetry_changed."""
+
+    def __init__(self, code: str, detail: str, lap_id: Optional[int] = None,
+                 status_code: int = status.HTTP_422_UNPROCESSABLE_CONTENT):
+        super().__init__(status_code, detail)
+        self.code, self.lap_id = code, lap_id
+
+
 def _lap_header(lap: Lap, driver_name: str) -> dict:
+    session = object_session(lap)
+    marks = marks_for_laps(session, [lap])[lap.id] if session is not None else {}
     return {
         "id": lap.id,
         "driver_id": lap.driver_id,
@@ -150,11 +164,16 @@ def _lap_header(lap: Lap, driver_name: str) -> dict:
         "ambient_temp": lap.ambient_temp,
         "track_temp": lap.track_temp,
         "uploaded_at": lap.uploaded_at.isoformat() if lap.uploaded_at else None,
+        # V1.1: "measured" = LMU gave no time; LMU's version number, null = unknown
+        "lap_time_source": lap.lap_time_source or "lmu",
+        "game_version": lap.game_version,
         # The track-limits verdict with its findings (positions on the lap), the
         # review state, and the compact per-lap figures (without the time profile and the comparison figures)
         "validation": lap.validation,
         "review_status": lap.review_status,
         "stats": public_stats(lap.lap_stats),
+        "invalid_reason": lap.invalid_reason if not lap.is_valid else None,
+        **marks,         # V1.1: counts, reasons (server/laps/lap_marks.py)
     }
 
 

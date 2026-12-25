@@ -62,7 +62,8 @@ sobald ein Fahrer 1.0.6 installiert hat.
    ls "$NEU"
    sudo cp "$ALT/.env" "$NEU/.env"
    cd "$NEU"
-   sudo grep -n DISCORD_INVITE_URL .env || echo 'GARAGE16_DISCORD_INVITE_URL=https://discord.gg/DEIN-LINK' | sudo tee -a .env
+   sudo grep -n DISCORD_INVITE_URL .env
+   # Zeile noch nicht da? Von Hand eintragen (sudo nano .env): GARAGE16_DISCORD_INVITE_URL= und dahinter DEINEN Einladungslink.
    ```
    `GARAGE16_MIN_CLIENT_VERSION` **jetzt nicht ändern** (Schritt 11).
 3. **Alten Stack stoppen** (ohne `-v`) und **neuen bauen und starten** — die Migrationen 0024 und 0025

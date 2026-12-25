@@ -111,7 +111,7 @@ export function createChart(state, spec) {
     el("span", { class: "chart__legend" }, legendValues),
     save,
   ]);
-  const element = el("div", { class: "chart", "data-chart": spec.key }, [header, canvas]);
+  const element = el("div", { class: "chart", "data-chart": spec.key, "data-marks": spec.marks && spec.marks.length ? String(spec.marks.length) : null }, [header, canvas]);
   const totalHeight = height + (spec.showXAxis ? X_AXIS_HEIGHT : 0);
 
   // spec.rangeValues (optional): the arrays the y-axis is scaled to — the whole lap's, so a chart
@@ -199,6 +199,21 @@ export function createChart(state, spec) {
         ctx.moveTo(x0, Math.round(zeroY) + 0.5);
         ctx.lineTo(x1, Math.round(zeroY) + 0.5);
         ctx.stroke();
+      }
+
+      // V1.1: where a lap that does not count lost it — a tinted stretch with a sign at its start
+      for (const mark of spec.marks || []) {
+        if (mark.until < view[0] || mark.at > view[1]) continue;
+        const from = Math.max(toX(mark.at, view, x0, x1), x0);
+        const to = Math.min(toX(mark.until, view, x0, x1), x1);
+        ctx.save();
+        ctx.fillStyle = mark.review ? cssVar("--warn", "#F5A524") : cssVar("--bad", "#E5484D");
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(from, y0, Math.max(to - from, 3), y1 - y0);
+        ctx.globalAlpha = 1;
+        ctx.textAlign = "left";
+        ctx.fillText(mark.review ? "?" : "✕", from + 2, y0 + 6);
+        ctx.restore();
       }
 
       // sector boundaries

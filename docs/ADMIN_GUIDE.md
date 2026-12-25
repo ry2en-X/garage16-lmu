@@ -1,4 +1,4 @@
-# Admin-Leitfaden (V1.0.9)
+# Admin-Leitfaden (V1.1.0)
 
 Kurz und praktisch — für den, der Garage16 auf der NAS betreibt, in der Reihenfolge, in der man es
 braucht. Die technische Referenz zu jedem Punkt (alle Einstellungen, beide Zugangsvarianten,
@@ -89,6 +89,10 @@ Die wichtigsten Variablen (vollständige Liste mit Erklärung: `.env.example`):
 | `GARAGE16_ALERT_BACKUP_MAX_AGE_H` | V1.0.9: Ab wie vielen Stunden das letzte Backup als zu alt gemeldet wird (Standard 36, passt zu täglichen Backups; `0` = nie) |
 | `GARAGE16_DISK_WARN_FREE_MB` | Ab wie wenig freiem Speicher gewarnt wird, in MB (Standard 2048) |
 | `GARAGE16_BOT_DB_PASSWORD` | V1.0.9, freiwillig: eigener Datenbank-Zugang für den Discord-Bot mit wenigen Rechten (Kapitel 6). Leer = wie bisher |
+| `GARAGE16_GOOGLE_CLIENT_ID` / `GARAGE16_GOOGLE_CLIENT_SECRET` | V1.1, freiwillig: Anmeldung mit Google (Kapitel 14). Beide oder keine |
+| `GARAGE16_DISCORD_CLIENT_ID` / `GARAGE16_DISCORD_CLIENT_SECRET` | V1.1, freiwillig: Anmeldung mit Discord (Kapitel 14). Das Secret ist **nicht** der Bot-Token |
+| `GARAGE16_STEAM_LOGIN` | V1.1, freiwillig: `1` schaltet die Anmeldung mit Steam ein (Kapitel 14) |
+| `GARAGE16_REFERENCE_TIMES` | V1.1: Referenzzeiten von Ohne Speed einmal am Tag holen. Standard `1`; `0` = nicht mehr holen, gespeicherte bleiben |
 | `CADDY_SITE_ADDRESS` oder `CLOUDFLARE_TUNNEL_TOKEN` | Je nach gewählter Zugangsvariante (Abschnitt 1) |
 
 Secrets generieren:
@@ -270,98 +274,95 @@ BACKUPS=/volumeUSB2/usbshare/garage16-backups
 Configuration → **Browser Cache TTL** auf „Respect Existing Headers“. Sonst können Browser nach einem
 Update alte und neue Dateien mischen.
 
-### 8.2 Neu in V1.0.9 — Schutz vor Manipulation, Alarm, Fahrersuche, Symbol neben der Uhr
+### 8.2 Neu in V1.1.0 — Anmeldung mit Google, Discord und Steam, Overlays, Referenzzeiten
 
-V1.0.9 enthält alles aus V1.0.7 und V1.0.8. Du kannst von V1.0.6, V1.0.7 oder V1.0.8 direkt hierher.
+Du kannst von V1.0.6 bis V1.0.9 direkt hierher.
 
-**Sicherheit**
+**Anmeldung:** Website und Client („Im Browser anmelden“) mit Google, Discord oder Steam, jeder Dienst einzeln einschaltbar (Kapitel 14). E-Mail und
+Passwort bleiben. Beim Zurücksetzen des Passworts trennt ein Haken auf Wunsch auch alle Dienste, den Bot, alle PCs und alle KI-Schlüssel.
 
-- **Rundenzeit:** Weicht die Telemetrie mehr als 0,5 s von der gemeldeten Zeit ab, wartet die Runde in der Prüfung und zählt bis dahin nicht.
-- **Vergleich mit bekannten Runden:** Sektorzeiten, Streckenlänge, Linie, Fahrzeugwerte und fast gleiche Kopien. Auffälliges geht in die Prüfung,
-  nie direkt auf ungültig. Ohne genug Vergleichsrunden sagt die Prüfung nichts. Eine komplett stimmig erfundene Runde ist nicht erkennbar.
-- **Gespeicherte Runden** werden nicht neu bewertet.
-- **Uploads:** Anmeldung, Größe und Anzahl werden geprüft, bevor der Server die Datei annimmt.
-- **Passwort:** Nach „Passwort vergessen“ sind alle Browser abgemeldet, nach einer Änderung alle anderen. Dazu kommt eine E-Mail.
-- **Admin-Token:** 20 falsche Versuche je Adresse in 15 Minuten, dann Pause. Ist deiner kürzer als 32 Zeichen, steht eine Warnung im Admin-Bereich; er gilt
-  weiter.
+**Runden**
 
-**Betrieb:** Störungen in Discord melden (Kapitel 13), eigener Datenbank-Zugang für den Bot (Kapitel 6). Beides freiwillig.
+- Runden ohne Zeit von LMU gehen nicht mehr verloren: Der Client misst die Zeit selbst. Sie sind als „Gemessene Zeit“ markiert und immer ungültig. Er schickt sie
+  erst an einen Server ab 1.1.0.
+- **Nicht gewertet:** Wer nur die Strecke verlässt und langsamer ist als die eigene Bestzeit, landet nicht mehr in der Prüfung (Kapitel 12).
+- Ziele, Verlauf, Konstanz und theoretische Bestzeit zählen wartende und nicht gewertete Runden nicht mehr mit. **Werte können sich dadurch leicht ändern.**
+- Eigene Referenzrunde je Strecke und Auto, eigene Klasse NASCAR, LMU-Version je Runde.
 
-**Website:** Fahrersuche, Seite „Fahrer“, neue Account-Seite, Profil mit gültig / ungültig / in Prüfung, LMP2 ohne Zusatz zählt als LMP2 ELMS (Migration
-`0026`; ein Klassenrekord kann dadurch den Besitzer wechseln), neuer Bot-Link.
+**Referenzzeiten von Ohne Speed:** Der Server holt sie einmal am Tag aus einer öffentlichen Google-Tabelle (`docs.google.com`, `*.googleusercontent.com`). Der
+Browser der Fahrer ruft dort nichts ab.
 
-**Client 1.0.9:** Symbol neben der Uhr, Rekord-Fenster, zwei neue Einstellungen.
+**Client 1.1.0:** acht Overlays (Beta), sichtbare Warteschlange mit Grund und „Jetzt versuchen“.
 
 **Rechtstexte:** neue Fassung. Jeder Fahrer stimmt beim nächsten Besuch einmal neu zu; Uploads laufen bis dahin weiter.
 
-**`.env`:** keine Pflichtzeile. `GARAGE16_MAX_UPLOAD_BYTES` und `GARAGE16_DISK_WARN_FREE_MB` wirken jetzt (vorher kamen sie nicht im Container an).
+**`.env`:** keine Pflichtzeile. Neu und freiwillig sind die Zeilen für die Anmeldung (Kapitel 14) und `GARAGE16_REFERENCE_TIMES`. Steht in einem Link noch ein
+Beispielwert (z. B. `DEIN-LINK`), zeigt ihn die Website nicht mehr, und der Admin-Bereich nennt die Einstellung.
 
-**Update der NAS auf V1.0.9** (Variablen wie in 8.1)
+**Update der NAS auf V1.1.0** (Variablen wie in 8.1). Erst die NAS, dann GitHub: Der neue Client braucht für gemessene Runden, Overlays und Anmeldung im
+Browser den neuen Server. Umgekehrt laden Clients ab 1.0.6 am neuen Server normal weiter hoch.
 
 1. **Backup** im alten Ordner; erst weitermachen, wenn „Done: …“ dasteht:
    ```
-   ALT="$G16/Garage16_Lmu_V1_0_8/Garage16 - LMU"     # läuft noch V1.0.6 oder V1.0.7: hier V1_0_6 bzw. V1_0_7 eintragen
-   NEU="$G16/Garage16_Lmu_V1_0_9/Garage16 - LMU"
+   ALT="$G16/Garage16_Lmu_V1_0_9/Garage16 - LMU"     # läuft noch eine ältere Version: hier ihren Ordner eintragen
+   NEU="$G16/Garage16_Lmu_V1_1_0/Garage16 - LMU"
    cd "$ALT"
    sudo ./scripts/ops/backup.sh "$BACKUPS"
    ```
-2. **Neuer Ordner:** `Garage16_Lmu_V1_0_9.zip` per File Station hineinladen, entpacken, `.env` übernehmen:
+2. **Neuer Ordner:** `Garage16_Lmu_V1_1_0.zip` per File Station hineinladen, entpacken, `.env` übernehmen:
    ```
-   mkdir -p "$G16/Garage16_Lmu_V1_0_9"
+   mkdir -p "$G16/Garage16_Lmu_V1_1_0"
    # … ZIP in diesen Ordner laden und dort entpacken …
    sudo cp "$ALT/.env" "$NEU/.env"
-   sudo grep -nE "RATELIMIT|DB_POOL|DB_MAX|MAX_UPLOAD|DISK_WARN" "$NEU/.env"
    ```
-   Die letzte Zeile zeigt, ob dort alte Werte stehen, die jetzt gelten. Zeilen mit `#` zählen nicht.
-3. **Alarm und Bot-Zugang** (freiwillig, geht auch später). Webhook-Adresse: Kapitel 13, Schritt 1:
+   Neue Zeilen (Kapitel 14) jetzt oder später im Editor eintragen.
+3. **Bauen**, solange die alte Version noch läuft. Bricht das ab, ist nichts passiert:
    ```
-   cd "$NEU"
-   sudo sed -i -e '$a\' .env          # sorgt für einen Zeilenumbruch am Ende
-   echo 'GARAGE16_ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/DEINE-ADRESSE' | sudo tee -a .env > /dev/null
-   echo "GARAGE16_BOT_DB_PASSWORD=$(openssl rand -hex 24)" | sudo tee -a .env > /dev/null
+   cd "$NEU" && sudo docker compose --profile tunnel build
    ```
-4. **Umschalten** (ohne `-v`). Die Migration läuft dabei von selbst:
+4. **Umschalten** (ohne `-v`). Die Migrationen 0027 bis 0031 laufen dabei von selbst:
    ```
    cd "$ALT" && sudo docker compose --profile tunnel down
-   cd "$NEU" && sudo docker compose --profile tunnel up -d --build
+   cd "$NEU" && sudo docker compose --profile tunnel up -d
+   ```
+5. **Prüfen:**
+   ```
    sudo docker compose exec -T server python -c "import urllib.request as u; print(u.urlopen('http://localhost:8000/health/ready').read().decode())"
-   sudo docker compose exec -T server alembic current
+   sudo docker compose exec -T server sh -c 'GARAGE16_DB_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" alembic current'
    ```
-   Erwartet: `"status":"ready"`, `"version":"1.0.9"` und `0026 (head)`.
-   Danach rechnet der Server im Hintergrund die Kennzahlen aller Runden einmal neu (Vergleichswerte für die neue Prüfung). Die Seite läuft
-   normal weiter, keine Runde wird neu bewertet.
-5. **Backup-Aufgabe** im DSM-Aufgabenplaner auf den neuen Ordner umstellen und einmal ausführen. Erst das neue Skript meldet dem Server Erfolg oder
-   Fehler. Ohne diesen Schritt kommt nach 36 Stunden die Meldung „kein Backup gemeldet“.
-6. **Alarm testen** (nur mit Webhook aus Schritt 3):
+   Erwartet: `"status":"ready"`, `"version":"1.1.0"` und `0031 (head)`. Ohne den Teil `GARAGE16_DB_URL=…` sieht `alembic` eine leere Ersatz-Datenbank und
+   zeigt keine Nummer.
+6. **Backup-Aufgabe** im DSM-Aufgabenplaner auf den neuen Ordner umstellen und einmal ausführen.
+7. **Referenzzeiten:** etwa 2 Minuten nach dem Start:
    ```
-   sudo docker compose exec -T server python -m server.ops.alerts --test
+   sudo docker compose logs server | grep "Reference times of" | tail -3
    ```
-7. **Grenze der Rundenzeit messen** (ändert nichts); danach wird die Grenze endgültig festgelegt. Erst starten, wenn die erste Zeile
-   `Lap figures up to date` zeigt:
-   ```
-   sudo docker compose logs server | grep -i "figures" | tail -3
-   sudo docker compose exec -T server python -m server.ops.check_lap_integrity --compare
-   ```
-   Andere Grenze: `GARAGE16_LAP_TIME_TOLERANCE_S=0.8` in die `.env`, dann `sudo docker compose --profile tunnel up -d server`.
-8. **GitHub** (erst nach der NAS, sonst fehlen der neuen Website Suche und Zahlen): Vorgehen in Kapitel 11, Schritt 2. Actions → **ci** und
-   **client-windows** müssen grün werden.
-9. **Client:** Checkliste in `docs/CLIENT_BUILD.md` („Zusätzlich ab 1.0.9“), dann `git tag client-v1.0.9` und `git push origin client-v1.0.9`. Bis das
-   Release fertig ist, sehen Fahrer schon den Hinweis auf 1.0.9.
-10. **Bot-Link prüfen:** auf der Website `/discord` öffnen und den Knopf einmal anklicken: Es muss der Garage16-Bot erscheinen.
+   Erwartet: „… stored …“. „not updated“ nennt den Grund; der nächste Versuch kommt von selbst nach 6 Stunden. Die Website läuft auch ohne diese Zeiten.
+8. **Warteschlange aufräumen:** Kapitel 12.
+9. **GitHub und Client:** Kapitel 11.
 
-**Rückweg:**
+**Rückweg** (vorher ein Backup im neuen Ordner):
 ```
 cd "$NEU"
-sudo docker compose exec -T server alembic downgrade 0025
+sudo docker compose exec -T server sh -c 'GARAGE16_DB_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" alembic downgrade 0026'
 sudo docker compose --profile tunnel down
-cd "$ALT" && sudo docker compose --profile tunnel up -d
+cd "$ALT" && sudo docker compose --profile tunnel up -d --build
 ```
-Runden der Klasse „LMP2“ bekommen ihren alten Namen zurück, sonst geht nichts verloren. Danach die Backup-Aufgabe wieder auf den alten Ordner stellen.
+Das `--build` ist nötig: Beide Ordner benutzen dieselben Image-Namen, ohne neues Bauen startet der alte Ordner den neuen Server. Läuft der neue Server gar nicht
+erst, ersetzt dieser Befehl den zweiten (die Datenbank muss laufen):
+```
+sudo docker compose run --rm -T --no-deps --entrypoint sh server -c 'GARAGE16_DB_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" alembic downgrade 0026'
+```
+Verloren gehen: verknüpfte Anmeldungen, Referenzrunden, LMU-Version und Herkunft der Zeit je Runde. Die Ohne-Speed-Zeiten holt ein späteres Update neu. **Fahrer
+ohne Passwort kommen danach nicht mehr auf die Website**, sie müssen vorher unter Konto → Sicherheit eins festlegen. Runden und PCs bleiben. „Nicht gewertete“
+Runden zählen in V1.0.9 wieder mit, eine Bestzeit ist nicht darunter. Danach die Backup-Aufgabe zurückstellen.
 
 ### 8.3 Ältere Updates
 
+V1.0.9 brauchst du nicht als Zwischenschritt. Zurück von V1.0.9 auf V1.0.8: wie der Rückweg in 8.2, aber mit `alembic downgrade 0025`.
+
 Die Anleitungen für ältere Versionen (mit den damaligen Rückwegen) stehen unverändert in `docs/archive/`:
-V1.0.8 und V1.0.7 in `docs/archive/UPDATES_V1_0_8.md`, V1.0.6 in `docs/archive/UPDATES_V1_0_6.md`, V1.0.5 in
+V1.0.9 in `docs/archive/UPDATES_V1_0_9.md`, V1.0.8 und V1.0.7 in `docs/archive/UPDATES_V1_0_8.md`, V1.0.6 in `docs/archive/UPDATES_V1_0_6.md`, V1.0.5 in
 `docs/archive/UPDATES_V1_0_5.md`, V1.0.4 in `docs/archive/UPDATES_V1_0_4.md`, V1.0.3 und V1.0.3.1 in `docs/archive/UPDATES_V1_0_3.md`,
 V1.0.2 in `docs/archive/UPDATES_V1_0_2.md`, V1.0.1 in `docs/archive/UPDATES_V1_0_1.md`, V0.9 bis V1.0 in
 `docs/archive/UPDATES_V0_9_BIS_V1_0.md`.
@@ -543,31 +544,32 @@ Die Download-Knöpfe der Website laden
    trycloudflare-Adresse. **Ändert sich die Quick-Tunnel-Adresse, hier mitändern** und einen neuen
    Client bauen (`docs/RUNBOOKS.md`). Ohne die Variable wird `https://garage16.de` eingebacken.
 2. **Code hochladen** (Git-Arbeitskopie auf dem PC, `C:\Users\Moritz\Documents\Programmieren\garage16-lmu`).
-   Erst **alles außer `.git` löschen**, dann den Inhalt von `Garage16 - LMU` aus der ZIP
-   hineinkopieren — sonst bleiben Dateien liegen, die die neue Version verschoben oder gelöscht hat
-   (V1.0.1 hat z. B. Doku nach `docs/archive/` verschoben). PowerShell, im Ordner der Arbeitskopie:
+   Erst die alten Dateien entfernen, dann den Inhalt von `Garage16 - LMU` aus der ZIP hineinkopieren — sonst bleiben Dateien liegen, die die neue Version
+   verschoben oder gelöscht hat. Die zweite Zeile löscht nur, was zum Repository gehört, und tut in einem falschen Ordner nichts. PowerShell, im Ordner der Arbeitskopie:
    ```
-   Get-ChildItem -Force | Where-Object { $_.Name -ne ".git" } | Remove-Item -Recurse -Force
+   git pull --ff-only
+   git ls-files | ForEach-Object { Remove-Item -LiteralPath $_ -Force }
    # … jetzt den Inhalt von "Garage16 - LMU" aus der ZIP hierher kopieren …
-   git status
    git add -A
-   git commit -m "Garage16 V1.0.1"
+   git status
+   git commit -m "Garage16 V1.1.0"
    git push origin main
    ```
-   Actions → **ci** muss grün werden (ca. 15–40 Minuten).
+   Actions → **ci** muss grün werden (ca. 15–40 Minuten), bei Änderungen am Client auch **client-windows**.
+   Mit V1.1.0 laufen beide zum ersten Mal mit neuen Hauptversionen der GitHub Actions; scheitert ein Schritt „Set up job“ oder `actions/…`, liegt es daran.
 3. **Release bauen lassen:**
    ```
-   git tag client-v1.0.1
-   git push origin client-v1.0.1
+   git tag client-v1.1.0
+   git push origin client-v1.1.0
    ```
    Actions → **build-client**: erst die komplette Testsuite, dann beide Windows-Pakete, dann das
-   Release „Garage16 client 1.0.1“ mit zwei Installern, zwei ZIPs und `SHA256SUMS.txt`.
-4. **Prüfen:** Releases → „Garage16 client 1.0.1“ ist **Latest**. In einem privaten Browserfenster
+   Release „Garage16 client 1.1.0“ mit zwei Installern, zwei ZIPs und `SHA256SUMS.txt`.
+4. **Prüfen:** Releases → „Garage16 client 1.1.0“ ist **Latest**. In einem privaten Browserfenster
    `https://github.com/ry2en-X/garage16-lmu/releases/latest/download/Garage16-Client-Setup.exe`
    öffnen — der Download startet sofort. Dann auf der Website → Download beide Knöpfe testen.
 5. **Schlägt Schritt 3 fehl:** Actions → den roten Lauf öffnen, der erste rote Schritt sagt warum.
    Nach einer Korrektur den Tag neu setzen:
-   `git tag -d client-v1.0.1; git push origin :refs/tags/client-v1.0.1`, dann Schritt 3 wiederholen.
+   `git tag -d client-v1.1.0; git push origin :refs/tags/client-v1.1.0`, dann Schritt 3 wiederholen.
 
 Nie eine `.env` hochladen: `git log --all --oneline -- .env` muss leer sein (`.gitignore` schließt
 sie aus).
@@ -593,6 +595,11 @@ vergleichen (Linie, Bremspunkte, Tempo plausibel? Datenqualität-Kachel grün?).
 Grund. Die Runde ist in der Zwischenzeit sichtbar und analysierbar, nur nicht in den Bestenlisten.
 Die erste Runde überhaupt auf einer Strecke/einem Auto wird nie zurückgehalten, langsamere Runden
 neuer Fahrer auch nicht. `GARAGE16_NEW_DRIVER_REVIEW_LAPS=0` schaltet die Regel ab.
+
+**Warteschlange aufräumen (V1.1):** Runden, die nur die Strecke verlassen haben und langsamer sind als die eigene Bestzeit (gleiches Auto, gleiche Klasse),
+kommen nicht mehr in die Prüfung, sondern gelten als „nicht gewertet“. Für Runden, die schon warten: Karte **„Warteschlange aufräumen“** → **„Diese Runden zeigen“**
+(ändert nichts) → Liste ansehen → **„… Runden auf ‚nicht gewertet‘ setzen“**. Runden mit einem Verdacht (Zeit, Kopie, Fahrzeugwerte) bleiben immer. Jede geänderte
+Runde steht im Protokoll. Fällt später die Bestzeit weg, kommen die schnelleren davon von selbst in die Prüfung.
 
 ## 13. Alarm: Störungen in Discord melden (V1.0.9)
 
@@ -644,3 +651,49 @@ Das kann die NAS nicht selbst melden. Dafür gibt es kostenlose Dienste, die von
    **fehlt**. So fällt auch auf, wenn der Server läuft, aber die Datenbank nicht.
 3. Als Benachrichtigung die eigene E-Mail-Adresse oder die App auswählen.
 4. Testen: `sudo docker compose stop server`, auf die Meldung warten, dann `sudo docker compose start server`.
+
+## 14. Anmeldung mit Google, Discord und Steam (V1.1)
+
+Alles freiwillig, jeder Dienst für sich. Ohne Werte bleibt die Anmeldung wie bisher. Die Geheimnisse gehören nur in die `.env`.
+
+**Vorher prüfen:** `GARAGE16_FRONTEND_URL` ist genau `https://garage16.de` (ohne `/` am Ende), daraus entstehen die Rücksprungadressen. Der E-Mail-Versand läuft
+(Kapitel 7), neue Steam-Fahrer brauchen einen Code per Mail.
+
+### Google
+
+1. [Google Cloud Console](https://console.cloud.google.com) → oben die Projektauswahl → neues Projekt, z. B. „Garage16“.
+2. **Google Auth Platform** öffnen (`https://console.cloud.google.com/auth/overview`) und einrichten: App-Name „Garage16“, eigene E-Mail als Support- und
+   Kontaktadresse, Zielgruppe **Extern (External)**. Kein Logo hochladen, sonst kann Google eine Prüfung verlangen.
+3. **Zielgruppe (Audience)** → **App veröffentlichen (Publish app)**. Der Status muss „In Produktion“ (In production) sein, „Test“ ist nur für Testnutzer gedacht.
+4. **Clients** → **Client erstellen (Create client)** → Typ **Webanwendung (Web application)** → autorisierte Weiterleitungs-URI, genau so:
+   ```
+   https://garage16.de/api/v1/auth/google/callback
+   ```
+5. Client-ID und Client-Secret **sofort** in die `.env` übernehmen. Google zeigt das Secret nur dieses eine Mal ganz. Verloren? Beim Client ein neues anlegen.
+
+Änderungen bei Google wirken nach 5 Minuten bis einigen Stunden. Einen Client, den sechs Monate niemand nutzt, löscht Google nach einer Warnung per Mail.
+
+### Discord
+
+1. [Discord Developer Portal](https://discord.com/developers/applications) → die **vorhandene** App des Bots (ID `1553075955101208596`) → **OAuth2**.
+2. Unter **Redirects** eintragen und speichern:
+   ```
+   https://garage16.de/api/v1/auth/discord/callback
+   ```
+3. Client-ID kopieren; Client-Secret über **Reset Secret** erzeugen. Das Secret ist nicht der Bot-Token: Auf der Seite „Bot“ nichts zurücksetzen.
+
+### Steam
+
+Kein Schlüssel und keine Adresse nötig. Die Uhr der NAS muss stimmen (DSM → Systemsteuerung → Regionale Optionen → Zeit, mit Zeitserver abgleichen).
+
+### Eintragen und prüfen
+
+1. In der `.env` mit einem Editor ergänzen, den Wert direkt hinter das `=`, ohne Leerzeichen: `GARAGE16_GOOGLE_CLIENT_ID`, `GARAGE16_GOOGLE_CLIENT_SECRET`,
+   `GARAGE16_DISCORD_CLIENT_ID`, `GARAGE16_DISCORD_CLIENT_SECRET`, `GARAGE16_STEAM_LOGIN=1`.
+2. `sudo docker compose --profile tunnel up -d server`
+3. `https://garage16.de/api/v1/auth/providers` im Browser öffnen: Dort stehen genau die eingerichteten Dienste. Fehlt einer, fehlt eine seiner beiden Zeilen:
+   `sudo docker compose logs server | grep "is not offered"`.
+4. Jeden Dienst einmal ausprobieren. Meldet Google oder Discord eine falsche Weiterleitung (`redirect_uri`), ist die Adresse dort nicht genau wie oben eingetragen.
+
+**Ausschalten:** die Zeilen leeren, dann Schritt 2. Verknüpfungen bleiben gespeichert. Fahrer, die nur diesen Dienst haben, holen sich über „Passwort vergessen?“
+ein Passwort.

@@ -43,17 +43,20 @@ def _now_naive_utc() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def create_session(db: DbSession, driver: Driver, *, user_agent: Optional[str] = None) -> str:
+def create_session(db: DbSession, driver: Driver, *, user_agent: Optional[str] = None, proven: bool = False) -> str:
     """Creates a new session row for `driver` and returns the RAW token
     (never stored — only its hash is). Caller is responsible for setting
     this as the session cookie; this function has no knowledge of
     HTTP/cookies at all, so it stays trivially testable without a
-    request/response cycle."""
+    request/response cycle. `proven` (V1.1): the driver just entered his password or came
+    back from a sign-in service (Session.reauth_at)."""
     raw_token = generate_token()
+    now = _now_naive_utc()
     db.add(Session(
         session_token_hash=hash_token(raw_token),
         driver_id=driver.id,
-        expires_at=_now_naive_utc() + SESSION_LIFETIME,
+        expires_at=now + SESSION_LIFETIME,
+        reauth_at=now if proven else None,
         user_agent=(user_agent or "")[:255] or None,
     ))
     return raw_token

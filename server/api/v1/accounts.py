@@ -37,6 +37,7 @@ from fastapi import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from server.accounts import identities
 from server.accounts.auth import get_current_driver
 from server.accounts.email_provider import get_email_provider
 from server.accounts.names import (
@@ -47,7 +48,9 @@ from server.accounts.names import (
     name_taken,
 )
 from server.accounts.password_security import (
+    end_confirmation_links,
     end_other_access,
+    linked_services,
     lock_driver,
     send_password_changed_mail,
 )
@@ -80,7 +83,7 @@ from server.core.models import (
     EmailVerificationToken,
     PasswordResetToken,
 )
-from server.core.rate_limit import count_key, key_blocked, limit_key, rate_limit
+from server.core.rate_limit import clear_key, count_key, key_blocked, limit_key, rate_limit
 from server.core.security import (
     generate_secret,
     generate_token,
@@ -124,10 +127,13 @@ def _send_verification_email(db: Session, driver: Driver, email: str) -> None:
         to=email,
         subject="Garage16 — verify your email",
         body=(
-            f"Confirm this email address for your Garage16 driver account.\n\n"
+            f"Confirm this email address for the Garage16 driver account \"{driver.display_name}\".\n\n"
+            f"Only confirm if you made this account yourself. Otherwise somebody else used your address: ignore this email.\n\n"
             f"Verify: {verify_link}\n\n"
             f"This link expires in {int(EMAIL_VERIFICATION_TOKEN_LIFETIME.total_seconds() // 3600)} "
-            f"hours. If you didn't request this, you can ignore this email."
+            f"hours.\n\n---\n\n"
+            f"Bestätige diese E-Mail-Adresse für das Garage16-Konto „{driver.display_name}“ mit dem Link oben. Bestätige nur, wenn du "
+            f"dieses Konto selbst angelegt hast. Sonst hat jemand anderes deine Adresse benutzt: Ignoriere diese E-Mail.\n"
         ),
     )
 
@@ -369,6 +375,10 @@ def _desktop_refusal(code: str, message: str) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, {"code": code, "message": message})
 
 
+def clean_device_name(name: Optional[str]) -> str:
+    return " ".join("".join(ch for ch in (name or "") if ch.isprintable()).split())[:80] or "PC"
+
+
 def _issue_device_token(db: Session, driver: Driver, name: Optional[str]) -> str:
     """A new token for this PC (models.DeviceToken). More than GARAGE16_MAX_DEVICES connected:
     the PC used longest ago is disconnected."""
@@ -380,7 +390,7 @@ def _issue_device_token(db: Session, driver: Driver, name: Optional[str]) -> str
     while len(active) >= settings.max_devices:
         oldest = active.pop(0)
         oldest.revoked_at = now
-    cleaned = " ".join("".join(ch for ch in (name or "") if ch.isprintable()).split())[:80] or "PC"
+    cleaned = clean_device_name(name)
     token = generate_token()
     db.add(DeviceToken(driver_id=driver.id, token_hash=hash_token(token), name=cleaned,
                        created_at=now, last_used_at=now))
@@ -392,6 +402,7 @@ def _issue_device_token(db: Session, driver: Driver, name: Optional[str]) -> str
 def desktop_login(
     body: DesktopLoginRequest,
     response: Response,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("login")),
 ) -> DesktopLoginResponse:
@@ -426,6 +437,7 @@ def desktop_login(
         db.add(driver)
         db.commit()
     token = _issue_device_token(db, driver, body.device_name)
+    background.add_task(identities.send_new_pc_mail, driver.id, driver.email, clean_device_name(body.device_name))   # V1.1
     response.headers["Cache-Control"] = "no-store"
     return DesktopLoginResponse(
         driver_id=driver.id,
@@ -603,8 +615,10 @@ def set_password(
         # not a first-time setup. Require proof of the CURRENT password so
         # someone who merely stole a bearer token can't lock the real
         # owner out by attaching their own email/password over it.
-        if not body.current_password or not verify_password(body.current_password, driver.password_hash):
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Current password is incorrect.")
+        identities.check_password(driver, body.current_password)
+    else:
+        # V1.1: signs in with a service so far: a new sign-in there takes the place of the current password
+        identities.require_proof(db, driver, session_cookie)
 
     try:
         validate_password_strength(body.new_password)
@@ -630,11 +644,15 @@ def set_password(
         driver.email_verified = False
         driver.email_verified_at = None
     db.add(driver)
-    if had_password:
+    services = linked_services(db, driver.id)
+    # V1.1: also without a password before: a reset link or code may be on its way to the earlier address
+    if had_password or services or (email_changed and old_email):
         end_other_access(db, driver.id, keep_session=session_cookie)
+    if email_changed:
+        end_confirmation_links(db, driver.id)
     db.commit()
-    if had_password:
-        background.add_task(send_password_changed_mail, driver.id, old_email, email if email_changed else None)
+    if had_password or services:
+        background.add_task(send_password_changed_mail, driver.id, old_email, email if email_changed else None, services)
     if email_changed:
         _send_verification_email(db, driver, email)
         db.commit()
@@ -737,8 +755,7 @@ def change_password(
             status.HTTP_400_BAD_REQUEST,
             "No password set on this account yet — use POST /accounts/set-password first.",
         )
-    if not verify_password(body.current_password, driver.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Current password is incorrect.")
+    identities.check_password(driver, body.current_password)
     try:
         validate_password_strength(body.new_password)
     except ValueError as exc:
@@ -747,8 +764,9 @@ def change_password(
     driver.password_hash = hash_password(body.new_password)
     db.add(driver)
     end_other_access(db, driver.id, keep_session=session_cookie)
+    services = linked_services(db, driver.id)
     db.commit()
-    background.add_task(send_password_changed_mail, driver.id, driver.email)
+    background.add_task(send_password_changed_mail, driver.id, driver.email, None, services)
     return StatusResponse()
 
 
@@ -767,15 +785,24 @@ def request_password_reset(
     limit_key("email_to_address", email)
     driver = db.query(Driver).filter(Driver.email == email).one_or_none()
 
-    if driver is not None and driver.password_hash is not None:
+    # V1.1: also without a password when the driver signs in with a service: his way back in when he loses that account
+    # or the operator switches the service off
+    if driver is not None and (driver.password_hash is not None or (driver.email_verified and linked_services(db, driver.id))):
         token = generate_token()
         db.add(PasswordResetToken(
             token_hash=hash_token(token),
             driver_id=driver.id,
+            email=email,
             expires_at=datetime.now(timezone.utc) + PASSWORD_RESET_TOKEN_LIFETIME,
         ))
         db.commit()
 
+        # V1.1: said before it happens (confirm_password_reset)
+        unconfirmed = "" if driver.email_verified else (
+            "\n\nThis address was never confirmed for the account. So the link also ends everything that opened it so far: linked "
+            "sign-in services, the Discord bot, connected PCs and AI keys. You connect your PCs again afterwards.\n"
+            "Diese Adresse wurde für das Konto nie bestätigt. Der Link beendet deshalb auch alle bisherigen Zugänge: verknüpfte "
+            "Anmelde-Dienste, Discord-Bot, verbundene PCs und KI-Schlüssel. Deine PCs verbindest du danach neu.")
         reset_link = f"{settings.site_url()}/#/reset-password?token={token}"
         get_email_provider().send(
             to=email,
@@ -786,7 +813,7 @@ def request_password_reset(
                 f"Reset your password: {reset_link}\n\n"
                 f"This link expires in {int(PASSWORD_RESET_TOKEN_LIFETIME.total_seconds() // 60)} "
                 f"minutes and can only be used once. If you didn't request this, "
-                f"you can ignore this email — your password hasn't changed."
+                f"you can ignore this email — your password hasn't changed.{unconfirmed}"
             ),
         )
     # else: silently do nothing — see docstring above for why.
@@ -826,6 +853,7 @@ def confirm_password_reset(
         reset_token is None
         or reset_token.used_at is not None
         or reset_token.expires_at <= now
+        or (reset_token.email is not None and (driver is None or driver.email != reset_token.email))
     ):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset token.")
 
@@ -839,21 +867,33 @@ def confirm_password_reset(
         # used — the token is simply no longer redeemable.
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid or expired reset token.")
 
-    driver.password_hash = hash_password(body.new_password)
+    new_hash = hash_password(body.new_password)
     reset_token.used_at = now
-    db.add(driver)
     db.add(reset_token)
     db.flush()                       # used_at first: the link just used counts as used, not as ended
-    end_other_access(db, driver.id)
+    # V1.1: nobody ever confirmed the address of this account, so somebody else may have made it. The link proves whose
+    # mailbox it is: like the emailed code, it ends every way in so far
+    unproven = reset_token.email is not None and not driver.email_verified
+    if unproven:
+        identities.end_unproven_access(db, driver)
+    else:
+        end_other_access(db, driver.id)
+        if body.end_all_access:
+            identities.end_all_access(db, driver)
+    driver.password_hash = new_hash
+    db.add(driver)
+    services = linked_services(db, driver.id)
     db.commit()
-    background.add_task(send_password_changed_mail, driver.id, driver.email)
-    # Deliberately does NOT touch driver.token_hash/client_secret — those
+    background.add_task(send_password_changed_mail, driver.id, driver.email, None, services, unproven or body.end_all_access)
+    # whoever tried the old password must not keep the owner from using the new one
+    clear_key("login_account", driver.email or "")
+    # Without end_all_access it does NOT touch driver.token_hash/client_secret — those
     # are a separate credential domain (desktop client auth, see
     # security.py's module docstring) from the web password. Resetting a
     # forgotten web password shouldn't silently disconnect a working
     # desktop client. If the reset was needed because of a full account
-    # compromise, POST /accounts/revoke is the explicit tool for that.
-    return StatusResponse()
+    # compromise, the driver ticks the box for it on the page.
+    return StatusResponse(status="all_access_ended" if unproven else "ok")
 
 
 # --- Discord account link -------------------------------------
