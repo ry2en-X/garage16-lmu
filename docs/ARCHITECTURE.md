@@ -11,7 +11,7 @@ that someone who has never seen the project can run, change and repair it.
  │ Le Mans Ultimate          │                  │  caddy (reverse proxy; web/ only without Pages)      │
  │   shared memory           │                  │     │  X-Forwarded-For rewritten / appended          │
  │        │ 60 Hz            │   HTTPS          │     ▼                                                │
- │ Desktop client (1.1.0)    │ ───────────────▶ │  server (FastAPI, uvicorn, 1 worker)                 │
+ │ Desktop client (1.1.1.1)  │ ───────────────▶ │  server (FastAPI, uvicorn, 1 worker)                 │
  │  reader → recorder →      │  upload: signed  │     │ SQL                  │ files                   │
  │  lap file (parquet) →     │  envelope + file │     ▼                      ▼                         │
  │  uploader (retries)       │                  │  db (PostgreSQL 16)    telemetry_data volume         │

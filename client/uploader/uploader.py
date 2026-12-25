@@ -50,7 +50,7 @@ from client.api_paths import fall_back, url_for
 
 logger = logging.getLogger("garage16.uploader")
 
-CLIENT_VERSION = "1.1.0"
+CLIENT_VERSION = "1.1.1.1"
 DEFAULT_BACKEND_URL = "https://api.example-lmu-garage.invalid"  # placeholder, replace with real backend
 UPLOAD_ENDPOINT = "/api/v1/laps/upload"   # V1.0.2; servers before 1.0.2: /telemetry/upload (client/api_paths.py)
 MAX_RETRIES = 5

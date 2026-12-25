@@ -1,5 +1,15 @@
 # Changelog
 
+## V1.1.1.1 — quick fix: overlays not showing up when pressing Shift + F8
+
+Server and desktop client `1.1.1.1` (`LATEST_CLIENT_VERSION` 1.1.1.1). Only the client changes, the server just announces it. No migration, no new
+`.env` line, the terms stay as they are.
+
+- **Shift + F8 seemed to do nothing in the pits, in the menu and without LMU.** The overlays have nothing to say there and stay away, so the key
+  only switched something nobody could see. Pressed once, it even kept them hidden on track. Now it shows the chosen overlays there with an
+  example, marked "Example". On track the real values take over by themselves. A second press hides them.
+- Pressing Shift + F8 while arranging the overlays no longer hides them afterwards.
+
 ## V1.1.1 — a window after every update, privacy policy matches our instance, ended sign-ins go after 30 days
 
 Server `1.1.1`, desktop client unchanged at `1.1.0`. No migration, no new `.env` line. **`TERMS_VERSION` 2026-12-25.2:** everybody accepts the

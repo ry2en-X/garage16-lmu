@@ -352,6 +352,43 @@ def test_windows_come_and_go_with_what_can_be_said(tmp_path):
     """)
 
 
+def test_shift_f8_shows_the_overlays_while_the_car_stands_in_the_pits(tmp_path):
+    """V1.1.1.1: in the garage the overlays have nothing to say, and the key only switched something nobody could see:
+    pressed there once, the overlays stayed away on track, too."""
+    run_window(tmp_path, PROCESS + """
+        from client.overlays.shared import PITS
+        overlays.loader.loaded = Loaded(None, moment.references, "ready")
+        press = lambda: overlays.hotkeys.pressed.put(1)
+        shown = lambda: (alpha("delta"), alpha("inputs"))
+        step(hidden=PITS); assert shown() == (0.0, 0.0), "nobody asked for them"
+        press(); step(hidden=PITS)
+        assert shown() == (0.9, 0.9), "the key shows them"
+        window = overlays.windows["delta"]
+        tag = [window.canvas.itemcget(item, "text") for item in window.canvas.find_withtag("example") if window.canvas.type(item) == "text"]
+        assert tag == ["Example"], "made-up numbers say so"
+        assert not overlays.editing and not window.editing
+        step(hidden=PITS); assert shown() == (0.9, 0.9)
+        step()                                                          # out of the pits: the real thing, without another key
+        assert shown() == (0.9, 0.9) and not window.canvas.find_withtag("example")
+        assert overlays.hidden is False
+        step(hidden=PITS); assert shown() == (0.0, 0.0), "back in the pits as always"
+
+        press(); step(hidden=PITS); press(); step(hidden=PITS)
+        assert shown() == (0.0, 0.0), "the second press hides them"
+        step(); assert shown() == (0.0, 0.0), "and they stay hidden on track"
+        press(); step(); assert shown() == (0.9, 0.9)
+
+        step(late=True, drive=False); press(); step(late=True, drive=False)
+        assert shown() == (0.9, 0.9), "also while LMU stands still or is closed"
+
+        overlays.hotkeys.pressed.put(2); step(drive=False); press(); step(drive=False)
+        assert overlays.editing and shown() == (1.0, 1.0) and not window.canvas.find_withtag("example")
+        overlays.hotkeys.pressed.put(2); step()
+        assert shown() == (0.9, 0.9), "the key in edit mode does not hide them afterwards"
+        print("WINDOW-OK")
+    """)
+
+
 def test_moving_resizing_and_a_screen_that_is_gone(tmp_path):
     run_window(tmp_path, PROCESS + """
         layout = folder / "overlays_layout.json"

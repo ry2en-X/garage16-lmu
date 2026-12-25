@@ -25,7 +25,7 @@ def is_client_outdated(client_version: str, min_client_version: str) -> bool:
 FULL_DATA_CLIENT_VERSION = "0.9.0"
 # The desktop client released together with this server — GET /health reports it so an
 # older client can say "a new version is available" (GARAGE16_LATEST_CLIENT_VERSION overrides).
-LATEST_CLIENT_VERSION = "1.1.0"
+LATEST_CLIENT_VERSION = "1.1.1.1"
 
 
 def data_level_for_client_version(client_version) -> str:

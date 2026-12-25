@@ -26,7 +26,7 @@ class OverlayWindow:
         self.key, self.kind = overlay.key, overlay
         self._root, self._look, self._saved, self._opacity = root, look, saved, opacity
         self._on_placed, self._on_done = on_placed, on_done
-        self.editing = False
+        self.editing = self._example = False
         self._visible: Optional[bool] = None
         self._drag: Optional[tuple] = None
         self.window = tk.Toplevel(root, takefocus=0)
@@ -75,6 +75,8 @@ class OverlayWindow:
             self.overlay.resize(width, height)
             if self.editing:
                 self._frame()
+            elif self._example:
+                self._label_example()
 
     def move_back(self, saved: Optional[dict]) -> None:
         """After a reset, or when the screens changed."""
@@ -94,7 +96,11 @@ class OverlayWindow:
             self.window.attributes("-alpha", (1.0 if self.editing else self._opacity / 100.0) if visible else 0.0)
             windows.set_click_through(self.window, not self.editing)  # Tk may have written the window's style anew
 
-    def draw(self, view) -> None:
+    def draw(self, view, example: bool = False) -> None:
+        """`example`: the view is a made-up one, and the window says so."""
+        if example != self._example:
+            self._example = example
+            self._label_example()
         try:
             visible = bool(self.overlay.draw(view))
         except Exception:  # noqa: BLE001 — one broken overlay does not take the others with it
@@ -111,7 +117,8 @@ class OverlayWindow:
     # ------------------------------------------------------------------ edit mode
 
     def set_editing(self, on: bool) -> None:
-        self.editing, self._drag = on, None
+        self.editing, self._drag, self._example = on, None, False
+        self._label_example()
         self.canvas.delete("frame")
         self.canvas.configure(cursor="fleur" if on else "")
         if on:
@@ -130,6 +137,14 @@ class OverlayWindow:
             box = self.canvas.bbox(item)
             self.canvas.tag_lower(self.canvas.create_rectangle(box[0] - 3, box[1] - 1, box[2] + 3, box[3] + 1, fill=p.text, width=0, tags=tags), item)
         self.canvas.tag_bind("done", "<ButtonRelease-1>", lambda _e: self._on_done())
+
+    def _label_example(self) -> None:
+        self.canvas.delete("example")
+        if self._example:
+            p, font = self._look.palette, self._look.font("body", 12 * self.scale)
+            item = self.canvas.create_text(4, 4, text=t("Example"), anchor="nw", fill=p.bg, font=font, tags="example")
+            box = self.canvas.bbox(item)
+            self.canvas.tag_lower(self.canvas.create_rectangle(box[0] - 3, box[1] - 1, box[2] + 3, box[3] + 1, fill=p.text, width=0, tags="example"), item)
 
     def _press(self, event) -> None:
         if not self.editing:

@@ -9,6 +9,20 @@
 //   points   kind "new" | "better" | "fixed"; `window: true` = shown in the window, at most five per version
 export const WHATS_NEW = [
   {
+    version: "1.1.1.1",
+    date: "2026-12-25",
+    title: { en: "Quick fix: overlays not showing up", de: "Schnelle Korrektur: Overlays blieben unsichtbar" },
+    summary: {
+      en: "In the desktop client, Shift + F8 now also shows the overlays in the pits and in the menu.",
+      de: "Im Client zeigt Umschalt + F8 die Overlays jetzt auch in der Box und im Menü.",
+    },
+    points: [
+      { kind: "fixed", window: true,
+        en: "Shift + F8 now also shows the overlays in the pits and in the menu, with an example. You need desktop client 1.1.1.1.",
+        de: "Umschalt + F8 zeigt die Overlays jetzt auch in der Box und im Menü, mit einem Beispiel. Dafür brauchst du Client 1.1.1.1." },
+    ],
+  },
+  {
     version: "1.1.1",
     date: "2026-12-25",
     title: { en: "Updates at a glance", de: "Updates auf einen Blick" },

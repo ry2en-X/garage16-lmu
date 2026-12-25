@@ -458,6 +458,7 @@ DE = {
     "Switch automatically": "Automatisch umschalten",
     "Training": "Training",
     "Preview": "Vorschau",
+    "Example": "Beispiel",
     "Switched off": "Ausgeschaltet",
     "Running": "Läuft",
     "Starting again …": "Startet neu …",

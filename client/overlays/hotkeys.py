@@ -1,6 +1,6 @@
 """hotkeys.py — two keys that work while the game is in front (Windows only, RegisterHotKey).
 
-    Shift + F8   show or hide all overlays
+    Shift + F8   show or hide all overlays (in the pits and the menu with an example, process.py)
     Shift + F9   edit mode: move and resize
 
 The game sees the keys as well, so they must mean nothing there. LMU's standard keys use Ctrl (clutch), Alt (gear) and F12
