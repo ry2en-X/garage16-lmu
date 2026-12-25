@@ -17,6 +17,7 @@ globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
 globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
 dom.window.GARAGE16_API_BASE_URL = "";
 localStorage.setItem("garage16_language", "en");
+localStorage.setItem("garage16_seen_version", "9999");   // V1.1.1: no "New in Garage16" window here
 
 const escaped = [];
 process.on("unhandledRejection", (e) => escaped.push(e));

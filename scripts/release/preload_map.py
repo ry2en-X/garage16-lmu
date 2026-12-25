@@ -23,7 +23,7 @@ JS = ROOT / "web" / "js"
 TARGET = JS / "core" / "preload_map.js"
 # static imports / re-exports with a relative specifier (dynamic import("...") is deliberately not matched)
 STATIC = re.compile(r'''(?:^|[;\n])\s*(?:import|export)\b[^'"`;]*?\bfrom\s*["'](\.{1,2}/[^"']+)["']|(?:^|[;\n])\s*import\s*["'](\.{1,2}/[^"']+)["']''')
-ROUTE = re.compile(r'name:\s*"(\w+)"[^\n]*?mod\("([^"]+)"')
+ROUTE = re.compile(r'name:\s*"([\w-]+)"[^\n]*?mod\("([^"]+)"')
 # modules every page needs anyway are left out: they are already loading. Since V1.0.5 main.js loads
 # the router with a dynamic import (after the German texts), so the router's closure is named here too.
 BASE = ("main.js", "core/router.js")
@@ -74,7 +74,8 @@ def render() -> str:
     ]
     for name, mods in sorted(compute().items()):
         body = ", ".join(f'"{m}"' for m in mods)
-        lines.append(f'  {name}: [{body}],')
+        key = name if name.isidentifier() else f'"{name}"'
+        lines.append(f'  {key}: [{body}],')
     lines.append("};")
     return "\n".join(lines) + "\n"
 

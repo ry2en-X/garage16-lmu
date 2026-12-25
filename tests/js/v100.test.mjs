@@ -13,6 +13,7 @@ Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, co
 globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
 dom.window.GARAGE16_API_BASE_URL = "";
 localStorage.setItem("garage16_language", lang);
+localStorage.setItem("garage16_seen_version", "9999");   // V1.1.1: no "New in Garage16" window here
 
 let legal = { operator: null, min_age: 16, terms_version: "2026-10-24", registration: "open" };
 let health = { status: "ok", client_download_url: "https://github.com/o/r/releases/latest/download/Garage16-Client-Setup.exe",
@@ -65,9 +66,10 @@ assert.ok(body.includes("Studio 397"), "not an official product");
 
 // privacy: every recipient, the cookie table, the 7-day access log, the age; the English page says the German one binds
 body = await go("#/legal?tab=privacy");
-for (const needle of ["Cloudflare, Inc.", "Cloudflare Pages", "GitHub, Inc.", "Google Ireland Limited", "Discord Inc.", "garage16_session", "lmu_garage_session", "garage16_language", "Art. 77", "Erika Mustermann"]) {
+for (const needle of ["Cloudflare, Inc.", "Cloudflare Tunnel", "GitHub, Inc.", "Google Ireland Limited", "Discord Inc.", "garage16_session", "lmu_garage_session", "garage16_language", "Art. 77", "Erika Mustermann"]) {
   assert.ok(body.includes(needle), `privacy policy should mention ${needle}`);
 }
+assert.ok(!body.includes("Cloudflare Pages"), "V1.1.1: the NAS serves the website");
 assert.ok(body.includes(de ? "Zugriffsprotokoll: 7 Tage" : "access log: 7 days"));
 assert.ok(body.includes(de ? "erst ab 16 Jahren" : "from the age of 16"));
 assert.equal(body.includes("German version is the binding one"), !de);

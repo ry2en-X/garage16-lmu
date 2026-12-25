@@ -64,7 +64,7 @@ export const PRIVACY = [
   },
   {
     h: "3. Where the data is",
-    blocks: ["The Garage16 server (database, telemetry files, backups) runs on a privately operated storage device (NAS) in Germany. No external hosting provider has access to the database. The pages of the website themselves (without your data) are delivered by Cloudflare, see section 9. The connection between your browser or the desktop client and the server is always encrypted with HTTPS."],
+    blocks: ["The Garage16 server (database, telemetry files, backups) runs on a privately operated storage device (NAS) in Germany. No external hosting provider has access to the database. The pages of the website come from there, too; both are reached through Cloudflare, see section 9. The connection between your browser or the desktop client and the server is always encrypted with HTTPS."],
   },
   {
     h: "4. Which data we process and why",
@@ -80,8 +80,8 @@ export const PRIVACY = [
               "sign you in; you link and unlink the services under Account → Security", "Art. 6(1)(b) GDPR", "until you unlink or delete your account"],
             ["A sign-in under way: service, user id there, the email address confirmed by the service or entered by you, name suggestion, check values (hashes) of cookie and confirmation code; for \"Sign in in the browser\" from the client also the PC's name, client version and times",
               "finish the sign-in and protect it against abuse", "Art. 6(1)(b) and (f) GDPR", "valid for 10 minutes (an unfinished new account or a link by emailed code: 30 minutes). The server removes expired entries regularly by itself, those of a PC code at the earliest a day after expiry"],
-            ["Desktop client credentials per connected PC: token (only as a hash), the PC's name (computer name), time of connecting and of last use, client version and time of the last upload; client secret encrypted", "upload and sign laps securely, point out outdated clients; you see and disconnect your PCs under Account → My PCs", "Art. 6(1)(b) GDPR", "the token is valid until you disconnect the PC or renew the credentials; the PC's entry (name, times, version) stays until you delete your account"],
-            ["Web sessions: session id (as a hash), expiry, browser identifier (user agent), time of the last repeated sign-in", "stay signed in; you see and end your sign-ins under Account → Security", "Art. 6(1)(b) GDPR", "valid until expiry (30 days), sign-out or a change of password; the expired entry stays until you delete your account"],
+            ["Desktop client credentials per connected PC: token (only as a hash), the PC's name (computer name), time of connecting and of last use, client version and time of the last upload; client secret encrypted", "upload and sign laps securely, point out outdated clients; you see and disconnect your PCs under Account → My PCs", "Art. 6(1)(b) GDPR", "the token is valid until you disconnect the PC or renew the credentials; the PC's entry (name, times, version) is deleted 30 days after you disconnect it, at the latest with your account"],
+            ["Web sessions: session id (as a hash), expiry, browser identifier (user agent), time of the last repeated sign-in", "stay signed in; you see and end your sign-ins under Account → Security", "Art. 6(1)(b) GDPR", "valid until expiry (30 days), sign-out or a change of password; the entry is deleted 30 days after the sign-in ended, at the latest with your account"],
             ["Laps, invalid ones too: track, car, class, lap and sector times, where the lap time comes from (given by LMU or measured by the client from the recording), LMU's version number, validity with reason, temperatures, statistics, client version", "leaderboards, records, analysis, driver profile, check for validity and tampering (also by comparison with other laps on the same track and in the same car)", "Art. 6(1)(b) GDPR", "until you delete your account"],
             ["Telemetry of every lap (inputs such as throttle, brake, steering; speed; position on track; car data such as tyres, suspension, temperatures) as the unchanged original file with checksum and server signature",
               "LapTime Analyzer, Stint Analyzer, lap comparison, verifiable records", "Art. 6(1)(b) GDPR", "like the lap"],
@@ -141,6 +141,7 @@ export const PRIVACY = [
             ["lmu_garage_session", "Local storage", "shows your name in the menu (no credentials)", "until sign-out"],
             ["garage16_language", "Local storage", "chosen language", "until you delete it"],
             ["garage16_theme", "Local storage", "chosen theme (dark, light)", "until you delete it"],
+            ["garage16_seen_version", "Local storage", "the version you saw last, so that \"New in Garage16\" appears only once after an update", "until you delete it"],
             ["garage16_analysis_layout", "Local storage", "your arrangement in the LapTime Analyzer", "until you delete it"],
             ["garage16_analysis_view", "Local storage", "chosen view in the LapTime Analyzer", "until you delete it"],
             ["lmu_garage_admin_token", "Session storage", "administrators only: admin access in this tab", "until the tab is closed"],
@@ -158,7 +159,7 @@ export const PRIVACY = [
         table: {
           head: ["Service", "What for", "Which data", "Legal basis"],
           rows: [
-            ["Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA", "delivers the pages of the website (Cloudflare Pages), manages the address garage16.de (DNS) and makes the server reachable from the internet (Cloudflare Tunnel) without opening the home network; protects against attacks. All traffic passes through Cloudflare, where it is decrypted and encrypted again.",
+            ["Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA", "manages the address garage16.de (DNS) and makes website and server reachable from the internet (Cloudflare Tunnel) without opening the home network; protects against attacks. All traffic passes through Cloudflare, where it is decrypted and encrypted again.",
               "all requests to the website and the server with their content, incl. IP address and browser identifier", "Art. 6(1)(f) GDPR (secure reachability)"],
             ["GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA", "hosting the desktop client's installers",
               "on download: IP address and browser identifier (Garage16 itself learns nothing of it)", "Art. 6(1)(f) GDPR"],

@@ -138,14 +138,9 @@ for (const [lang, expected] of [["en", { p: ["101.8%", "101.7%", "102.6%"], leve
   app.innerHTML = "";
   await renderWhatsNew(app);
   assert.equal(app.querySelector("h1").textContent, expected.news);
-  assert.deepEqual([...app.querySelectorAll("li")].map((li) => li.textContent), WHATS_NEW.flatMap((r) => r.points[lang]));
+  assert.equal(app.querySelector("details.update").id, WHATS_NEW[0].version);   // the whole page: v111_whats_new.test.mjs
 }
 assert.ok(refCalls() > 0);
-for (const release of WHATS_NEW) {
-  assert.ok(release.points.en.length <= 5, release.version);
-  assert.equal(release.points.de.length, release.points.en.length, release.version);
-}
-assert.equal(WHATS_NEW[0].version, "1.1.0");
 
 console.log("V110_REFERENCES-OK");
 process.exit(0);

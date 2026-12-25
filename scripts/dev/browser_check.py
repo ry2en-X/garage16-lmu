@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = [
     ("start", "/"), ("leaderboard", "/leaderboard/circuit-de-la-sarthe/hypercar"), ("circuits", "/circuits"),
-    ("download", "/download"), ("setup", "/setup"), ("discord", "/discord"), ("legal", "/impressum"), ("driver", "/driver/alex-weber"), ("drivers", "/drivers"),
+    ("download", "/download"), ("setup", "/setup"), ("discord", "/discord"), ("whats-new", "/whats-new"), ("legal", "/impressum"), ("driver", "/driver/alex-weber"), ("drivers", "/drivers"),
     ("dashboard", "/dashboard"), ("teams", "/teams"), ("laptime", "/analysis/1/vs/2"), ("stints", "/stints/lap/14"),
     ("account", "/account"), ("not-found", "/gibt-es-nicht"),
     ("training", "/training/circuit-de-la-sarthe/ferrari-499p"),   # V1.0.5: the training history
@@ -112,6 +112,7 @@ def main() -> int:
                 ctx = browser.new_context(viewport=viewport, is_mobile=size == "phone")
                 ctx.add_init_script(f"localStorage.setItem('lmu_garage_session', {json.dumps(session)});"
                                     "localStorage.setItem('garage16_language', 'en');"
+                                    "localStorage.setItem('garage16_seen_version', '9999');"   # no "New in Garage16" window
                                     f"localStorage.setItem('garage16_theme', '{theme}');")
                 page = ctx.new_page()
                 errors: list = []

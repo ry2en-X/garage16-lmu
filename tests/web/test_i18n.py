@@ -25,6 +25,7 @@ SAME_IN_BOTH_LANGUAGES = {
     "Lap ID:", "Layout", "Leaderboard", "Leaderboards →", "PBs", "Status", "System", "Team Best", "Teams",
     # The usual German statistics words
     "Median", "Trend",
+    "Version {0}",
     # V1.0.7: the theme switch, "Dunkel | Hell | Auto"
     "Auto",
     # V1.0.6: a driving session is "Session" in German too (the game's and the community's word); a sign-in is "Sitzung"

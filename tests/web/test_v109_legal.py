@@ -32,9 +32,9 @@ def test_every_key_the_website_stores_in_the_browser_is_listed():
 
 def test_the_services_named_are_the_ones_in_use():
     for lang, text in TEXTS.items():
-        for service in ("Cloudflare Pages", "Cloudflare Tunnel", "GitHub", "Gmail", "Discord", "top.gg"):
+        for service in ("Cloudflare Tunnel", "GitHub", "Gmail", "Discord", "top.gg"):
             assert service in text, (lang, service)
-        assert "ALL-INKL" not in text, lang      # the web space serves nothing since the website is on Cloudflare Pages
+        assert "ALL-INKL" not in text and "Cloudflare Pages" not in text, lang      # neither serves garage16.de (V1.1.1: measured)
 
 
 def test_the_new_functions_are_covered_in_both_languages():

@@ -1,7 +1,7 @@
 // legal/de.js — Impressum, Datenschutzerklärung, Nutzungsbedingungen, Lizenzen (V1.0), deutsch.
 //
 // Beschreibt den Betrieb unter garage16.de: Server auf einem privaten NAS in Deutschland,
-// Website über Cloudflare Pages, API über den Cloudflare Tunnel, Downloads über GitHub, optional
+// Website und API von der NAS über den Cloudflare Tunnel, Downloads über GitHub, optional
 // Discord, Anmeldung mit Google, Discord und Steam, E-Mail-Versand über Gmail. Wer Garage16 anders betreibt, muss diese Texte anpassen.
 // Name, Anschrift und E-Mail des Betreibers stehen NICHT hier, sondern in der .env des Servers
 // (GARAGE16_OPERATOR_*) und kommen über GET /legal — das Repository ist öffentlich.
@@ -87,7 +87,7 @@ export const PRIVACY = [
   {
     h: "3. Wo die Daten liegen",
     blocks: [
-      "Der Garage16-Server (Datenbank, Telemetriedateien, Sicherungen) läuft auf einem privat betriebenen Speichergerät (NAS) in Deutschland. Es gibt keinen externen Hosting-Anbieter, der Zugriff auf die Datenbank hat. Die Seiten der Website selbst (ohne deine Daten) liefert Cloudflare aus, siehe Abschnitt 9. Die Verbindung zwischen deinem Browser bzw. dem Desktop-Client und dem Server ist immer per HTTPS verschlüsselt.",
+      "Der Garage16-Server (Datenbank, Telemetriedateien, Sicherungen) läuft auf einem privat betriebenen Speichergerät (NAS) in Deutschland. Es gibt keinen externen Hosting-Anbieter, der Zugriff auf die Datenbank hat. Auch die Seiten der Website kommen von dort; erreichbar ist beides über Cloudflare, siehe Abschnitt 9. Die Verbindung zwischen deinem Browser bzw. dem Desktop-Client und dem Server ist immer per HTTPS verschlüsselt.",
     ],
   },
   {
@@ -112,11 +112,11 @@ export const PRIVACY = [
             ["Zugangsdaten des Desktop-Clients je verbundenem PC: Token (nur als Hash), Name des PCs (Computername), Zeitpunkt der Verbindung und der letzten Nutzung, Client-Version und Zeitpunkt des letzten Uploads; Client-Geheimnis verschlüsselt",
               "Runden sicher hochladen und signieren, auf veraltete Clients hinweisen; du siehst und trennst deine PCs unter Konto → Meine PCs",
               "Art. 6 Abs. 1 lit. b DSGVO",
-              "das Token gilt, bis du den PC trennst oder die Zugangsdaten erneuerst; der Eintrag zum PC (Name, Zeitpunkte, Version) bleibt, bis du dein Konto löschst"],
+              "das Token gilt, bis du den PC trennst oder die Zugangsdaten erneuerst; der Eintrag zum PC (Name, Zeitpunkte, Version) wird 30 Tage nach dem Trennen gelöscht, spätestens mit deinem Konto"],
             ["Web-Sitzungen: Sitzungskennung (als Hash), Ablaufzeit, Browser-Kennung (User-Agent), Zeitpunkt der letzten erneuten Anmeldung",
               "angemeldet bleiben; du siehst und beendest deine Anmeldungen unter Konto → Sicherheit",
               "Art. 6 Abs. 1 lit. b DSGVO",
-              "gültig bis Ablauf (30 Tage), Abmeldung oder Änderung des Passworts; der abgelaufene Eintrag bleibt, bis du dein Konto löschst"],
+              "gültig bis Ablauf (30 Tage), Abmeldung oder Änderung des Passworts; der Eintrag wird 30 Tage nach dem Ende der Anmeldung gelöscht, spätestens mit deinem Konto"],
             ["Runden, auch ungültige: Strecke, Fahrzeug, Klasse, Runden- und Sektorzeiten, Herkunft der Rundenzeit (von LMU geliefert oder vom Client aus der Aufzeichnung gemessen), Versionsnummer von LMU, Gültigkeit mit Begründung, Temperaturen, Kennzahlen, Client-Version",
               "Bestenlisten, Rekorde, Analyse, Fahrerprofil, Prüfung auf Gültigkeit und Manipulation (auch im Vergleich mit anderen Runden derselben Strecke und desselben Fahrzeugs)",
               "Art. 6 Abs. 1 lit. b DSGVO",
@@ -209,6 +209,7 @@ export const PRIVACY = [
             ["lmu_garage_session", "Local Storage", "zeigt deinen Namen im Menü (keine Zugangsdaten)", "bis zur Abmeldung"],
             ["garage16_language", "Local Storage", "gewählte Sprache", "bis du sie löschst"],
             ["garage16_theme", "Local Storage", "gewähltes Design (dunkel, hell)", "bis du sie löschst"],
+            ["garage16_seen_version", "Local Storage", "zuletzt gesehene Version, damit „Neu in Garage16“ nach einem Update nur einmal erscheint", "bis du sie löschst"],
             ["garage16_analysis_layout", "Local Storage", "deine Anordnung im LapTime Analyzer", "bis du sie löschst"],
             ["garage16_analysis_view", "Local Storage", "gewählte Ansicht im LapTime Analyzer", "bis du sie löschst"],
             ["lmu_garage_admin_token", "Session Storage", "nur für Administratoren: Admin-Zugang in diesem Tab", "bis der Tab geschlossen wird"],
@@ -227,7 +228,7 @@ export const PRIVACY = [
           head: ["Dienst", "Wofür", "Welche Daten", "Rechtsgrundlage"],
           rows: [
             ["Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA",
-              "liefert die Seiten der Website aus (Cloudflare Pages), verwaltet die Adresse garage16.de (DNS) und macht den Server aus dem Internet erreichbar (Cloudflare Tunnel), ohne dass das Heimnetz geöffnet werden muss; schützt vor Angriffen. Der gesamte Datenverkehr läuft über Cloudflare und wird dort entschlüsselt und wieder verschlüsselt.",
+              "verwaltet die Adresse garage16.de (DNS) und macht Website und Server aus dem Internet erreichbar (Cloudflare Tunnel), ohne dass das Heimnetz geöffnet werden muss; schützt vor Angriffen. Der gesamte Datenverkehr läuft über Cloudflare und wird dort entschlüsselt und wieder verschlüsselt.",
               "alle Anfragen an die Website und den Server mit ihrem Inhalt, inkl. IP-Adresse und Browser-Kennung",
               "Art. 6 Abs. 1 lit. f DSGVO (sichere Erreichbarkeit)"],
             ["GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA",

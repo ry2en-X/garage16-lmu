@@ -5,8 +5,8 @@ braucht. Die technische Referenz zu jedem Punkt (alle Einstellungen, beide Zugan
 Backups, Umzug) steht auf Englisch in `docs/DEPLOYMENT.md`; was im Störfall zu tun ist, in
 `docs/RUNBOOKS.md`.
 
-**Stand unserer Instanz:** NAS (Synology) mit Docker und PostgreSQL, Website auf Cloudflare Pages unter `https://garage16.de`, die
-API kommt über den Cloudflare Tunnel von der NAS, Gmail als Absender, tägliches Backup auf die USB-Platte
+**Stand unserer Instanz:** NAS (Synology) mit Docker und PostgreSQL, Website und API unter `https://garage16.de` kommen
+über den Cloudflare Tunnel von der NAS, Gmail als Absender, tägliches Backup auf die USB-Platte
 (`/volumeUSB2/usbshare/garage16-backups`). Projektordner je Version unter
 `/volume1/homes/Moritz/garage16/Garage16_Lmu_<Version>/Garage16 - LMU`.
 
@@ -257,7 +257,7 @@ und gehören keinem Ordner; der neue Stack übernimmt sie automatisch (gleicher 
    auf den neuen Ordner umstellen.
 7. Den alten Ordner erst löschen, wenn die neue Version ein paar Tage sauber läuft.
 
-Auf dem PC: Git-Arbeitskopie aktualisieren und — wenn es einen neuen Client gibt — einen Tag
+Der Text für das Fenster „Neu in Garage16 …“ gehört vor dem Release in `web/js/core/whats_new_data.js` (Anleitung: `docs/QUALITY.md`, „Before a release“). Auf dem PC: Git-Arbeitskopie aktualisieren und — wenn es einen neuen Client gibt — einen Tag
 `client-vX.Y.Z` pushen (Kapitel 11). Zum Erzwingen eines Client-Updates
 `GARAGE16_MIN_CLIENT_VERSION` erhöhen; zu alte Clients zeigen dann ein Banner mit Download-Knopf,
 ihre Runden bleiben erhalten. Ab V1.0.1 zeigen ältere Clients ohnehin einen Hinweis „neue Version

@@ -12,10 +12,27 @@ import { navigate } from "./router.js";
 
 let dialogOpen = false;
 let checkedFor = null;
+let settledFor = null;   // the session whose terms are known to be accepted (V1.1.1: other windows wait for it)
+const settledListeners = new Set();
 
 function sessionKey() {
   const session = store.getSession();
   return session ? `${session.driverId ?? "?"}:${session.viaCookie ? "cookie" : "token"}` : null;
+}
+
+/** V1.1.1: nobody is signed in, or the server said that this driver has accepted the current terms. */
+export function termsSettled() {
+  return !dialogOpen && (!store.isSignedIn() || settledFor === sessionKey());
+}
+
+/** Calls fn whenever the question is settled for the signed-in driver. */
+export function onTermsSettled(fn) {
+  settledListeners.add(fn);
+}
+
+function settle() {
+  settledFor = sessionKey();
+  settledListeners.forEach((fn) => fn());
 }
 
 export async function checkTerms() {
@@ -34,6 +51,7 @@ export async function checkTerms() {
     return;
   }
   if (who && who.terms_required) showTermsDialog();
+  else if (key === sessionKey()) settle();
 }
 
 export function showTermsDialog(parent = document.body) {
@@ -57,6 +75,7 @@ export function showTermsDialog(parent = document.body) {
       await api.acceptTerms();
       overlay.remove();
       dialogOpen = false;
+      settle();
     } catch (err) {
       out.appendChild(el("div", { class: "notice notice--error" }, err.message));
       accept.disabled = false;

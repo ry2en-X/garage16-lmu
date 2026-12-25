@@ -75,7 +75,7 @@ def test_the_new_settings_reach_the_container_and_are_documented():
 def test_the_legal_texts_are_dated_like_the_terms_version():
     from server.api.v1.legal import TERMS_VERSION
 
-    year, month, day = (int(x) for x in TERMS_VERSION.split("-"))
+    year, month, day = (int(x) for x in TERMS_VERSION.split(".")[0].split("-"))      # ".2": the second one of a day (V1.1.1)
     german_months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
     english_months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
     assert f'export const DATE = "{day}. {german_months[month - 1]} {year}";' in _read("web/js/legal/de.js")

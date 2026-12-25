@@ -65,6 +65,7 @@ PROOF_LIFETIME = timedelta(minutes=10)
 MAX_WRONG_CODES = 5
 KEEP_FINISHED = timedelta(hours=1)          # longer than sign_in_services.NONCE_AGE: a used nonce must still be there
 KEEP_CLIENT_SIGN_INS = timedelta(days=1)
+KEEP_ENDED_ACCESS = timedelta(days=30)      # named in the privacy policy (web/js/legal/)
 
 
 class SignInRefused(HTTPException):
@@ -98,6 +99,16 @@ def sweep_cycle(_stop=None) -> None:
 
     with SessionLocal() as db:
         sweep(db)
+        forget_ended_access(db)
+
+
+def forget_ended_access(db: Session) -> None:
+    """V1.1.1: web sessions that ended (expired, signed out) and PCs disconnected more than 30 days ago are deleted,
+    not kept until the account is. Neither gives access any more. Commits."""
+    before = utcnow() - KEEP_ENDED_ACCESS
+    db.query(WebSession).filter(or_(WebSession.expires_at < before, WebSession.revoked_at < before)).delete(synchronize_session=False)
+    db.query(DeviceToken).filter(DeviceToken.revoked_at < before).delete(synchronize_session=False)
+    db.commit()
 
 
 # ---------------------------------------------------------------- to the service and back

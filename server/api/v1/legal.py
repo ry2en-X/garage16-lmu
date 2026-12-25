@@ -24,7 +24,7 @@ from server.core.config import Settings, settings
 # V1.0.9: compared with the software sentence by sentence — client version and last upload per PC, driver
 # search, public lap figures, checks against tampering, AI interface, Cloudflare Pages; everybody accepts
 # once more. Uploads of connected clients go on meanwhile (only signing in asks for the acceptance).
-TERMS_VERSION = "2026-12-25"
+TERMS_VERSION = "2026-12-25.2"
 
 router = APIRouter(tags=["legal"])
 

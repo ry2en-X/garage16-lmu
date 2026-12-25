@@ -2040,6 +2040,18 @@ export const DE = {
   // V1.1 R2
   "LMU showed no new time after this lap, only that of an earlier lap ({0} s)": "LMU hat nach dieser Runde keine neue Zeit gezeigt, nur die einer früheren Runde ({0} s)",
   "No new lap time from LMU": "Keine neue Rundenzeit von LMU",
+  // V1.1.1: the window after an update and the page of all updates
+  "New in Garage16 {0}": "Neu in Garage16 {0}",
+  "Also new since your last visit": "Auch neu seit deinem letzten Besuch",
+  "And {0} more update before that.": "Davor noch {0} weiteres Update.",
+  "And {0} more updates before that.": "Davor noch {0} weitere Updates.",
+  "Version {0}": "Version {0}",
+  "Got it": "Alles klar",
+  "See all updates": "Alle Updates ansehen",
+  "Every update of Garage16, newest first.": "Alle Updates von Garage16, das neueste zuerst.",
+  "New": "Neu",
+  "Better": "Verbessert",
+  "Fixed": "Behoben",
   // V1.1 P13
   "Garage16 checks every lap (track limits, data quality). Only valid laps count in the leaderboards; the reason is shown next to the lap. You can still analyse it.": "Garage16 prüft jede Runde (Track Limits, Datenqualität). Nur gültige Runden zählen in den Bestenlisten; der Grund steht bei der Runde. Analysieren kannst du sie trotzdem.",
   "Where the Account page offers it, you can also sign up and sign in with Google, Discord or Steam instead of a password.": "Bietet die Kontoseite das an, kannst du dich statt mit Passwort auch mit Google, Discord oder Steam registrieren und anmelden.",

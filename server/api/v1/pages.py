@@ -53,7 +53,7 @@ STATIC_PAGES = {
     "circuits": ("Circuits", "Every circuit on Garage16 with its layouts and fastest laps."),
     "account": ("Account", "Your Garage16 account."),
     "download": ("Download", "The Garage16 desktop client for Windows."),
-    "whats-new": ("What's new", "What a new version of Garage16 brings."),
+    "whats-new": ("What's new", "Every Garage16 update in short: what is new, better and fixed, version by version."),
     "setup": ("Setup guide", "How to set up Garage16 with Le Mans Ultimate."),
     "discord": ("Discord guide", "Add the Garage16 bot to your Discord server: team announcements, Garage16 Best posts and /pb, /wr, /teambest, /leaderboard."),
     "impressum": ("Legal notice", "Legal notice of this Garage16 server."),

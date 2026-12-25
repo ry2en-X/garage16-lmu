@@ -16,6 +16,7 @@ globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
 dom.window.GARAGE16_API_BASE_URL = "";
 dom.window.confirm = () => true;
 localStorage.setItem("garage16_language", lang);
+localStorage.setItem("garage16_seen_version", "9999");   // V1.1.1: no "New in Garage16" window here
 localStorage.setItem("lmu_garage_session", JSON.stringify({ driverId: 4, displayName: "Old Hand", viaCookie: true }));
 
 let me = { driver_id: 4, display_name: "Old Hand", email: "old@example.com", email_verified: false,

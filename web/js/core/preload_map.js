@@ -16,10 +16,13 @@ export const PRELOAD_MAP = {
   leaderboard: ["pages/leaderboard.js", "core/copy_link.js", "core/references.js"],
   licenses: ["pages/legal.js", "legal/de.js", "legal/en.js"],
   privacy: ["pages/legal.js", "legal/de.js", "legal/en.js"],
+  "reset-password": ["pages/reset_password.js", "core/password_field.js"],
   setup: ["pages/setup.js"],
   stints: ["pages/stints.js", "pages/auth.js", "stints/stats.js", "stints/ui.js", "stints/section_summary.js", "stints/session_list.js", "core/lap_filters.js", "core/session_note.js", "stints/section_compare.js", "stints/section_fuel.js", "stints/section_pace.js", "stints/section_plan.js", "stints/section_sessions.js", "stints/section_tyres.js", "core/password_field.js", "core/sign_in.js", "pages/account_signin.js", "core/chart_core.js", "core/references.js", "pages/dashboard_sessions.js", "core/training_api.js"],
   team: ["pages/team_detail.js", "core/activity.js", "pages/auth.js", "core/password_field.js", "core/sign_in.js", "pages/account_signin.js"],
   teams: ["pages/teams.js", "pages/auth.js", "core/password_field.js", "core/sign_in.js", "pages/account_signin.js"],
   terms: ["pages/legal.js", "legal/de.js", "legal/en.js"],
   training: ["pages/training.js", "stints/chart.js", "core/chart_core.js", "core/goal.js", "core/session_note.js", "core/training_api.js"],
+  "verify-email": ["pages/verify_email.js"],
+  "whats-new": ["pages/whats_new.js", "core/whats_new_data.js", "core/whats_new_older.js"],
 };

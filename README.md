@@ -9,7 +9,7 @@ Since V1.1: sign-in with Google, Discord or Steam (each optional), overlays on t
 [Ohne Speed](https://docs.google.com/spreadsheets/d/e/2PACX-1vTN03UvJDm99byA6vQPZHKOCYVvfxLu1zkJAzdaKyROykzEKY2-Xl1rl1q5znZEf36m88dxMKsY2eaO/pubhtml), and every own lap can be analysed.
 A Discord bot announces records.
 
-**Current version: server 1.1.0 / desktop client 1.1.0.** What changed: [`CHANGELOG.md`](CHANGELOG.md).
+**Current version: server 1.1.1 / desktop client 1.1.0.** What changed: [`CHANGELOG.md`](CHANGELOG.md).
 
 Deutsch: Anleitungen für Fahrer und Betreiber stehen auf Deutsch in [`docs/`](docs/README.md) —
 [Fahrer-Leitfaden](docs/FRIENDS_GUIDE.md) · [Admin-Leitfaden](docs/ADMIN_GUIDE.md).

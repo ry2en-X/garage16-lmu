@@ -22,6 +22,17 @@ and `release/environment.json` (the two others are large and only reproduce what
 the archive is built from that copy; its sha256 is written next to it (`.zip.sha256`), the hash of the
 tested tree is in the report.
 
+### Before a release
+
+1. Raise the versions (`server/main.py` `VERSION`, `web/index.html`, for a new client `CLIENT_VERSION` in `client/uploader/uploader.py`) and write the chapter in `CHANGELOG.md`.
+2. **Add the version for drivers:** a new block at the top of `web/js/core/whats_new_data.js` with `version`, `date`, `title`, `summary` and `points`,
+   each in German and English. Points with `window: true` (one to five, one short sentence each) appear in the window "New in Garage16 …" that every
+   driver sees once after the update; all points appear on `/whats-new`. Only what drivers notice, nothing about operations.
+3. Keep about five versions in that file and move the oldest block to the top of `whats_new_older.js` (without `summary` and `window`).
+   `whats_new_older.js` is loaded by the page only, never for the window.
+4. `python -m scripts.release.preload_map`, then the release gate. `tests/web/test_v111_whats_new.py` fails when the server's version or a
+   version of the changelog has no entry.
+
 ## Metric definitions
 
 Comparison axis: **distance along the lap** (metres from the line), V0.9.5 telemetry-rate axis

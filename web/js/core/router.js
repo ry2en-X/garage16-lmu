@@ -13,7 +13,8 @@ import { store } from "./state.js";
 import { startDesktopAppBridge } from "./app_bridge.js";
 import { startFooter } from "./footer.js";
 import { applyStaticTranslations, createLanguageSwitch, ensureLanguageChosen, t } from "./i18n.js";
-import { checkTerms } from "./terms_gate.js";
+import { checkTerms, onTermsSettled } from "./terms_gate.js";
+import { showWhatsNewIfDue, startWhatsNew } from "./whats_new_gate.js";
 import { legacyHashToPath, matchRoute, MOVED, syncQuery } from "./routes.js";
 import { el } from "./format.js";
 import { createDriverSearch } from "./driver_search.js";
@@ -46,9 +47,9 @@ export function currentRoute() {
 /** Opens `path` (from core/link.js). `replace`: no new history entry (redirects, a changed filter). */
 export function navigate(path, { replace = false, render: doRender = true } = {}) {
   const target = new URL(path, window.location.origin);
-  const same = target.pathname + target.search === window.location.pathname + window.location.search;
-  if (replace) window.history.replaceState(null, "", target.pathname + target.search);
-  else if (!same) window.history.pushState(null, "", target.pathname + target.search);
+  const same = target.pathname + target.search + target.hash === window.location.pathname + window.location.search + window.location.hash;
+  if (replace) window.history.replaceState(null, "", target.pathname + target.search + target.hash);
+  else if (!same) window.history.pushState(null, "", target.pathname + target.search + target.hash);
   if (doRender && started) return render();
   return Promise.resolve();
 }
@@ -194,6 +195,7 @@ export async function render() {
     if (resolved) await fn(app, resolved.arg);
     else if (route.tokenArg) await fn(app, query.get("token") || "");
     else await fn(app);
+    if (seq === renderSeq) showWhatsNewIfDue();
   } catch (err) {
     if (seq !== renderSeq) return;
     app.innerHTML = "";
@@ -226,6 +228,8 @@ function upgradeLegacyAddress() {
 
 export function startRouter() {
   started = true;
+  startWhatsNew(currentRoute);   // V1.1.1: before anything is stored in this browser (is this a first visit?)
+  onTermsSettled(showWhatsNewIfDue);
   upgradeLegacyAddress();
   window.addEventListener("popstate", render);
   window.addEventListener("hashchange", () => {
@@ -245,7 +249,8 @@ export function startRouter() {
   // visit ask which language to use (see i18n.js).
   applyStaticTranslations();
   document.getElementById("langSwitchSlot").append(createLanguageSwitch(), createThemeSwitch());
-  ensureLanguageChosen();
+  const languageBar = ensureLanguageChosen();
+  if (languageBar) languageBar.addEventListener("click", showWhatsNewIfDue);
 
   updateStatus();
   updateNavSearch();

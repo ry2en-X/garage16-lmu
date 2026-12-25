@@ -1,5 +1,19 @@
 # Changelog
 
+## V1.1.1 — a window after every update, privacy policy matches our instance, ended sign-ins go after 30 days
+
+Server `1.1.1`, desktop client unchanged at `1.1.0`. No migration, no new `.env` line. **`TERMS_VERSION` 2026-12-25.2:** everybody accepts the
+texts once more, uploads go on in the meantime.
+
+- **Window after an update:** the first visit after an update shows "New in Garage16 …" once per version and browser: the new version in at most five
+  points, missed versions in a sentence. Never for first-time visitors, before new terms are accepted, on sign-in, legal and admin pages, in the PC app's
+  analysis window or when the browser stores nothing. The version seen last is kept in local storage (`garage16_seen_version`).
+- **Page of all updates** (`/whats-new`, `/whats-new#1.1.0`): every version since 0.9.0 in a driver's words, German and English.
+- **Ended access is deleted after 30 days:** web sessions that expired or were signed out, and disconnected PCs (before: kept until the account
+  was deleted). The background task that removes unfinished sign-ins does it.
+- **Privacy policy:** garage16.de is served by the NAS through the Cloudflare Tunnel, not by Cloudflare Pages.
+- Client window: with some fonts its least height was 2 pixels too much for a 1080p screen at 150 %.
+
 ## V1.1.0 — no lap gets lost, sign in with Google, Discord or Steam, overlays (Beta), reference times
 
 Server `1.1.0`, desktop client `1.1.0` (`LATEST_CLIENT_VERSION` 1.1.0; `MIN_CLIENT_VERSION` unchanged at 0.5.3, clients from 1.0.6 on keep

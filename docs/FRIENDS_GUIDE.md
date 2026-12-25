@@ -246,6 +246,8 @@ Client; Federweg, Kräfte und TC/ABS fehlen dort.
 
 - **Neue Version:** Das Fenster sagt Bescheid. **Download-Seite öffnen**, Setup laden und über die alte Version installieren. Lädt der Knopf noch die
   alte Version, ist die neue noch nicht fertig; später noch einmal versuchen.
+- **Was ist neu?** Nach einem Update zeigt dir die Website beim ersten Besuch einmal ein kleines Fenster mit den Neuerungen. Alle Updates findest du
+  jederzeit in der Fußzeile unter **Was ist neu**.
 - **Der Server zieht um:** Du musst nichts tun. In der Aktivitätsliste steht dann „Dein Garage16-Server ist umgezogen …“ ("Your Garage16 server has
   moved — switched to … automatically.").
 

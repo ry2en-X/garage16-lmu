@@ -20,6 +20,7 @@ globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
 globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
 dom.window.GARAGE16_API_BASE_URL = "";
 if (mode !== "none") localStorage.setItem("garage16_language", mode);
+localStorage.setItem("garage16_seen_version", "9999");   // V1.1.1: no "New in Garage16" window here
 localStorage.setItem("lmu_garage_session", JSON.stringify({ driverId: 1, displayName: "Mika", viaCookie: true }));
 
 const escaped = [];
