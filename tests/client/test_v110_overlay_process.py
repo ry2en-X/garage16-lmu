@@ -332,12 +332,12 @@ def test_windows_come_and_go_with_what_can_be_said(tmp_path):
         overlays.loader.loaded = Loaded(None, moment.references, "ready")
         step()
         assert text(delta.message) == "" and text(delta.number) == "−0.18" and "1:47.321" in text(delta.caption)
-        for hidden in (PITS, OUT_LAP, SPUN):
+        for hidden in (OUT_LAP, SPUN):
             step(hidden=hidden)
             assert alpha("delta") == 0.0, hidden
         assert alpha("inputs") == 0.9, "after a spin the pedals are still true"
         step(hidden=PITS)
-        assert alpha("inputs") == 0.0
+        assert alpha("delta") == alpha("inputs") == 0.9 and text(delta.number) == "−0.18", "in the pits an example"
         step(); assert alpha("delta") == 0.9
         step(late=True, drive=False); assert alpha("delta") == alpha("inputs") == 0.0, "old data"
         step(); overlays.hotkeys.pressed.put(1); step(); assert alpha("delta") == 0.0
@@ -352,39 +352,38 @@ def test_windows_come_and_go_with_what_can_be_said(tmp_path):
     """)
 
 
-def test_shift_f8_shows_the_overlays_while_the_car_stands_in_the_pits(tmp_path):
-    """V1.1.1.1: in the garage the overlays have nothing to say, and the key only switched something nobody could see:
-    pressed there once, the overlays stayed away on track, too."""
+def test_the_overlays_are_there_in_the_pits_but_not_in_the_menu_and_the_key_says_what_it_did(tmp_path):
+    """V1.1.1.1: in the garage nothing was shown and Shift + F8 switched something nobody could see."""
     run_window(tmp_path, PROCESS + """
-        from client.overlays.shared import PITS
+        from client.overlays.shared import MENU, PITS
         overlays.loader.loaded = Loaded(None, moment.references, "ready")
         press = lambda: overlays.hotkeys.pressed.put(1)
         shown = lambda: (alpha("delta"), alpha("inputs"))
-        step(hidden=PITS); assert shown() == (0.0, 0.0), "nobody asked for them"
-        press(); step(hidden=PITS)
-        assert shown() == (0.9, 0.9), "the key shows them"
+        said = lambda: overlays.notice.text if float(overlays.notice.window.attributes("-alpha")) > 0 else None
+        ON, OFF, LATER = "Overlays on", "Overlays off", "You see them as soon as you are in the car"
         window = overlays.windows["delta"]
+
+        step(hidden=PITS); assert shown() == (0.9, 0.9) and said() is None, "in the pits without any key"
         tag = [window.canvas.itemcget(item, "text") for item in window.canvas.find_withtag("example") if window.canvas.type(item) == "text"]
         assert tag == ["Example"], "made-up numbers say so"
-        assert not overlays.editing and not window.editing
+        step(); assert shown() == (0.9, 0.9) and not window.canvas.find_withtag("example"), "on track the real ones"
+        step(hidden=PITS | MENU); assert shown() == (0.0, 0.0), "the garage menu"
+        step(hidden=MENU); assert shown() == (0.0, 0.0), "the menu while the car is on track"
         step(hidden=PITS); assert shown() == (0.9, 0.9)
-        step()                                                          # out of the pits: the real thing, without another key
-        assert shown() == (0.9, 0.9) and not window.canvas.find_withtag("example")
-        assert overlays.hidden is False
-        step(hidden=PITS); assert shown() == (0.0, 0.0), "back in the pits as always"
+        step(hidden=PITS, late=True, drive=False); assert shown() == (0.0, 0.0), "paused: LMU's clock stands still"
 
-        press(); step(hidden=PITS); press(); step(hidden=PITS)
-        assert shown() == (0.0, 0.0), "the second press hides them"
-        step(); assert shown() == (0.0, 0.0), "and they stay hidden on track"
-        press(); step(); assert shown() == (0.9, 0.9)
-
-        step(late=True, drive=False); press(); step(late=True, drive=False)
-        assert shown() == (0.9, 0.9), "also while LMU stands still or is closed"
+        press(); step(hidden=PITS); assert shown() == (0.0, 0.0) and said() == (OFF, "")
+        step(); assert shown() == (0.0, 0.0), "off is off, also on track"
+        press(); step(); assert shown() == (0.9, 0.9) and said() == (ON, "")
+        step(late=True, drive=False); assert said() is None, "gone after a moment"
+        press(); step(hidden=MENU); assert said() == (OFF, "")
+        press(); step(hidden=MENU); assert said() == (ON, LATER) and shown() == (0.0, 0.0), "the menu stays free"
+        step(hidden=PITS); assert shown() == (0.9, 0.9)
 
         overlays.hotkeys.pressed.put(2); step(drive=False); press(); step(drive=False)
-        assert overlays.editing and shown() == (1.0, 1.0) and not window.canvas.find_withtag("example")
+        assert overlays.editing and shown() == (1.0, 1.0) and not window.canvas.find_withtag("example") and said() == (ON, "")
         overlays.hotkeys.pressed.put(2); step()
-        assert shown() == (0.9, 0.9), "the key in edit mode does not hide them afterwards"
+        assert shown() == (0.9, 0.9), "the key in edit mode does not switch them off"
         print("WINDOW-OK")
     """)
 

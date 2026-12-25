@@ -5,7 +5,8 @@ LMU refreshes the lap distance about 5 times a second; each new value is taken a
 position on. The clock of a lap starts when the car crosses the line, worked out from the first value after it.
 
 `hidden` says when a comparison would show something wrong: pit lane, out lap, a lap that was not seen from its start
-(joined on track, restart, jump), and after a spin or driving backwards for the rest of the lap.
+(joined on track, restart, jump), and after a spin or driving backwards for the rest of the lap. MENU: the driver is not in the
+car (LMU's in_realtime).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import time
 from math import sqrt
 from typing import Optional
 
-from client.overlays.shared import NOT_FROM_LINE, OUT_LAP, PITS, REVERSED, SPUN
+from client.overlays.shared import MENU, NOT_FROM_LINE, OUT_LAP, PITS, REVERSED, SPUN
 
 CLOCK_BACK_S = 1.0             # as the parser: the session clock went back = a restart
 GAP_MAX_S = 1.0                # no data for longer: what happened meanwhile is not known
@@ -26,6 +27,7 @@ NEAR_LINE_M = 250.0            # … and the last one before it within this of t
 JUMP_M = 150.0
 BACKWARDS_M = 3.0
 SPIN_MIN_MPS = 5.0
+DRIVES_MPS, DRIVES_S = 10.0, 3.0   # the driver himself this fast for this long: he is in the car, whatever in_realtime says
 
 NAN = math.nan
 
@@ -36,6 +38,8 @@ class LiveLap:
         self._context: Optional[tuple] = None
         self.track_length = 0.0
         self._et: Optional[float] = None
+        self._realtime_works: Optional[bool] = None    # None: LMU never said yet that the driver is in the car
+        self._drives_since: Optional[float] = None
         self._begin(None)
 
     # ------------------------------------------------------------------ laps
@@ -67,6 +71,20 @@ class LiveLap:
                 self._flags |= REVERSED
         self._raw, self._raw_et, self._dist = raw, et, raw
         self._furthest = max(self._furthest, raw)
+
+    def _in_menu(self, scoring, session, et: float, speed: float) -> bool:
+        """Should LMU never set in_realtime, the overlays must not stay away for ever: whoever drives is not in a menu."""
+        if getattr(session, "in_realtime", True):
+            self._realtime_works = True
+            return False
+        if self._realtime_works is None:
+            if speed < DRIVES_MPS or getattr(scoring, "control", 0) != 0:          # 0 = the driver himself, not the AI
+                self._drives_since = None
+            elif self._drives_since is None or et < self._drives_since:
+                self._drives_since = et
+            elif et - self._drives_since >= DRIVES_S:
+                self._realtime_works = False
+        return self._realtime_works is not False
 
     # ------------------------------------------------------------------ one frame
 
@@ -103,6 +121,8 @@ class LiveLap:
         elif speed > SPIN_MIN_MPS and abs(vx) > abs(vz):
             self._flags |= SPUN                        # the car slides sideways, whichever way LMU counts forward
         hidden = self._flags | (PITS if in_pits else OUT_LAP if self._pit_seen else 0)
+        if self._in_menu(scoring, session, et, speed):
+            hidden |= MENU
         return self._values(tele, scoring, session, et, speed, hidden, in_pits)
 
     def _values(self, tele, scoring, session, et: float, speed: float, hidden: int, in_pits: bool) -> tuple:

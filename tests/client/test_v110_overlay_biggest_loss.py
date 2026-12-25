@@ -69,7 +69,7 @@ def test_the_window(tmp_path):
         assert alpha("biggest_loss") == 0.9
         assert item.canvas.itemcget(item.figures, "text") == "Corner 3  +0.31 s"
         assert item.canvas.itemcget(item.detail, "text") == "braked 12 m too early"
-        step(hidden=PITS); assert alpha("biggest_loss") == 0.0
+        step(hidden=PITS); assert alpha("biggest_loss") == 0.9, "the example"
         step(); assert alpha("biggest_loss") == 0.9
         for _ in range(80): step()
         assert alpha("biggest_loss") == 0.0, "gone after a while"

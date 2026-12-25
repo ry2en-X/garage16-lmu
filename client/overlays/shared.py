@@ -35,6 +35,7 @@ READ_TRIES = 4
 
 # hidden: why there is no meaningful position in the lap or no lap time (0 = everything can be compared)
 PITS, OUT_LAP, NOT_FROM_LINE, SPUN, REVERSED = 1, 2, 4, 8, 16
+MENU = 32                                    # the driver is not in the car: garage menu, monitor
 
 STATE_FIELDS = (
     ("written", "d"),            # time.perf_counter() of the writer: the same clock in both processes

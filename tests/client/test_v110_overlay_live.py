@@ -256,3 +256,23 @@ def test_a_recording_with_an_implausible_beginning_starts_where_the_analysis_sta
     answer["time"]["a"][5] = None
     with pytest.raises(ref.Unusable):
         ref.compact(answer, {"lap_id": 1, "lap_time": 100.0})
+
+
+def test_the_menu_is_told_from_the_car_and_a_flag_that_never_comes_does_not_keep_the_overlays_away():
+    from client.overlays.shared import MENU
+    from tests.client.overlay_laps import Car
+
+    car = Car()
+    car.session.in_realtime = False
+    assert car.frame(100.0, 0.0, in_pits=True, control=0).hidden & MENU, "the garage menu"
+    car.session.in_realtime = True
+    assert not car.frame(100.0, 0.0).hidden & MENU
+    car.session.in_realtime = False
+    assert all(car.frame(100.0 + i, 50.0).hidden & MENU for i in range(400)), "it has worked once: believed, also while the car rolls"
+
+    car = Car()                                      # in_realtime never becomes true
+    car.session.in_realtime = False
+    assert all(car.frame(100.0 + i, 50.0, control=1).hidden & MENU for i in range(400)), "the AI drives, the driver watches"
+    seen = [bool(car.frame(500.0 + i, 50.0, control=0).hidden & MENU) for i in range(400)]
+    assert seen[0] and seen[100] and not seen[200] and not seen[-1]
+    assert not car.frame(900.0, 0.0).hidden & MENU, "and from then on"

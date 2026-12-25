@@ -5,9 +5,10 @@
 Server and desktop client `1.1.1.1` (`LATEST_CLIENT_VERSION` 1.1.1.1). Only the client changes, the server just announces it. No migration, no new
 `.env` line, the terms stay as they are.
 
-- **Shift + F8 seemed to do nothing in the pits, in the menu and without LMU.** The overlays have nothing to say there and stay away, so the key
-  only switched something nobody could see. Pressed once, it even kept them hidden on track. Now it shows the chosen overlays there with an
-  example, marked "Example". On track the real values take over by themselves. A second press hides them.
+- **The overlays are there in the pits, too.** They have nothing to compare there, so they show an example, marked "Example"; on track the real
+  values take over by themselves. In the garage menu, in the pause screen and without LMU they stay away (LMU's `in_realtime`, and its clock).
+- **Shift + F8 says what it did:** "Overlays on" or "Overlays off" for a moment, also in the menu. Before, the key only switched something nobody
+  could see in the pits, and pressed once there it kept the overlays hidden on track.
 - Pressing Shift + F8 while arranging the overlays no longer hides them afterwards.
 
 ## V1.1.1 — a window after every update, privacy policy matches our instance, ended sign-ins go after 30 days

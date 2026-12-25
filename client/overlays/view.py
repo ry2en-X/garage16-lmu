@@ -20,7 +20,7 @@ from typing import Deque, Dict, Optional, Tuple
 
 from client.overlays.corners import CornerTracker
 from client.overlays.reference import LOADING, READY, Reference
-from client.overlays.shared import NOT_FROM_LINE, PITS, REVERSED
+from client.overlays.shared import MENU, NOT_FROM_LINE, PITS, REVERSED
 from client.overlays.stint import StintTracker
 
 STALE_AFTER_S = 1.0           # LMU's clock stands still this long (menu, pause, closed): the windows go away
@@ -89,7 +89,12 @@ class View:
     @property
     def on_track(self) -> bool:
         """Driving, not in the pit lane, with data that is current."""
-        return self.fresh and not self.state.hidden & PITS
+        return self.in_car and not self.state.hidden & PITS
+
+    @property
+    def in_car(self) -> bool:
+        """On track or in the pits, but not in the menu, not paused, and LMU runs."""
+        return self.fresh and not self.state.hidden & MENU
 
     @property
     def reference(self) -> Optional[Reference]:

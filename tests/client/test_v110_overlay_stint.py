@@ -135,7 +135,7 @@ def test_the_window(tmp_path):
         assert text(item.pace).startswith("Median 1:49.10   ±0.") and text(item.fuel) == "3.10 l · 2.4 % VE per lap"
         assert text(item.from_) == "Ohne Speed · patch 1.4+ · as of 2026-12-22"
         step(hidden=SPUN); assert alpha("stint") == 0.9, "the stint's figures stay true"
-        step(hidden=PITS); assert alpha("stint") == 0.0
+        step(hidden=PITS); assert alpha("stint") == 0.9, "the example"
         overlays.loader.loaded = Loaded(None, {}, "ready")
         overlays.view.stint.laps = [Lap(109.0, None, None)]
         for _ in range(4): step()

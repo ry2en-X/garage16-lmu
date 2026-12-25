@@ -13,13 +13,16 @@ export const WHATS_NEW = [
     date: "2026-12-25",
     title: { en: "Quick fix: overlays not showing up", de: "Schnelle Korrektur: Overlays blieben unsichtbar" },
     summary: {
-      en: "In the desktop client, Shift + F8 now also shows the overlays in the pits and in the menu.",
-      de: "Im Client zeigt Umschalt + F8 die Overlays jetzt auch in der Box und im Menü.",
+      en: "The desktop client shows the overlays in the pits, too, and Shift + F8 says whether they are on or off.",
+      de: "Der Client zeigt die Overlays auch in der Box, und Umschalt + F8 meldet, ob sie an oder aus sind.",
     },
     points: [
       { kind: "fixed", window: true,
-        en: "Shift + F8 now also shows the overlays in the pits and in the menu, with an example. You need desktop client 1.1.1.1.",
-        de: "Umschalt + F8 zeigt die Overlays jetzt auch in der Box und im Menü, mit einem Beispiel. Dafür brauchst du Client 1.1.1.1." },
+        en: "The overlays are now there in the pits, too, with an example. You need desktop client 1.1.1.1.",
+        de: "Die Overlays sind jetzt auch in der Box zu sehen, mit einem Beispiel. Dafür brauchst du Client 1.1.1.1." },
+      { kind: "better", window: true,
+        en: "Shift + F8 tells you whether the overlays are on or off.",
+        de: "Umschalt + F8 sagt dir, ob die Overlays an oder aus sind." },
     ],
   },
   {

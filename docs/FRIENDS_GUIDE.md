@@ -108,7 +108,7 @@ Kleine Fenster über dem Spiel. Alle sind zuerst **aus**. Einschalten: Einstellu
   offizielle Runden. Ohne passende Runde steht dort „Noch keine Referenzrunde“.
 - **Zusammenstellungen:** „Qualifying“, „Rennen“, „Training“, auf Wunsch automatisch nach Session-Art.
 - **Verschieben und Größe:** nur im Bearbeitungsmodus (Knopf im Reiter oder **Umschalt + F9**). Sonst gehen Klicks an das Spiel.
-  **Umschalt + F8** blendet alle ein oder aus.
+  **Umschalt + F8** schaltet alle ein oder aus und meldet es kurz. In der Box zeigen sie ein Beispiel, im Menü und in der Pause sind sie weg.
 
 **Grenzen, bitte lesen**
 

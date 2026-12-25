@@ -17,6 +17,7 @@ from client.overlays import presets, registry, settings as settings_module
 from client.overlays.base import Look
 from client.overlays.demo import DemoView
 from client.overlays.hotkeys import EDIT, SHOW, Hotkeys
+from client.overlays.notice import Notice
 from client.overlays.reference import ReferenceLoader
 from client.overlays.settings import Layout
 from client.overlays.shared import PITS, Area
@@ -42,7 +43,8 @@ class OverlayProcess:
         self.windows: Dict[str, OverlayWindow] = {}
         self.running, self.editing, self.hidden = True, False, False
         self._demo = None
-        self._example = None                             # shown by the key although there is nothing to say (pits, menu)
+        self._example = DemoView(self.settings.source)   # what they show in the pits, where they have nothing to say
+        self.notice = Notice(root, self.look)
         self._control = None
         self._beat, self._beat_at = None, None
         self._seen = 0                                   # the counter of the last state read
@@ -70,7 +72,7 @@ class OverlayProcess:
 
     def set_editing(self, on: bool) -> None:
         if on != self.editing:
-            self.editing, self._example = on, None
+            self.editing = on
             self._demo = DemoView(self.settings.source) if on else None
             self._arrange()                                  # in edit mode every compilation's overlays (presets.py)
             for window in self.windows.values():
@@ -115,26 +117,21 @@ class OverlayProcess:
         self.hotkeys.switch(self.settings.keys)
         if self.editing:
             self._demo = DemoView(self.settings.source)
-        if self._example is not None:
-            self._example = DemoView(self.settings.source)
+        self._example = DemoView(self.settings.source)
         self._arrange()
 
     def _read_keys(self) -> None:
         while not self.hotkeys.pressed.empty():
             key = self.hotkeys.pressed.get()
-            if key == SHOW and not self.editing:
+            if key == SHOW:
                 self._show_or_hide()
             elif key == EDIT:
                 self.set_editing(not self.editing)
 
     def _show_or_hide(self) -> None:
-        """The key always does something the driver can see. In the pits, in the menu and without LMU the overlays have nothing
-        to say, so there it shows them with the example of the edit mode until the car is on track."""
-        if self.view.on_track:
-            self.hidden = not self.hidden
-        else:
-            self.hidden = self._example is not None
-            self._example = None if self.hidden else DemoView(self.settings.source)
+        """On or off, wherever the driver is, and a message says which. While he arranges them they stay on."""
+        self.hidden = not self.hidden and not self.editing
+        self.notice.say(self.view.now, not self.hidden, later=not self.editing and not self.view.in_car)
 
     # ------------------------------------------------------------------ one picture
 
@@ -143,7 +140,6 @@ class OverlayProcess:
         if now >= self._next["control"]:
             self._next["control"] = now + CONTROL_S
             self._read_control(now)
-            self._read_keys()
         counter = self.area.state.counter()
         state = self.area.state.read() if counter != self._seen else None
         if state is not None:
@@ -163,18 +159,18 @@ class OverlayProcess:
         loaded = self.loader.loaded
         view.source = self.settings.source
         view.use(loaded.references, loaded.state, loaded.extra)
-        if view.on_track:
-            self._example = None
+        self._read_keys()
         started = time.perf_counter()
         if self.editing:
             for window in self.windows.values():
                 window.draw(self._demo)
         else:
             for window in self.windows.values():
-                if self.hidden:
+                if self.hidden or not view.in_car:
                     window.show(False)
                 else:
-                    window.draw(self._example or view, example=self._example is not None)
+                    window.draw(view if view.on_track else self._example, example=not view.on_track)
+        self.notice.look(now)
         self.root.update()
         done = time.perf_counter()
         self._sum["draw"] += done - started
@@ -198,6 +194,7 @@ class OverlayProcess:
                 window.move_back(self.layout.get(key))
         for window in self.windows.values():
             window.keep_in_front()
+        self.notice.keep_in_front()
 
     def _write_status(self, now: float) -> None:
         total, span = self._sum, max(now - self._since, 1e-6)
@@ -227,6 +224,7 @@ class OverlayProcess:
         for window in self.windows.values():
             window.destroy()
         self.windows.clear()
+        self.notice.destroy()
 
 
 def run(area_name: str) -> int:
