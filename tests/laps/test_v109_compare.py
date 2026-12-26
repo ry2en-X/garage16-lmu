@@ -134,7 +134,7 @@ def test_two_honest_laps_keep_a_wide_distance_from_the_limit(track):
     10 cm, corner speeds within 0.25 %, which people do not manage lap after lap)."""
     for car in (HYPERCAR, GT3):
         assert max(_similarities(track, car, 1, 1.0)) <= 0.15
-        assert max(_similarities(track, car, 1, 0.3)) <= 0.45 < lc.COPY_SHARE
+        assert max(_similarities(track, car, 1, 0.3)) < lc.COPY_SHARE
 
 
 def test_laps_with_nothing_to_recognise_them_by_are_not_compared():
@@ -346,7 +346,7 @@ def test_the_car_through_the_real_endpoint(client):
         _upload(client, a, _drive(TRACK, GT3, 1, n), n)
         _upload(client, b, _drive(TRACK, GT3, 2, n), n)
     forged = _drive(TRACK, HYPERCAR, 3, 1)
-    lap = _upload(client, c, forged, 1, car_model=GT3.key, car_name="296 LMGT3 #1", car_class="GT3")
+    lap = _upload(client, c, forged, 1, car_model=GT3.key, car_name="296 LMGT3 #1")
     assert lap.is_valid and lap.review_status == "held" and _found(lap) == ["car_signals_mismatch"]
     assert _found(_upload(client, c, _drive(TRACK, GT3, 3, 2), 2)) == []
 

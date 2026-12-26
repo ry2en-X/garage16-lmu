@@ -10,7 +10,7 @@ from typing import List
 
 from sqlalchemy.orm import Session
 
-from server.core.models import DiscordChannel, RecordEvent, Team, TeamMembership
+from server.core.models import DiscordChannel, RecordEvent, Team, TeamInvitation, TeamMembership
 
 
 def delete_team_cascade(db: Session, team: Team) -> None:
@@ -25,6 +25,8 @@ def delete_team_cascade(db: Session, team: Team) -> None:
     db.query(RecordEvent).filter(RecordEvent.team_id == team.id).update({RecordEvent.team_id: None})
     db.query(DiscordChannel).filter(DiscordChannel.team_id == team.id).delete(synchronize_session=False)
     db.query(TeamMembership).filter(TeamMembership.team_id == team.id).delete(synchronize_session=False)
+    # V1.1.2: every invitation, also accepted and revoked ones. PostgreSQL refused to delete the team before
+    db.query(TeamInvitation).filter(TeamInvitation.team_id == team.id).delete(synchronize_session=False)
     db.delete(team)
 
 

@@ -34,6 +34,7 @@ from server.accounts.sessions import (
     get_driver_for_session_token,
     revoke_all_sessions_for_driver,
     revoke_session,
+    token_works,
 )
 from server.core.config import settings
 from server.core.database import get_db
@@ -131,7 +132,8 @@ def create_app_session(
 ) -> AppSessionResponse:
     if not (authorization and authorization.startswith("Bearer ")):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the Garage16 desktop app can open an app session.")
-    raw_session_token = create_session(db, driver, user_agent=APP_SESSION_USER_AGENT)
+    raw_session_token = create_session(db, driver, user_agent=APP_SESSION_USER_AGENT,
+                                       made_with=authorization[len("Bearer "):].strip())
     db.commit()
     response.headers["Cache-Control"] = "no-store"
     return AppSessionResponse(
@@ -232,6 +234,7 @@ def list_sessions(
             is_current=(s.session_token_hash == current_hash),
         )
         for s in rows
+        if s.made_with is None or token_works(db, driver.id, s.made_with)
     ]
 
 

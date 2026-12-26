@@ -390,11 +390,18 @@ export async function renderAccount(container) {
   const revokeBtn = el("button", { class: "btn btn--ghost", type: "button" }, t("Revoke desktop client access"));
   const securityOut = output();
 
-  rotateTokenBtn.addEventListener("click", async () => {
+  // V1.1.2: without a sign-in a moment ago the server asks for the password
+  const credentialProblem = (err, retry) => {
+    if (err.code === "reauth_required") {
+      reauthPrompt(securityOut, ways.state, "/account?auth=proven#accountSecurity", t("Confirm that it is you first, then try it once more."), retry);
+    } else securityOut.appendChild(notice("error", err.code === "wrong_password" ? problemText(err) : err.message));
+  };
+
+  const rotateToken = async (password) => {
     rotateTokenBtn.disabled = true;
     securityOut.innerHTML = "";
     try {
-      const res = await api.rotateToken();
+      const res = await api.rotateToken(password);
       // Deliberately NOT merged into store.getSession(): that would leak
       // this desktop-client credential into a cookie-based web session's
       // persisted localStorage entry, exactly what V0.7.2 moves away
@@ -407,17 +414,18 @@ export async function renderAccount(container) {
         ])
       );
     } catch (err) {
-      securityOut.appendChild(el("div", { class: "notice notice--error" }, err.message));
+      credentialProblem(err, rotateToken);
     } finally {
       rotateTokenBtn.disabled = false;
     }
-  });
+  };
+  rotateTokenBtn.addEventListener("click", () => rotateToken());
 
-  rotateSecretBtn.addEventListener("click", async () => {
+  const rotateSecret = async (password) => {
     rotateSecretBtn.disabled = true;
     securityOut.innerHTML = "";
     try {
-      const res = await api.rotateSecret();
+      const res = await api.rotateSecret(password);
       securityOut.appendChild(
         el("div", { class: "credential-box" }, [
           t("New client secret — the desktop client is now disconnected. Click \"Reconnect account…\" in the Garage16 window and sign in with your email and password (or paste this secret there):"),
@@ -425,11 +433,12 @@ export async function renderAccount(container) {
         ])
       );
     } catch (err) {
-      securityOut.appendChild(el("div", { class: "notice notice--error" }, err.message));
+      credentialProblem(err, rotateSecret);
     } finally {
       rotateSecretBtn.disabled = false;
     }
-  });
+  };
+  rotateSecretBtn.addEventListener("click", () => rotateSecret());
 
   revokeBtn.addEventListener("click", async () => {
     if (!window.confirm(t("This disconnects your desktop LMU client immediately, with no way back in for it. This browser stays signed in. Continue?"))) {
@@ -561,7 +570,20 @@ export async function renderAccount(container) {
   const deleteBtn = el("button", { class: "btn btn--danger", type: "button" }, t("Delete account"));
   const deleteOut = output();
   const confirmDelete = () => reauthPrompt(deleteOut, ways.state, "/account?auth=proven#accountData",
-    t("Confirm that it is you first, then press Delete account again."));
+    t("Confirm that it is you first, then press Delete account again."), deleteAccount);
+  const deleteAccount = async (password) => {
+    deleteBtn.disabled = true;
+    deleteOut.innerHTML = "";
+    try {
+      await api.deleteMyAccount(password);
+      store.signOut();
+      navigate("/leaderboard");
+    } catch (err) {
+      if (err.code === "reauth_required") confirmDelete();
+      else deleteOut.appendChild(notice("error", err.code === "wrong_password" ? problemText(err) : err.message));
+      deleteBtn.disabled = false;
+    }
+  };
   deleteBtn.addEventListener("click", async () => {
     // an account without a password: a fresh sign-in at its service first (the server insists on it, too)
     const state = ways.state;
@@ -576,17 +598,7 @@ export async function renderAccount(container) {
     ) {
       return;
     }
-    deleteBtn.disabled = true;
-    deleteOut.innerHTML = "";
-    try {
-      await api.deleteMyAccount();
-      store.signOut();
-      navigate("/leaderboard");
-    } catch (err) {
-      if (err.code === "reauth_required") confirmDelete();
-      else deleteOut.appendChild(el("div", { class: "notice notice--error" }, err.message));
-      deleteBtn.disabled = false;
-    }
+    await deleteAccount();
   });
 
   privacyCard.appendChild(exportBtn);

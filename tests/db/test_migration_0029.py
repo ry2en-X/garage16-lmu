@@ -38,7 +38,7 @@ def test_up_and_down(url):  # noqa: F811
         assert set(inspector.get_table_names()) == tables | TABLES
         for name in TABLES | {"sessions", "link_codes"}:
             table = Base.metadata.tables[name]
-            assert _columns(engine, name) == {c.name for c in table.columns}, name
+            assert _columns(engine, name) == {c.name for c in table.columns} - {"made_with"}, name      # made_with: 0032
             nullable = {c["name"]: c["nullable"] for c in inspector.get_columns(name)}
             assert name in ("sessions", "link_codes") or nullable == {c.name: c.nullable for c in table.columns}, name
             indexed = {tuple(i["column_names"]) for i in inspector.get_indexes(name)} | {tuple(u["column_names"]) for u in inspector.get_unique_constraints(name)}

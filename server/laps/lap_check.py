@@ -37,12 +37,13 @@ import logging
 import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
 from server.analysis import lap_insights
 from server.catalog import car_identity
+from server.catalog.catalog import canonical_class
 from server.core.config import settings
 from server.core.models import Lap
 from server.laps import lap_compare, lap_decision, lap_trace, track_limits
@@ -59,6 +60,7 @@ logger = logging.getLogger("garage16.lap_check")
 # and only once at least REFERENCE_MIN_LAPS exist.
 REFERENCE_LAPS = 25
 REFERENCE_MIN_LAPS = 3
+CLASS_MIN_LAPS = 3          # counting laps of a car before another class of it is looked at (V1.1.2)
 
 INPUTS_VERSION = 1
 MEASURED = "measured"         # laps.lap_time_source: LMU gave no lap time, the client measured it
@@ -124,14 +126,25 @@ def is_automatic_reason(text) -> bool:
     return text.startswith(PLAUSIBILITY_REASON_PREFIXES)
 
 
-def reference_distance(db: Session, track_name: str, exclude_lap_id: Optional[int] = None) -> Optional[float]:
-    """Median driven distance of the most recent valid laps on this layout."""
-    query = db.query(Lap.lap_stats).filter(Lap.track_name == track_name, official_filter(), Lap.lap_stats.is_not(None))
+def reference_distance(db: Session, track_name: str, exclude_lap_id: Optional[int] = None,
+                       driver_id: Optional[int] = None) -> Optional[float]:
+    """Median driven distance of the most recent valid laps on this layout. V1.1.2: at most PER_DRIVER laps of each
+    driver, and one driver alone says what is normal only for himself (`driver_id`), not for the others."""
+    query = db.query(Lap.lap_stats, Lap.driver_id).filter(Lap.track_name == track_name, official_filter(), Lap.lap_stats.is_not(None))
     if exclude_lap_id is not None:
         query = query.filter(Lap.id != exclude_lap_id)
-    rows = query.order_by(Lap.id.desc()).limit(REFERENCE_LAPS).all()
-    values = [stats.get("driven_m") for (stats,) in rows if isinstance(stats, dict)]
-    values = [float(v) for v in values if isinstance(v, (int, float)) and v > 0]
+    values: List[float] = []
+    count: Dict[int, int] = {}
+    for stats, of_driver in query.order_by(Lap.id.desc()).limit(REFERENCE_LAPS * 10):
+        value = stats.get("driven_m") if isinstance(stats, dict) else None
+        if not isinstance(value, (int, float)) or value <= 0 or count.get(of_driver, 0) >= lap_compare.PER_DRIVER:
+            continue
+        count[of_driver] = count.get(of_driver, 0) + 1
+        values.append(float(value))
+        if len(values) >= REFERENCE_LAPS:
+            break
+    if driver_id is not None and len(count) == 1 and driver_id not in count:
+        return None
     return statistics.median(values) if len(values) >= REFERENCE_MIN_LAPS else None
 
 
@@ -262,7 +275,7 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
     client_ok = bool(inputs.get("client_valid", client_valid))
     try:
         if db is not None:
-            reference = reference_distance(db, metadata.track_name, exclude_lap_id) if columns else None
+            reference = reference_distance(db, metadata.track_name, exclude_lap_id, driver_id) if columns else None
         verdict = track_limits.assess(
             columns, tail_samples=tail, client_valid=client_ok, client_state=inputs.get("client_state"),
             reference_distance=reference, client_reasons=inputs.get("client_reasons"), late=inputs.get("late"),
@@ -297,6 +310,8 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
         logger.warning("Comparing %s with the stored laps crashed: %s", Path(path).name, exc)
         verdict.add([track_limits.Finding("check_failed", track_limits.severity_of("check_failed"), "decision",
                                           detail={"error": type(exc).__name__, "step": "compare"})])
+    if db is not None and compare and class_unknown_for_car(db, car_model, getattr(metadata, "car_class", None), exclude_lap_id):
+        compared = [*compared, ("class_mismatch", {"class": str(metadata.car_class)[:100]})]
     try:
         lap_decision.assess(
             columns, verdict, client_version=client_version, tail_samples=tail, plausible=validation.is_valid,
@@ -331,6 +346,19 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
     if session:
         stats["session"] = session
     return LapCheck(validation=validation, verdict=verdict, stats=stats, inputs=inputs)
+
+
+def class_unknown_for_car(db: Session, car_model: Optional[str], car_class: Optional[str], exclude_lap_id: Optional[int]) -> bool:
+    """V1.1.2: the class is what the client says, and the class leaderboard believes it. True when this car already has
+    counting laps, but none in this class. One lap an admin cleared makes the class known (a car may race in two)."""
+    name = canonical_class(car_class)
+    if not car_model or not name:
+        return False
+    query = db.query(Lap.id).filter(Lap.car_model == car_model, Lap.car_class.is_not(None), official_filter())
+    if exclude_lap_id is not None:
+        query = query.filter(Lap.id != exclude_lap_id)
+    return (query.filter(Lap.car_class == name).first() is None
+            and len(query.limit(CLASS_MIN_LAPS).all()) >= CLASS_MIN_LAPS)
 
 
 def _compare(db: Session, trace: "lap_trace.LapTrace", metadata, driver_id, car_model, exclude_lap_id, tolerance_s) -> tuple:

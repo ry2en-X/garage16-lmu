@@ -92,16 +92,17 @@ class BackgroundTasks:
         self.stop = threading.Event()               # seen by the work in its thread
         self._wake: Optional[asyncio.Event] = None  # ends the waits between two cycles
         self._tasks: List[asyncio.Task] = []
-        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "references": 0, "sign_ins": 0, "errors": 0}
+        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "references": 0, "sign_ins": 0, "client_releases": 0, "errors": 0}
         self.failing: Dict[str, float] = {}         # tasks whose last run ended with an error, since when
 
     def start(self, *, release: Optional[Callable] = None, prewarm: Optional[Callable] = None,
               alerts: Optional[Callable] = None, references: Optional[Callable] = None,
-              sign_ins: Optional[Callable] = None) -> None:
+              sign_ins: Optional[Callable] = None, client_releases: Optional[Callable] = None) -> None:
         """`release` / `prewarm`: the work of the two jobs, `fn(stop_event)` (the real ones by default).
         `alerts`: the alarm's round; None = the alarm is off.
         `references`: the round of the reference times; None = off.
-        `sign_ins`: removes sign-ins nobody finished (they hold an email); None = off."""
+        `sign_ins`: removes sign-ins nobody finished (they hold an email); None = off.
+        `client_releases` (V1.1.2): the newest desktop client on GitHub; None = off."""
         release, prewarm = release or release_cycle, prewarm or prewarm_cycle
         self._wake = asyncio.Event()
         self._tasks = [
@@ -121,6 +122,11 @@ class BackgroundTasks:
         if sign_ins is not None:
             self._tasks.append(asyncio.create_task(self._loop("sign_ins", sign_ins, SIGN_INS_FIRST_S, SIGN_INS_EVERY_S),
                                                    name="garage16-sign-ins"))
+        if client_releases is not None:
+            from server.ops.client_releases import EVERY_S, FIRST_S
+
+            self._tasks.append(asyncio.create_task(self._loop("client_releases", client_releases, FIRST_S, EVERY_S),
+                                                   name="garage16-client-releases"))
 
     async def _sleep(self, seconds: float) -> bool:
         """Waits; True when the server is shutting down."""

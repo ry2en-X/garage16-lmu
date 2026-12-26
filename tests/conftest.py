@@ -42,6 +42,7 @@ os.environ.setdefault("GARAGE16_NEW_DRIVER_REVIEW_LAPS", "0")
 os.environ.setdefault("GARAGE16_BACKGROUND_TASKS", "0")
 # Never fetch the reference times from the internet, also where a test switches the background tasks on.
 os.environ.setdefault("GARAGE16_REFERENCE_TIMES", "0")
+os.environ.setdefault("GARAGE16_CLIENT_RELEASES", "0")
 # Registration stays open (no GARAGE16_REGISTRATION_SECRET) so tests can
 # freely register drivers without needing the header.
 

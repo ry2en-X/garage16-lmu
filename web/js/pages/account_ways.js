@@ -38,8 +38,21 @@ function reauthButtons(state, returnTo, out) {
 }
 
 /** For an account without a password before a protected action: puts `text` and the buttons into `box`. */
-export function reauthPrompt(box, state, returnTo, text) {
+// V1.1.2: `retry(password)` does the step again with the password typed in here, for an account that has one
+export function reauthPrompt(box, state, returnTo, text, retry) {
   const out = el("div", { "aria-live": "polite" });
+  if (retry && (!state || state.has_password)) {
+    const field = passwordField("proofPassword", t("Current password"), { autocomplete: "current-password" });
+    const send = () => {
+      const password = field.querySelector("input").value;
+      if (password) retry(password);
+    };
+    box.replaceChildren(el("form", { class: "reauth-prompt", novalidate: "novalidate", onSubmit: (e) => { e.preventDefault(); send(); } }, [
+      notice("basic", t("Enter your current password to confirm that it is you.")), field,
+      el("button", { class: "btn", type: "submit" }, t("Confirm")), out]));
+    field.querySelector("input").focus();
+    return;
+  }
   const buttons = reauthButtons(state || {}, returnTo, out);
   // no service that can be used here: a fresh sign-in counts just the same
   if (!buttons.childElementCount) buttons.appendChild(el("p", { class: "account-hint" }, t("Sign out, sign in again and then try it once more.")));

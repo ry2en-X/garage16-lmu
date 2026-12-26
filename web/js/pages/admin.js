@@ -11,7 +11,8 @@ import { adminStore } from "../core/admin_store.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
 
 import { t, tp } from "../core/i18n.js";
-import { allFindings, findingText, ruleTitle, tierText } from "../core/findings.js";
+import { allFindings, findingLine, ruleTitle, tierText } from "../core/findings.js";
+import { isFurther } from "../analysis/review_bar.js";
 import { renderRulesTab } from "./admin_rules.js";
 import { link } from "../core/link.js";
 import { llmToggle, renderLlmTab } from "./admin_llm.js";
@@ -474,12 +475,6 @@ export async function renderOperationsTab(token) {
 
 // ---------------------------------------------------------------- V0.9.3: track-limits review
 
-function findingLine(f) {
-  const where = f.at !== undefined && f.at !== null ? ` @ ${Math.round(f.at)} m` : "";
-  const tier = tierText(f.tier);
-  return `${findingText(f)}${where} — ${tier ? `${tier}, ` : ""}${f.source}`;
-}
-
 // Which rule may invalidate, which only asks for a review (loaded on opening)
 function rulesBlock(token) {
   const body = el("div", {}, el("div", { class: "notice" }, t("Loading …")));
@@ -551,7 +546,7 @@ async function renderReviewTab(token) {
           el("div", {}, [
             el("strong", { title: lap.track_name }, `${trackLabel(lap.track_name)} — ${lap.car_model || lap.car_name}`),
             el("div", { class: "subtitle", style: "margin:2px 0 0;" }, t("Driver: {0} — {1} — {2}", [lap.driver_name, formatLapTime(lap.lap_time), lap.is_valid ? t("currently valid") : t("already invalid")])),
-            el("span", { class: "tag", "data-review-status": lap.review_status }, lap.review_status === "held" ? t("waiting — not counted") : t("counts provisionally")),
+            el("span", { class: "tag", "data-review-status": lap.review_status }, isFurther(lap) ? t("Further review: counts for now") : lap.review_status === "held" ? t("waiting — not counted") : t("counts provisionally")),
           ]),
           el("span", { class: "tag" }, formatDate(lap.uploaded_at)),
         ]),
@@ -564,6 +559,7 @@ async function renderReviewTab(token) {
           el("a", { class: "btn btn--ghost", href: link.analysis({ a: lap.id }) }, t("Analyse")),
           el("button", { class: "btn", onclick: () => decide("invalidate") }, t("Invalidate lap")),
           el("button", { class: "btn btn--ghost", onclick: () => decide("clear") }, t("Lap counts")),
+          isFurther(lap) ? null : el("button", { class: "btn btn--ghost", onclick: () => decide("further") }, t("Further review")),
         ]),
         out,
       ]));

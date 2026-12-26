@@ -916,6 +916,12 @@ button.delta-fact { cursor: pointer; }
 .sess__contrib { font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
 
 /* Admin: review queue, car models */
+/* V1.1.2: the admin decides on a waiting lap inside the analysis */
+@media (min-width: 900px) { .review-slot { position: sticky; top: 0; z-index: 20; } }      /* stays while the charts scroll */
+.review-bar { display: grid; gap: 8px; margin: 0 0 16px; padding: 12px 16px; background: var(--panel-raised); border: 1px solid var(--warn); }
+.review-bar__head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.review-bar__head .subtitle, .review-bar .field { margin: 0; }
+.review-bar .review__findings { max-height: 6.5em; margin: 0; overflow-y: auto; }
 .review__findings { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
 .alias--conflict td { color: var(--warn); }
 

@@ -85,6 +85,13 @@ def resolve(peer: Optional[str], forwarded_for: Optional[str], networks: Sequenc
     return str(candidate)
 
 
+def limit_address(address: str) -> str:
+    """V1.1.2: what a rate limit counts. One IPv6 line has a whole /64 network of addresses to choose from, so the network
+    counts; an IPv4 address counts as it is."""
+    ip = _ip(address)
+    return str(ipaddress.ip_network((ip, 64), strict=False)) if isinstance(ip, ipaddress.IPv6Address) else address
+
+
 def edge_client_ip(headers, edge_key: Optional[str]) -> Optional[str]:
     """The visitor's address as the Cloudflare Pages function reports it.
 

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from server.accounts.auth import get_current_driver
@@ -33,6 +33,7 @@ from server.core.models import (
     RecordEvent,
     Team,
     TeamMembership,
+    TeamInvitation,
 )
 from server.core.rate_limit import rate_limit
 from server.laps.leaderboard_ranking import ranked_leaderboard
@@ -351,8 +352,9 @@ def remove_member(
     """A member may always remove themselves (leave). Otherwise: owner can
     remove admins/members; admin can remove members only. The owner can
     never be removed this way — transfer ownership or delete the team
-    instead, so a team is never left without an owner."""
-    _get_team_or_404(db, team_id)
+    instead, so a team is never left without an owner. V1.1.2: when somebody
+    ELSE is removed, the team gets a new invite code."""
+    team = _get_team_or_404(db, team_id)
     acting = _get_membership(db, team_id, driver.id)
     target = db.query(TeamMembership).filter(
         TeamMembership.team_id == team_id, TeamMembership.driver_id == target_driver_id
@@ -369,8 +371,28 @@ def remove_member(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Admins can't remove other admins.")
 
     db.delete(target)
+    if driver.id != target_driver_id:
+        # V1.1.2: he knows the code and may have invitations of his own out
+        team.invite_code = _generate_code()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.query(TeamInvitation).filter(
+            TeamInvitation.team_id == team_id, TeamInvitation.status == "pending",
+            or_(TeamInvitation.invited_driver_id == target_driver_id, TeamInvitation.created_by_driver_id == target_driver_id),
+        ).update({TeamInvitation.status: "revoked", TeamInvitation.revoked_at: now}, synchronize_session=False)
     db.commit()
     return {"status": "removed"}
+
+
+@router.post("/{team_id}/invite-code", response_model=TeamOut)
+def new_invite_code(team_id: int, driver: Driver = Depends(get_current_driver), db: Session = Depends(get_db),
+                    _rl: None = Depends(rate_limit("team_join", per_driver=True))) -> TeamOut:
+    """V1.1.2: a new invite code; the old one ends. Owner and admins."""
+    team = _get_team_or_404(db, team_id)
+    membership = _get_membership(db, team_id, driver.id)
+    _require_role(membership, "owner", "admin")
+    team.invite_code = _generate_code()
+    db.commit()
+    return _team_out(db, team, role=membership.role)
 
 
 @router.post("/{team_id}/members/{target_driver_id}/role", response_model=TeamMemberOut)

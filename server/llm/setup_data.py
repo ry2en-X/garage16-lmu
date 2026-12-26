@@ -22,9 +22,11 @@ engine map) are listed as driven.
 
 from __future__ import annotations
 
+import threading
 from typing import Dict, List, Optional, Sequence
 
 import numpy as np
+import pyarrow.parquet as pq
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -67,6 +69,22 @@ def _r(value, digits: int = 1):
     return round(value, digits) if np.isfinite(value) else None
 
 
+MAX_SAMPLES = 800_000      # of all laps together; 20 long laps have about 700,000
+WAIT_S = 20.0
+_one_at_a_time = threading.BoundedSemaphore(1)
+
+
+def _rows(paths) -> int:
+    """How many samples the files have, from their footers."""
+    total = 0
+    for path in paths:
+        try:
+            total += pq.read_metadata(path).num_rows
+        except Exception:  # noqa: BLE001 — an unreadable file is reported when it is opened
+            continue
+    return total
+
+
 class _Pool:
     """Samples of every lap for one channel, with their time weights (and an optional mask)."""
 
@@ -79,13 +97,14 @@ class _Pool:
             return
         ok = mask & np.isfinite(values)
         if ok.any():
-            self.values.setdefault(key, []).append(values[ok])
-            self.weights.setdefault(key, []).append(weights[ok])
+            # V1.1.2: kept until all laps are read, so in half the size; get() gives float64 again
+            self.values.setdefault(key, []).append(values[ok].astype(np.float32))
+            self.weights.setdefault(key, []).append(weights[ok].astype(np.float32))
 
     def get(self, key: str):
         if key not in self.values:
             return None, None
-        return np.concatenate(self.values[key]), np.concatenate(self.weights[key])
+        return np.concatenate(self.values[key]).astype(float), np.concatenate(self.weights[key]).astype(float)
 
     def stats(self, key: str, digits: int = 1, quantiles=(0.05, 0.95), absolute: bool = False) -> Optional[dict]:
         v, w = self.get(key)
@@ -193,6 +212,17 @@ def _merge_corners(per_lap: List[List[dict]]) -> List[dict]:
 
 
 def setup_data(db: Session, viewer: Driver, lap_ids: Sequence[int]) -> dict:
+    """V1.1.2: one computation at a time, because each holds every channel of up to MAX_LAPS laps in memory."""
+    if not _one_at_a_time.acquire(timeout=WAIT_S):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The server is busy with other set-up data. Try again in a minute.",
+                            headers={"Retry-After": "30"})
+    try:
+        return _setup_data(db, viewer, lap_ids)
+    finally:
+        _one_at_a_time.release()
+
+
+def _setup_data(db: Session, viewer: Driver, lap_ids: Sequence[int]) -> dict:
     ids = list(dict.fromkeys(int(i) for i in (lap_ids or [])))
     if not ids:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Give at least one lap id.")
@@ -204,6 +234,9 @@ def setup_data(db: Session, viewer: Driver, lap_ids: Sequence[int]) -> dict:
         if row.track_name != first.track_name or (row.car_model or row.car_name) != (first.car_model or first.car_name):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                 "All laps must be from the same track and car (one stint or session).")
+
+    if _rows([path for _r, path, _n in opened]) > MAX_SAMPLES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Too much data at once. Choose fewer laps.")
 
     on_track, corners_pool, fast, slow = _Pool(), _Pool(), _Pool(), _Pool()
     per_lap_corners, laps_out, events, settings = [], [], [], {}

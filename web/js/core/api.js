@@ -214,12 +214,13 @@ export const api = {
     });
   },
 
-  rotateToken() {
-    return request("/api/v1/accounts/rotate-token", { method: "POST", auth: true });
+  // V1.1.2: these three need the current password, or a sign-in in this browser a moment ago
+  rotateToken(currentPassword) {
+    return request("/api/v1/accounts/rotate-token", { method: "POST", auth: true, body: { current_password: currentPassword } });
   },
 
-  rotateSecret() {
-    return request("/api/v1/accounts/rotate-secret", { method: "POST", auth: true });
+  rotateSecret(currentPassword) {
+    return request("/api/v1/accounts/rotate-secret", { method: "POST", auth: true, body: { current_password: currentPassword } });
   },
 
   revokeSession() {
@@ -236,8 +237,8 @@ export const api = {
   // Self-service full account deletion (driver, laps, telemetry files,
   // team memberships, Discord link — see accounts.py's docstring for the
   // exact cascade). Same story as exportMyData: backend existed, UI didn't.
-  deleteMyAccount() {
-    return request("/api/v1/accounts/me", { method: "DELETE", auth: true });
+  deleteMyAccount(currentPassword) {
+    return request("/api/v1/accounts/me", { method: "DELETE", auth: true, body: { current_password: currentPassword } });
   },
 
   // --- V0.6.9: email/password ---
@@ -493,6 +494,10 @@ export const api = {
 
   joinTeam(inviteCode) {
     return request("/api/v1/teams/join", { method: "POST", auth: true, body: { invite_code: inviteCode } });
+  },
+
+  newInviteCode(teamId) {
+    return request(`/api/v1/teams/${teamId}/invite-code`, { method: "POST", auth: true });
   },
 
   teamDetail(teamId) {

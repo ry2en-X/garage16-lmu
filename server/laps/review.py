@@ -1,7 +1,7 @@
 """
 review.py — the admin's review of held/pending laps (V1.0.5).
 
-  apply_review      one decision on one lap (clear / invalidate), shared by the single endpoint, the batch
+  apply_review      one decision on one lap (clear / invalidate / further: V1.1.2, counts and stays marked), shared by the single endpoint, the batch
                     endpoint and the automatic release. Writes the verdict's `review` entry and one audit event.
   review_groups     the open laps grouped by session and by the place on the track (for the batch decision).
   auto release      "release after X days" — OFF by default, switched in the admin area (app_settings):
@@ -56,6 +56,25 @@ POINT_CODES = frozenset({"track_limits_points", "late_track_limits", "track_limi
                          "penalty_added", "client_invalid", "client_invalid_unexplained"})
 
 
+FURTHER = "further"
+
+
+def public_validation(validation) -> Optional[dict]:
+    """V1.1.2: the stored verdict without what is meant for the admin (his note, why a file was set aside)."""
+    if not isinstance(validation, dict):
+        return validation
+    out = {k: v for k, v in validation.items() if k not in ("quarantine", "quarantine_history")}
+    if isinstance(out.get("review"), dict):
+        out["review"] = {k: v for k, v in out["review"].items() if k != "note"}
+    return out
+
+
+def note_of(lap: Lap) -> Optional[str]:
+    """V1.1.2: the admin's reason, for the driver whose lap it is."""
+    entry = lap.validation.get("review") if isinstance(lap.validation, dict) else None
+    return entry.get("note") if isinstance(entry, dict) else None
+
+
 class ReviewError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -66,14 +85,16 @@ class ReviewError(Exception):
 
 def apply_review(db: Session, lap: Lap, decision: str, note: str = "", *, actor: str = "admin",
                  extra: Optional[dict] = None, review_extra: Optional[dict] = None) -> List[str]:
-    """clear | invalidate one lap, in the caller's transaction (the caller commits). Returns the
+    """clear | invalidate | further (V1.1.2: the lap counts for now and stays in the queue) one lap, in the caller's transaction (the caller commits). Returns the
     record types the clearing created. Raises ReviewError for a quarantined lap."""
     if lap.review_status == QUARANTINED:
         raise ReviewError("QUARANTINED", "The lap's file failed its integrity check — verify and release it first.")
     previous = lap.review_status
     records = []
-    if decision == "clear":
-        lap.review_status = "cleared"
+    if decision == FURTHER and not lap.is_valid:
+        raise ReviewError("INVALID_LAP", "An invalid lap cannot count for now.")
+    if decision in ("clear", FURTHER):
+        lap.review_status = "cleared" if decision == "clear" else "pending"
         if previous in (HELD, NOT_SCORED) and lap.is_valid:
             db.flush()
             acquire_record_lock(db, lap.track_name, lap.car_model or lap.car_name)
@@ -93,7 +114,7 @@ def apply_review(db: Session, lap: Lap, decision: str, note: str = "", *, actor:
                  request_id=current_request_id(),
                  detail={"decision": decision, "previous": previous, "note": note or None,
                          "records": [e.record_type for e in records], **(extra or {})})
-    if decision != "clear":
+    if decision == "invalidate":
         scoring.best_lost(db, lap, "reviewed", actor=actor)
     return [e.record_type for e in records]
 
@@ -170,6 +191,11 @@ def _reasons(lap: Lap) -> List[dict]:
     return [f for f in lap_findings(lap) if f.get("severity") not in (None, track_limits.INFO)]
 
 
+def is_further(lap: Lap) -> bool:
+    entry = lap.validation.get("review") if isinstance(lap.validation, dict) else None
+    return lap.review_status == "pending" and isinstance(entry, dict) and entry.get("decision") == FURTHER
+
+
 def _place(lap: Lap) -> Optional[float]:
     """Where on the lap the first located reason is (metres)."""
     ats = [float(f["at"]) for f in _reasons(lap) if isinstance(f.get("at"), (int, float))]
@@ -216,7 +242,7 @@ def review_groups(db: Session, limit: int = 500) -> dict:
                 "held": sum(1 for l in members if l.review_status == HELD),
                 "laps": [{"id": l.id, "lap_number": l.lap_number, "lap_time": l.lap_time, "review_status": l.review_status,
                           "uploaded_at": l.uploaded_at.isoformat() if l.uploaded_at else None,
-                          "at": _place(l), "codes": sorted({f.get("code") for f in _reasons(l) if f.get("code")})}
+                          "further": is_further(l), "at": _place(l), "codes": sorted({f.get("code") for f in _reasons(l) if f.get("code")})}
                          for l in members],
             })
     out.sort(key=lambda g: (-g["session"]["ended"], g["key"]))

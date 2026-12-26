@@ -40,7 +40,7 @@ from typing import Dict, Optional, Tuple
 
 from fastapi import HTTPException, Request, status
 
-from server.core.client_ip import client_ip
+from server.core.client_ip import client_ip, limit_address
 from server.core.config import settings
 
 # key -> (window_start_epoch, count, window_seconds)
@@ -55,7 +55,7 @@ _calls_since_prune = 0
 def _client_ip(request: Request) -> str:
     # X-Forwarded-For only from a trusted proxy, read from the right (server/core/client_ip.py) —
     # before, the first entry of a header the caller writes himself was taken as his address.
-    return client_ip(request)
+    return limit_address(client_ip(request))
 
 
 def _prune(now: float) -> None:

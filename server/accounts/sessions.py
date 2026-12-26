@@ -19,7 +19,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session as DbSession
 
-from server.core.models import Driver, Session
+from server.core.models import DeviceToken, Driver, Session
 from server.core.security import generate_token, hash_token
 
 # How long a web session stays valid without the driver logging in again.
@@ -43,13 +43,14 @@ def _now_naive_utc() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def create_session(db: DbSession, driver: Driver, *, user_agent: Optional[str] = None, proven: bool = False) -> str:
+def create_session(db: DbSession, driver: Driver, *, user_agent: Optional[str] = None, proven: bool = False,
+                   made_with: Optional[str] = None) -> str:
     """Creates a new session row for `driver` and returns the RAW token
     (never stored — only its hash is). Caller is responsible for setting
     this as the session cookie; this function has no knowledge of
     HTTP/cookies at all, so it stays trivially testable without a
     request/response cycle. `proven` (V1.1): the driver just entered his password or came
-    back from a sign-in service (Session.reauth_at)."""
+    back from a sign-in service (Session.reauth_at). `made_with` (V1.1.2): the PC's raw token that asked for it."""
     raw_token = generate_token()
     now = _now_naive_utc()
     db.add(Session(
@@ -58,6 +59,7 @@ def create_session(db: DbSession, driver: Driver, *, user_agent: Optional[str] =
         expires_at=now + SESSION_LIFETIME,
         reauth_at=now if proven else None,
         user_agent=(user_agent or "")[:255] or None,
+        made_with=hash_token(made_with) if made_with else None,
     ))
     return raw_token
 
@@ -79,12 +81,23 @@ def get_driver_for_session_token(db: DbSession, raw_token: str) -> Optional[Driv
     now = _now_naive_utc()
     if session.revoked_at is not None or session.expires_at < now:
         return None
+    if session.made_with is not None and not token_works(db, session.driver_id, session.made_with):
+        return None
     session.last_used_at = now
     db.add(session)
     driver = db.query(Driver).filter(Driver.id == session.driver_id).one_or_none()
     if driver is None or driver.is_locked:
         return None
     return driver
+
+
+def token_works(db: DbSession, driver_id: int, token_hash: str) -> bool:
+    """V1.1.2: is this PC's token still good? No after a disconnect, a rotation, and when the PC is forgotten."""
+    if db.query(DeviceToken.id).filter(DeviceToken.token_hash == token_hash, DeviceToken.driver_id == driver_id,
+                                       DeviceToken.revoked_at.is_(None)).first() is not None:
+        return True
+    return db.query(Driver.id).filter(Driver.id == driver_id, Driver.token_hash == token_hash,
+                                      Driver.token_revoked_at.is_(None)).first() is not None
 
 
 def revoke_session(db: DbSession, raw_token: str) -> None:

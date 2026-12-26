@@ -44,7 +44,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from server.analysis.distance_axis import distance_axis, fill_short_gaps  # noqa: F401  (re-exported)
+from server.analysis.distance_axis import MAX_DISTANCE_M, distance_axis, fill_short_gaps  # noqa: F401  (re-exported)
 from server.analysis.telemetry_channels import (
     CATALOG,
     WHEEL_POSITIONS,
@@ -146,6 +146,8 @@ def _wheel_list_to_array(column: pa.ChunkedArray) -> Optional[np.ndarray]:
 MAX_FILE_ROWS = 200_000
 MAX_FILE_COLUMNS = 1_000
 MAX_FILE_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
+# V1.1.2: numbers (rows x columns, 8 bytes each) one read may decode. A real lap has about 7 million.
+MAX_DECODED_VALUES = 25_000_000
 LIMIT_MESSAGE = "exceeds the decoding limits"
 
 
@@ -160,6 +162,32 @@ def check_limits(pf: "pq.ParquetFile") -> None:
         raise AnalysisError(
             f"Telemetry file {LIMIT_MESSAGE} ({meta.num_rows} rows, {meta.num_columns} columns, "
             f"{uncompressed // (1024 * 1024)} MiB uncompressed)")
+
+
+def _is_number(kind: "pa.DataType") -> bool:
+    return pa.types.is_floating(kind) or pa.types.is_integer(kind) or pa.types.is_boolean(kind) or pa.types.is_null(kind)
+
+
+def check_columns(pf: "pq.ParquetFile", columns: Sequence[str]) -> None:
+    """V1.1.2: raises AnalysisError unless `columns` hold only numbers (the wheel columns: lists of numbers), and
+    not more than MAX_DECODED_VALUES. check_limits() sees the ENCODED size, which says little about the memory."""
+    wanted = set(columns)
+    for column in pf.schema_arrow:
+        if column.name not in wanted:
+            continue
+        kind = column.type
+        if column.name in NESTED_WHEEL_COLUMNS and (
+                pa.types.is_list(kind) or pa.types.is_large_list(kind) or pa.types.is_fixed_size_list(kind)):
+            kind = kind.value_type
+        if not _is_number(kind):
+            raise AnalysisError(f"Telemetry file could not be read: column {column.name} holds no numbers.")
+    values = 0
+    for group in (pf.metadata.row_group(i) for i in range(pf.metadata.num_row_groups)):
+        for chunk in (group.column(i) for i in range(group.num_columns)):
+            if chunk.path_in_schema.split(".", 1)[0] in wanted:
+                values += chunk.num_values
+    if values > MAX_DECODED_VALUES:
+        raise AnalysisError(f"Telemetry file {LIMIT_MESSAGE} ({values} values)")
 
 
 def _open(path: Path) -> "pq.ParquetFile":
@@ -194,6 +222,7 @@ def read_raw(path: Path, wanted: Sequence[str], parquet: "Optional[pq.ParquetFil
     to_read = sorted(set(physical) | {nested for nested, _ in virtual.values()})
     if not to_read:
         return {}
+    check_columns(pf, to_read)
     try:
         table = pf.read(columns=to_read)
     except Exception as exc:  # noqa: BLE001
@@ -213,6 +242,9 @@ def read_raw(path: Path, wanted: Sequence[str], parquet: "Optional[pq.ParquetFil
                 continue
             expanded[nested] = arr
         out[column] = expanded[nested][:, index]
+    metres = out.get("lap_dist")
+    if metres is not None and np.any(np.abs(metres[np.isfinite(metres)]) > MAX_DISTANCE_M):
+        raise AnalysisError("Telemetry file could not be read: lap_dist is outside any track.", "telemetry_no_distance")
     return out
 
 

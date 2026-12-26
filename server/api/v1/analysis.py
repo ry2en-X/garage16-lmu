@@ -89,6 +89,7 @@ from server.core.models import Driver, Lap
 from server.core.rate_limit import rate_limit
 from server.core.versioning import data_level_for_client_version
 from server.laps.official import visible_filter
+from server.laps.review import public_validation
 
 logger = logging.getLogger("garage16.analysis")
 
@@ -158,7 +159,7 @@ def lap_info(
     except AnalysisError as exc:
         telemetry = {"usable": False, "code": exc.code, "message": str(exc)}
     return {
-        "lap": _lap_header(lap, owner.display_name if owner else "?"),
+        "lap": _lap_header(lap, owner.display_name if owner else "?", viewer),
         "available_channels": available,
         "telemetry": telemetry,
         "recording": _recording(logical_columns(path), lap),
@@ -397,11 +398,11 @@ def compare_laps(
     # 2. Key + validator. Lap headers (driver names, validity) can change after the
     #    fact, so they are NOT part of the cached bytes but ARE part of the ETag.
     headers = {
-        "a": _lap_header(lap_a_row, name_a),
-        "b": _lap_header(lap_b_row, name_b) if lap_b_row is not None else None,
+        "a": _lap_header(lap_a_row, name_a, viewer),
+        "b": _lap_header(lap_b_row, name_b, viewer) if lap_b_row is not None else None,
     }
     for side, _lap_id, row, _path, name in extra_rows:
-        headers[side] = _lap_header(row, name)
+        headers[side] = _lap_header(row, name, viewer)
     headers_json = _compact_json(headers)
     included_json = _included_json(
         _parse_include(include), db, viewer,
@@ -714,7 +715,7 @@ def channel_distribution(
 
 
 def _validation_findings(lap: Lap) -> dict:
-    verdict = lap.validation if isinstance(lap.validation, dict) else None
+    verdict = public_validation(lap.validation) if isinstance(lap.validation, dict) else None
     if verdict is None:
         return {"status": None, "findings": [], "signals": [], "review_status": lap.review_status}
     # Findings linked from the next lap (a report LMU sent after the line) are

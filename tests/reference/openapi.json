@@ -608,7 +608,7 @@
     "description": "POST /admin/review/batch: one decision for several laps (V1.0.5).",
     "properties": {
      "decision": {
-      "pattern": "^(clear|invalidate)$",
+      "pattern": "^(clear|invalidate|further)$",
       "title": "Decision",
       "type": "string"
      },
@@ -664,7 +664,7 @@
     "description": "POST /admin/laps/{id}/review: the admin's decision on a lap the\ntrack-limits check could not decide on its own.",
     "properties": {
      "decision": {
-      "pattern": "^(clear|invalidate)$",
+      "pattern": "^(clear|invalidate|further)$",
       "title": "Decision",
       "type": "string"
      },
@@ -2690,36 +2690,6 @@
     "title": "PendingSignupRequest",
     "type": "object"
    },
-   "ProofRequest": {
-    "properties": {
-     "current_password": {
-      "anyOf": [
-       {
-        "maxLength": 200,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Current Password"
-     },
-     "return_to": {
-      "anyOf": [
-       {
-        "maxLength": 300,
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Return To"
-     }
-    },
-    "title": "ProofRequest",
-    "type": "object"
-   },
    "ProviderOut": {
     "properties": {
      "id": {
@@ -4321,6 +4291,55 @@
     ],
     "title": "WhoAmIOut",
     "type": "object"
+   },
+   "server__accounts__schemas__ProofRequest": {
+    "description": "V1.1.2: the current password, for steps that need a proof (rotate-token, rotate-secret, deleting the account).\nNot needed when the driver signed in in this browser a moment ago.",
+    "properties": {
+     "current_password": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Current Password"
+     }
+    },
+    "title": "ProofRequest",
+    "type": "object"
+   },
+   "server__api__v1__auth_providers__ProofRequest": {
+    "properties": {
+     "current_password": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Current Password"
+     },
+     "return_to": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Return To"
+     }
+    },
+    "title": "ProofRequest",
+    "type": "object"
    }
   }
  },
@@ -5347,7 +5366,7 @@
   },
   "/api/v1/accounts/me": {
    "delete": {
-    "description": "Self-service full account deletion \u2014 driver, laps, telemetry files,\nrecord events, team memberships, discord link, and any lap reports\nthey filed. Irreversible; no confirmation step here because the web\nUI is expected to confirm before calling this (see web/js/pages/account.js).\n\nThe cascade itself lives in server/accounts/driver_lifecycle.py (shared with the\nadmin endpoint; V0.8.7 completed it \u2014 it used to miss several tables,\nwhich made this endpoint fail with a 500 on PostgreSQL).\n\nRefuses (409) to proceed if the driver owns a team that still\nhas other members \u2014 deleting the account would otherwise silently\nleave that team without an owner. A solo-owned team (this driver is\nthe only member) is deleted along with the account; a team with other\nmembers must be explicitly transferred (POST\n.../transfer-ownership) or deleted by its owner first \u2014 see\nserver/accounts/team_lifecycle.py's resolve_owned_teams_before_driver_deletion\nfor why this isn't done automatically here.\n\nV1.1: an account without a password that signs in with a service needs a new sign-in there first\n(403, code reauth_required; server/accounts/identities.py).",
+    "description": "Self-service full account deletion \u2014 driver, laps, telemetry files,\nrecord events, team memberships, discord link, and any lap reports\nthey filed. Irreversible; no confirmation step here because the web\nUI is expected to confirm before calling this (see web/js/pages/account.js).\n\nThe cascade itself lives in server/accounts/driver_lifecycle.py (shared with the\nadmin endpoint; V0.8.7 completed it \u2014 it used to miss several tables,\nwhich made this endpoint fail with a 500 on PostgreSQL).\n\nRefuses (409) to proceed if the driver owns a team that still\nhas other members \u2014 deleting the account would otherwise silently\nleave that team without an owner. A solo-owned team (this driver is\nthe only member) is deleted along with the account; a team with other\nmembers must be explicitly transferred (POST\n.../transfer-ownership) or deleted by its owner first \u2014 see\nserver/accounts/team_lifecycle.py's resolve_owned_teams_before_driver_deletion\nfor why this isn't done automatically here.\n\nV1.1: an account without a password that signs in with a service needs a new sign-in there first\n(403, code reauth_required; server/accounts/identities.py). V1.1.2: an account with a password needs that password\nor a sign-in a moment ago, too.",
     "operationId": "delete_my_account_api_v1_accounts_me_delete",
     "parameters": [
      {
@@ -5383,6 +5402,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/server__accounts__schemas__ProofRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "204": {
       "description": "Successful Response"
@@ -5813,7 +5849,7 @@
   },
   "/api/v1/accounts/rotate-secret": {
    "post": {
-    "description": "Issue a new client_secret (the HMAC signing key used by the desktop\nclient) for the authenticated driver. Run `python -m client.main\n--reconfigure` afterwards to save the new secret locally.",
+    "description": "Issue a new client_secret (the HMAC signing key used by the desktop\nclient) for the authenticated driver. Run `python -m client.main\n--reconfigure` afterwards to save the new secret locally. V1.1.2: asks for the same proof as rotate-token.",
     "operationId": "rotate_secret_api_v1_accounts_rotate_secret_post",
     "parameters": [
      {
@@ -5849,6 +5885,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/server__accounts__schemas__ProofRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "content": {
@@ -5879,7 +5932,7 @@
   },
   "/api/v1/accounts/rotate-token": {
    "post": {
-    "description": "Issue a new auth token for the authenticated driver and invalidate\nthe old one immediately. Use this if a token may have leaked, or on a\nroutine rotation schedule \u2014 no need to re-register (which would create\na brand-new, disconnected driver identity).",
+    "description": "Issue a new auth token for the authenticated driver and invalidate\nthe old one immediately. Use this if a token may have leaked, or on a\nroutine rotation schedule \u2014 no need to re-register (which would create\na brand-new, disconnected driver identity).\n\nV1.1.2: the new token lasts and stands in no list, so it needs the password or a fresh sign-in (403\nreauth_required), like every other change of the ways in.",
     "operationId": "rotate_token_api_v1_accounts_rotate_token_post",
     "parameters": [
      {
@@ -5915,6 +5968,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/server__accounts__schemas__ProofRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "content": {
@@ -7365,7 +7435,7 @@
   },
   "/api/v1/admin/laps/{lap_id}/review": {
    "post": {
-    "description": "clear: the lap stays valid and leaves the queue. invalidate: same effect as\nPATCH /laps/{id}/invalidate (leaderboards and records follow live), with the\nreview's findings as the reason.\n\nClearing a HELD lap makes it official \u2014 its record events (PR / WR / TEAM_BEST,\nDiscord) are evaluated now, against the laps that count at this moment, under the same lock\nas an upload. A quarantined lap cannot be cleared here: its file must verify first\n(POST /admin/laps/{id}/integrity). Every decision is written to the audit log.",
+    "description": "clear: the lap stays valid and leaves the queue. further (V1.1.2): the lap counts for now and\nstays in the queue, marked. invalidate: same effect as\nPATCH /laps/{id}/invalidate (leaderboards and records follow live), with the\nreview's findings as the reason.\n\nClearing a HELD lap makes it official \u2014 its record events (PR / WR / TEAM_BEST,\nDiscord) are evaluated now, against the laps that count at this moment, under the same lock\nas an upload. A quarantined lap cannot be cleared here: its file must verify first\n(POST /admin/laps/{id}/integrity). Every decision is written to the audit log.",
     "operationId": "review_lap_api_v1_admin_laps__lap_id__review_post",
     "parameters": [
      {
@@ -10844,7 +10914,7 @@
        "schema": {
         "anyOf": [
          {
-          "$ref": "#/components/schemas/ProofRequest"
+          "$ref": "#/components/schemas/server__api__v1__auth_providers__ProofRequest"
          },
          {
           "type": "null"
@@ -10932,7 +11002,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ProofRequest"
+        "$ref": "#/components/schemas/server__api__v1__auth_providers__ProofRequest"
        }
       }
      },
@@ -11017,7 +11087,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ProofRequest"
+        "$ref": "#/components/schemas/server__api__v1__auth_providers__ProofRequest"
        }
       }
      },
@@ -17707,6 +17777,81 @@
     ]
    }
   },
+  "/api/v1/teams/{team_id}/invite-code": {
+   "post": {
+    "description": "V1.1.2: a new invite code; the old one ends. Owner and admins.",
+    "operationId": "new_invite_code_api_v1_teams__team_id__invite_code_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "team_id",
+      "required": true,
+      "schema": {
+       "title": "Team Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TeamOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "New Invite Code",
+    "tags": [
+     "teams"
+    ]
+   }
+  },
   "/api/v1/teams/{team_id}/leaderboard/car/{track_name}/{car_model}": {
    "get": {
     "operationId": "team_car_leaderboard_api_v1_teams__team_id__leaderboard_car__track_name___car_model__get",
@@ -18001,7 +18146,7 @@
   },
   "/api/v1/teams/{team_id}/members/{target_driver_id}": {
    "delete": {
-    "description": "A member may always remove themselves (leave). Otherwise: owner can\nremove admins/members; admin can remove members only. The owner can\nnever be removed this way \u2014 transfer ownership or delete the team\ninstead, so a team is never left without an owner.",
+    "description": "A member may always remove themselves (leave). Otherwise: owner can\nremove admins/members; admin can remove members only. The owner can\nnever be removed this way \u2014 transfer ownership or delete the team\ninstead, so a team is never left without an owner. V1.1.2: when somebody\nELSE is removed, the team gets a new invite code.",
     "operationId": "remove_member_api_v1_teams__team_id__members__target_driver_id__delete",
     "parameters": [
      {

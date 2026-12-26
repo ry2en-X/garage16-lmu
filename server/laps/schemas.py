@@ -486,7 +486,7 @@ class AdminReviewDecision(BaseModel):
     """POST /admin/laps/{id}/review: the admin's decision on a lap the
     track-limits check could not decide on its own."""
 
-    decision: str = Field(pattern="^(clear|invalidate)$")
+    decision: str = Field(pattern="^(clear|invalidate|further)$")
     note: Optional[str] = Field(default=None, max_length=500)
 
 
@@ -494,7 +494,7 @@ class AdminReviewBatch(BaseModel):
     """POST /admin/review/batch: one decision for several laps (V1.0.5)."""
 
     lap_ids: List[int] = Field(min_length=1, max_length=300)
-    decision: str = Field(pattern="^(clear|invalidate)$")
+    decision: str = Field(pattern="^(clear|invalidate|further)$")
     note: Optional[str] = Field(default=None, max_length=500)
 
 

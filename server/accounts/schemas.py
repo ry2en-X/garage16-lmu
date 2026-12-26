@@ -20,6 +20,13 @@ class DriverRegisterResponse(BaseModel):
     )
 
 
+class ProofRequest(BaseModel):
+    """V1.1.2: the current password, for steps that need a proof (rotate-token, rotate-secret, deleting the account).
+    Not needed when the driver signed in in this browser a moment ago."""
+
+    current_password: Optional[str] = Field(default=None, max_length=200)
+
+
 class SetPasswordRequest(BaseModel):
     """POST /accounts/set-password — attach email+password to an existing
     (token-only) driver identity, or change the password on one that

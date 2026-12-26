@@ -262,25 +262,33 @@ def site_info() -> dict:
             "links": {"releases": settings.client_release_page_url, "discord": settings.discord_invite_url}}
 
 
+# V1.1.2: also here, because /api/v1/public/page can be opened directly. The same text as in docker/Caddyfile
+# (tests/security/test_v112_security.py keeps them equal), which sets it on every page address.
+PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+
+
 def fill_index(index: str, meta: dict, origin: str, body: str = "") -> str:
     """index.html with the page's title, description, canonical URL and absolute image filled in —
     and (V1.0.4) `body`, the page's summary for crawlers, inside <main id="app">."""
     title, description = _attr(meta["title"]), _attr(meta["description"])
     url = _attr(origin.rstrip("/") + meta["canonical"])
-    out = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", index, count=1, flags=re.S)
+    # V1.1.2: values go in through a function. As a replacement TEXT, re.sub reads backslashes in them as escapes
+    out = re.sub(r"<title>.*?</title>", lambda _m: f"<title>{title}</title>", index, count=1, flags=re.S)
     replacements = {
         r'<meta name="description" content="[^"]*"': f'<meta name="description" content="{description}"',
         r'<meta property="og:title" content="[^"]*"': f'<meta property="og:title" content="{title}"',
         r'<meta property="og:description" content="[^"]*"': f'<meta property="og:description" content="{description}"',
         r'<meta property="og:url" content="[^"]*"': f'<meta property="og:url" content="{url}"',
-        r'<meta property="og:image" content="/?([^"]*)"': f'<meta property="og:image" content="{_attr(origin.rstrip("/"))}/\\1"',
         r'<link rel="canonical" href="[^"]*"': f'<link rel="canonical" href="{url}"',
         # V1.0.5: the footer reads the version and links here instead of asking /public/stats
         r'<meta name="garage16-version" content="[^"]*"': f'<meta name="garage16-version" content="{_attr(site_info()["version"])}"',
         r'<meta name="garage16-links" content="[^"]*"': f'<meta name="garage16-links" content="{_attr(json.dumps(site_info()["links"]))}"',
     }
     for pattern, value in replacements.items():
-        out = re.sub(pattern, value, out, count=1)
+        out = re.sub(pattern, lambda _m, value=value: value, out, count=1)
+    image = f'<meta property="og:image" content="{_attr(origin.rstrip("/"))}/'
+    out = re.sub(r'<meta property="og:image" content="/?([^"]*)"', lambda m: f'{image}{m.group(1)}"', out, count=1)
     if body:
         out = out.replace("<!-- pages render here -->", body, 1)
     return out
@@ -300,4 +308,4 @@ def page_html(request: Request, path: str = Query(default="/", max_length=400), 
     meta = page_meta_for(db, path)
     body = fill_index(index, meta, settings.site_url(), page_body(db, path, meta))
     return Response(body, status_code=meta["status"], media_type="text/html; charset=utf-8",
-                    headers={"Cache-Control": "no-cache"})
+                    headers={"Cache-Control": "no-cache", "Content-Security-Policy": PAGE_CSP})

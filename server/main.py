@@ -49,6 +49,7 @@ from server.api.v1 import (
     references,
 )
 from server.api.caching import CacheMiddleware
+from server.api.body_limit import BodyLimitMiddleware
 from server.api.legacy import LegacyPathMiddleware
 from server.api.v1.legal import registration_mode
 from server.api.v1.teams import invitations_router, team_invitations_router
@@ -58,7 +59,7 @@ from server.core.database import Base, SessionLocal, engine
 from server.core.versioning import is_client_outdated
 from server.core.env import env
 
-VERSION = "1.1.1.1"
+VERSION = "1.1.2"
 
 
 def _configure_logging() -> None:
@@ -156,13 +157,15 @@ async def _lifespan(_app):
     # background (server/ops/background.py) — the start does not wait for either
     from server.accounts import identities
     from server.ops import alerts, background
+    from server.ops import client_releases
     from server.references import ohne_speed
 
     tasks = background.BackgroundTasks() if background.enabled() else None
     monitor = alerts.begin(tasks)       # V1.0.9: the alarm per Discord, None when it is off
     if tasks is not None:
         tasks.start(alerts=monitor.cycle if monitor is not None else None,
-                    references=ohne_speed.cycle if ohne_speed.enabled() else None, sign_ins=identities.sweep_cycle)
+                    references=ohne_speed.cycle if ohne_speed.enabled() else None, sign_ins=identities.sweep_cycle,
+                    client_releases=client_releases.cycle if client_releases.enabled() else None)
     try:
         yield
     finally:
@@ -243,6 +246,13 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+def _path_for_log(request: Request) -> str:
+    path = request.url.path
+    if "/llm/mcp/k/" in path:   # V1.0.4: the LLM key in the address never goes into the log
+        path = path.split("/llm/mcp/k/", 1)[0] + "/llm/mcp/k/REDACTED"
+    return path
+
+
 @app.middleware("http")
 async def request_id_and_timing(request: Request, call_next):
     """Attaches a request id (X-Request-ID, or a fresh uuid4 if the proxy
@@ -263,9 +273,7 @@ async def request_id_and_timing(request: Request, call_next):
         request_context.reset(token)
     duration_ms = (time.monotonic() - start) * 1000
     response.headers["X-Request-ID"] = request_id
-    path = request.url.path
-    if "/llm/mcp/k/" in path:   # V1.0.4: the LLM key in the address never goes into the log
-        path = path.split("/llm/mcp/k/", 1)[0] + "/llm/mcp/k/REDACTED"
+    path = _path_for_log(request)
     logger.info(
         "%s %s -> %d (%.1fms) [%s]",
         request.method, path, response.status_code, duration_ms, request_id,
@@ -308,6 +316,7 @@ async def require_https(request: Request, call_next):
 # runs first — the translation of the old API paths (server/api/legacy.py).
 app.add_middleware(CacheMiddleware)
 app.add_middleware(LegacyPathMiddleware)
+app.add_middleware(BodyLimitMiddleware)      # V1.1.2: outermost, before anything reads the body
 
 # The whole API lives under /api/v1 (server/api/v1/, one module per area). The paths of
 # V1.0.1 and older are translated by LegacyPathMiddleware below (server/api/legacy.py).
@@ -456,7 +465,9 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> JS
     from fastapi.encoders import jsonable_encoder
 
     rid = _rid(request)
-    return JSONResponse({"detail": jsonable_encoder(exc.errors()), "request_id": rid}, status_code=422,
+    # V1.1.2: without `input` (what was sent, once per missing field) and `ctx`
+    errors = [{k: v for k, v in error.items() if k not in ("input", "ctx")} for error in exc.errors()]
+    return JSONResponse({"detail": jsonable_encoder(errors), "request_id": rid}, status_code=422,
                         headers={"X-Request-ID": rid} if rid else None)
 
 
@@ -464,7 +475,7 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> JS
 async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     """No stack trace, path or message leaves the server — only the id to find them in the log."""
     rid = _rid(request)
-    logger.exception("Unhandled error [%s] %s %s", rid, request.method, request.url.path, extra={"request_id": rid})
+    logger.exception("Unhandled error [%s] %s %s", rid, request.method, _path_for_log(request), extra={"request_id": rid})
     return JSONResponse({"detail": "Internal server error", "request_id": rid}, status_code=500,
                         headers={"X-Request-ID": rid} if rid else None)
 

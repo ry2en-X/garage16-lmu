@@ -37,6 +37,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -111,6 +112,22 @@ def _format_validation_error(exc: ValidationError) -> str:
         field = ".".join(str(loc) for loc in err["loc"])
         parts.append(f"{field}: {err['msg']}")
     return "; ".join(parts)
+
+
+def _check_space(db: Session, driver_id: int, size: int, folder: Path) -> None:
+    """V1.1.2: 503 when the disk is nearly full or the driver's laps have used up their share. Not a 4xx: the client
+    would give the lap up for good, and with a 503 it keeps the lap and asks again later."""
+    if settings.upload_min_free_gb > 0 and shutil.disk_usage(folder).free < settings.upload_min_free_gb * GB:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "900"}, detail={
+            "code": "STORAGE_FULL", "message": "The server is short of disk space. The lap is kept and sent again later."})
+    if settings.driver_quota_gb > 0:
+        used = db.query(func.coalesce(func.sum(Lap.telemetry_bytes), 0)).filter(Lap.driver_id == driver_id).scalar()
+        if int(used) + size > settings.driver_quota_gb * GB:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "3600"}, detail={
+                "code": "DRIVER_QUOTA", "message": "Your laps have used up your storage on the server. Delete old laps or ask the admin."})
+
+
+GB = 1024 ** 3
 
 
 def _stream_to_temp_file(upload: UploadFile, dest_dir: Path) -> tuple[Path, str, int]:
@@ -351,6 +368,13 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
                        driver.id, metadata.lap_number, metadata.track_name)
         return UploadResponse(status="ok", lap_id=twin.id, duplicate=True, duplicate_of="same_lap",
                               is_valid=twin.is_valid, personal_best=False, **_scoring(twin))
+
+    # --- 5c. V1.1.2: room for it? ---
+    try:
+        _check_space(db, driver.id, int(_size), out_dir)
+    except HTTPException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
     # --- 6. Move to final content-addressed path ---
     # P0-2: Always use .parquet — never trust the client-supplied filename

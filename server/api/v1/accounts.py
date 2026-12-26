@@ -72,6 +72,7 @@ from server.accounts.schemas import (
     SignupResponse,
     StatusResponse,
     WhoAmIOut,
+    ProofRequest,
 )
 from server.accounts.sessions import SESSION_COOKIE_NAME
 from server.core.config import settings
@@ -83,7 +84,7 @@ from server.core.models import (
     EmailVerificationToken,
     PasswordResetToken,
 )
-from server.core.rate_limit import clear_key, count_key, key_blocked, limit_key, rate_limit
+from server.core.rate_limit import clear_key, count_key, enforce, key_blocked, limit_key, rate_limit
 from server.core.security import (
     generate_secret,
     generate_token,
@@ -505,25 +506,34 @@ def revoke_device(
 
 @router.post("/rotate-token", response_model=RotateTokenResponse)
 def rotate_token(
+    body: Optional[ProofRequest] = None,
     driver: Driver = Depends(get_current_driver),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
 ) -> RotateTokenResponse:
     """Issue a new auth token for the authenticated driver and invalidate
     the old one immediately. Use this if a token may have leaked, or on a
     routine rotation schedule — no need to re-register (which would create
-    a brand-new, disconnected driver identity)."""
+    a brand-new, disconnected driver identity).
+
+    V1.1.2: the new token lasts and stands in no list, so it needs the password or a fresh sign-in (403
+    reauth_required), like every other change of the ways in."""
+    identities.require_proof(db, driver, session_cookie, body.current_password if body else None)
     new_token = _issue_fresh_token(driver, db)
     return RotateTokenResponse(auth_token=new_token)
 
 
 @router.post("/rotate-secret", response_model=RotateSecretResponse)
 def rotate_secret(
+    body: Optional[ProofRequest] = None,
     driver: Driver = Depends(get_current_driver),
+    session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
 ) -> RotateSecretResponse:
     """Issue a new client_secret (the HMAC signing key used by the desktop
     client) for the authenticated driver. Run `python -m client.main
-    --reconfigure` afterwards to save the new secret locally."""
+    --reconfigure` afterwards to save the new secret locally. V1.1.2: asks for the same proof as rotate-token."""
+    identities.require_proof(db, driver, session_cookie, body.current_password if body else None)
     new_secret = generate_secret()
     driver.client_secret = encrypt_secret(new_secret)
     db.add(driver)
@@ -588,6 +598,7 @@ def _locked(db: Session, driver: Driver) -> Driver:
 
 @router.post("/set-password", response_model=StatusResponse)
 def set_password(
+    request: Request,
     body: SetPasswordRequest,
     background: BackgroundTasks,
     driver: Driver = Depends(get_current_driver),
@@ -625,6 +636,9 @@ def set_password(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
+    if email != driver.email:       # V1.1.2: a mail goes to this address: the limits of every other such mail
+        enforce(request, "email_verification", per_driver=True)
+        limit_key("email_to_address", email)
     existing = (
         db.query(Driver)
         .filter(Driver.email == email, Driver.id != driver.id)
