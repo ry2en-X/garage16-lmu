@@ -5,7 +5,9 @@ LMU refreshes the lap distance about 5 times a second; each new value is taken a
 position on. The clock of a lap starts when the car crosses the line, worked out from the first value after it.
 
 `hidden` says when a comparison would show something wrong: pit lane, out lap, a lap that was not seen from its start
-(joined on track, restart, jump), and after a spin or driving backwards for the rest of the lap. MENU: the driver is not in the
+(joined on track, restart, jump), and after a spin or driving backwards for the rest of the lap.
+V1.2: beside the track LMU's lap distance jumps back by itself (it is the nearest point of the centre path, a car 25 m away has
+several): then the comparison only rests until the car is past the furthest point again. MENU: the driver is not in the
 car (LMU's in_realtime).
 """
 
@@ -52,10 +54,11 @@ class LiveLap:
         self._raw: Optional[float] = None
         self._raw_et = 0.0
         self._furthest = 0.0
+        self._fell_back = False                       # LMU's distance jumped back beside the track
         self._dist, self._speed = 0.0, 0.0
 
-    def _new_value(self, raw: float, et: float, speed: float) -> None:
-        """LMU refreshed the lap distance."""
+    def _new_value(self, raw: float, et: float, speed: float, beside: bool = False) -> None:
+        """LMU refreshed the lap distance. `beside`: the car is beyond the edge of the track."""
         before = self._raw
         if before is not None:
             crossed = before - raw > RESET_DROP_M or before < 0.0 <= raw
@@ -68,9 +71,19 @@ class LiveLap:
                 self._flags |= NOT_FROM_LINE           # put somewhere else (garage, tow, restart of the lap)
                 self._line_et = None
             elif raw < self._furthest - BACKWARDS_M:
-                self._flags |= REVERSED
+                if beside or self._fell_back:
+                    self._fell_back = True
+                else:
+                    self._flags |= REVERSED
+            elif raw >= self._furthest:
+                self._fell_back = False
         self._raw, self._raw_et, self._dist = raw, et, raw
         self._furthest = max(self._furthest, raw)
+
+    @staticmethod
+    def _beside(scoring) -> bool:
+        lateral, edge = getattr(scoring, "path_lateral", NAN), getattr(scoring, "track_edge", NAN)
+        return abs(edge) > 2.0 and abs(lateral) > abs(edge)              # False for NaN
 
     def _in_menu(self, scoring, session, et: float, speed: float) -> bool:
         """Should LMU never set in_realtime, the overlays must not stay away for ever: whoever drives is not in a menu."""
@@ -107,7 +120,7 @@ class LiveLap:
         if self._et is None:
             self._et = et
         if raw != self._raw:
-            self._new_value(raw, et, speed)
+            self._new_value(raw, et, speed, self._beside(scoring))
         elif et - self._raw_et <= CARRY_MAX_S:
             self._dist += 0.5 * (speed + self._speed) * (et - self._et)
         if et - self._et > GAP_MAX_S:
@@ -120,7 +133,7 @@ class LiveLap:
             self._pit_seen = True
         elif speed > SPIN_MIN_MPS and abs(vx) > abs(vz):
             self._flags |= SPUN                        # the car slides sideways, whichever way LMU counts forward
-        hidden = self._flags | (PITS if in_pits else OUT_LAP if self._pit_seen else 0)
+        hidden = self._flags | (REVERSED if self._fell_back else 0) | (PITS if in_pits else OUT_LAP if self._pit_seen else 0)
         if self._in_menu(scoring, session, et, speed):
             hidden |= MENU
         return self._values(tele, scoring, session, et, speed, hidden, in_pits)

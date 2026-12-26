@@ -165,7 +165,7 @@ async def _lifespan(_app):
     if tasks is not None:
         tasks.start(alerts=monitor.cycle if monitor is not None else None,
                     references=ohne_speed.cycle if ohne_speed.enabled() else None, sign_ins=identities.sweep_cycle,
-                    client_releases=client_releases.cycle if client_releases.enabled() else None)
+                    client_releases=client_releases.cycle if client_releases.enabled() else None, edge_laps=background.edge_laps_cycle)
     try:
         yield
     finally:

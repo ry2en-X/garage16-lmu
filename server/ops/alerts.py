@@ -83,7 +83,8 @@ _PATH = re.compile(r"/api(/v\d{1,2})?/webhooks/\d{5,25}/[A-Za-z0-9_-]{20,200}")
 
 TASK_NAMES = {"auto_release": "Automatische Freigabe", "prewarm": "Vorwärmen der Streckenumrisse",
               "figures_refresh": "Neuberechnung der Rundenwerte", "references": "Abruf der Referenzzeiten",
-              "sign_ins": "Aufräumen abgelaufener Anmeldungen", "client_releases": "Suche nach neuen Client-Versionen"}
+              "sign_ins": "Aufräumen abgelaufener Anmeldungen", "client_releases": "Suche nach neuen Client-Versionen",
+              "edge_laps": "Nachwertung von Runden am Streckenrand"}
 
 
 class AlertError(Exception):

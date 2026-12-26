@@ -110,6 +110,7 @@ class LapRecorder:
     def __init__(self, data_dir: str = "./lmu_garage_data"):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self._done: dict = {}                # uploaded laps: path -> (last change, size) of the file when it said so
         self._damaged_told: set = set()      # damaged lap files already mentioned in the log
 
     def save(self, lap: Lap) -> Optional[Path]:
@@ -257,7 +258,9 @@ class LapRecorder:
         holds up the others, and it stays on disk."""
         found = []
         try:
-            for meta_path in self.data_dir.rglob("*.json"):
+            for meta_path, stamp in self._meta_files():
+                if self._done.get(meta_path) == stamp:         # V1.2: uploaded, and not written since: no need to open it again
+                    continue
                 try:
                     meta = json.loads(meta_path.read_text(encoding="utf-8"))
                     if not isinstance(meta, dict):
@@ -266,6 +269,7 @@ class LapRecorder:
                     self._tell_damaged(meta_path, exc)
                     continue
                 if meta.get("uploaded", False) or meta.get("rejected", False):
+                    self._done[meta_path] = stamp
                     continue
                 found.append((self._recorded_order(meta_path), meta_path))
         except OSError:
@@ -273,6 +277,25 @@ class LapRecorder:
         found.sort(key=lambda item: item[0])
         for _, meta_path in found:
             yield meta_path
+
+    def _meta_files(self):
+        """(path, (time of the last change, size)) of every JSON file. The folder listing itself holds both on Windows, so the
+        1,800 files of a year of laps cost no opening."""
+        folders = [self.data_dir]
+        while folders:
+            try:
+                entries = list(os.scandir(folders.pop()))
+            except FileNotFoundError:
+                continue
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(Path(entry.path))
+                elif entry.name.endswith(".json"):
+                    try:
+                        stat = entry.stat()
+                    except OSError:
+                        continue
+                    yield Path(entry.path), (stat.st_mtime_ns, stat.st_size)
 
     @staticmethod
     def _recorded_order(meta_path: Path) -> tuple:

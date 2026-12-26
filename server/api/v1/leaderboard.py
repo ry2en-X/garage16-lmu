@@ -93,14 +93,14 @@ _RECORD_RANK = {"WR": 0, "TEAM_BEST": 1, "PR": 2}
 
 
 def _board_filters(days: Optional[int], team_id: Optional[int]) -> list:
-    """V1.0.5 WP-E: the optional filters of the public leaderboards — laps uploaded in the last `days` days
+    """V1.0.5 WP-E: the optional filters of the public leaderboards — laps driven in the last `days` days (V1.2; before: uploaded)
     and/or only the drivers of one team (team membership is public: the driver profiles list it)."""
     filters: list = []
     # called as a plain function (server/llm/digest.py) the FastAPI Query() defaults are not resolved
     days = days if isinstance(days, int) else None
     team_id = team_id if isinstance(team_id, int) else None
     if days:
-        filters.append(Lap.uploaded_at >= datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days))
+        filters.append(Lap.recorded_at >= int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp()))
     if team_id:
         filters.append(Lap.driver_id.in_(select(TeamMembership.driver_id).where(TeamMembership.team_id == team_id)))
     return filters

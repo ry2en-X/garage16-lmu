@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — stint and energy calculator in the client, wrong figures corrected
+
+Not released yet, the version numbers are unchanged. No migration, no `.env` line needed.
+
+- **Stint and energy calculator, new and in the desktop client** (button "Strategy"): it knows the virtual energy. Before, the calculator of the
+  website went by the fuel alone and said "no stop" for one-hour races that need one, and found nothing for 6 and 24 hours. Now it works out stops,
+  pit windows, how much to fill up, when new tyres pay off and what one stop less would take. Lap time, energy, fuel, pit lane and standing time are
+  measured while driving; each figure says where it comes from and can be overwritten. Without own laps the website's averages fill in, but never the
+  energy: it differs by a third from race to race.
+- **New overlay "Strategy"** (part of the compilation "Race"): how many laps are left in the car, the pit window, the filling, what saves a stop.
+- The website's calculator is gone; its place says where to find the new one. `GET /stints/averages` is new.
+- **Laps beyond LMU's approximate track edge count** when that is all there is and LMU itself counted them without a track-limits step. Would such a
+  lap be a best, an admin looks first, as before. Laps put aside earlier are counted once after the server has started.
+- **Beside the track** LMU's lap distance jumps back by itself: such a lap is no longer "implausible", and the overlays only rest for a moment.
+- **Corrected figures:** the wheels' "Sliding" was the share that grips. Boost was shown in pascals as bar. "Regeneration" is the battery's whole
+  power. Channels LMU leaves at 0 (downforce, drag, tyre forces of GT3 and LMP) are "not measured". Waiting for a race start is no pit stop.
+- **Leaderboard:** date and period go by the day a lap was driven, not uploaded (`driven_at`).
+- After signing in with a password a shared link opens what it points to. Record messages in Discord link to the lap.
+- The client opens the files of uploaded laps once instead of every 15 seconds.
+
 ## V1.1.2 — security review, deciding on waiting laps inside the analysis, new clients without a server update
 
 Server `1.1.2`, desktop client unchanged at `1.1.1.1`. Migration `0032` (one column in `sessions`). No `.env` line is needed; optional are

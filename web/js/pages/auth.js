@@ -18,10 +18,17 @@ import { errorText, offeredSignIn, serviceButtons, clientAsks } from "../core/si
 import { renderPending, withLinks } from "./account_signin.js";
 export function renderSignInPrompt(container, message = t("Sign in to see this.")) {
   const notice = el("div", { class: "notice" }, message);
-  const toAccount = el("a", { href: "/account", class: "btn", style: "margin-top:12px;display:inline-block;" }, t("Go to Account"));
+  const toAccount = el("a", { href: `/account?next=${encodeURIComponent(window.location.pathname + window.location.search)}`, class: "btn", style: "margin-top:12px;display:inline-block;" }, t("Go to Account"));
   container.appendChild(el("h1", {}, t("Sign in required")));
   container.appendChild(notice);
   container.appendChild(toAccount);
+}
+
+// V1.2: a shared link opened without being signed in: /account?next=<path> — after the sign-in the driver lands there, not
+// on the dashboard. Only paths of this site.
+export function targetAfterSignIn(search = window.location.search) {
+  const target = new URLSearchParams(search).get("next");
+  return target && /^\/(?![/\\])/.test(target) && !target.startsWith("/account") ? target : null;
 }
 
 // after a password sign-in: what else waits for this driver (a PC's code, an unfinished sign-in with a service)
@@ -35,7 +42,7 @@ async function afterPassword(res, providers) {
   }
   // An unconfirmed email goes to the account page (where the link can be sent again);
   // the terms dialog (terms_gate.js) opens by itself when the terms must be accepted
-  return navigate(res.email_verified === false ? "/account" : "/dashboard");
+  return navigate(res.email_verified === false ? "/account" : targetAfterSignIn() || "/dashboard");
 }
 
 function renderLoginCard(offered) {

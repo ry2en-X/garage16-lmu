@@ -440,6 +440,12 @@ def resample(series: LapSeries, values: np.ndarray, grid: np.ndarray, discrete: 
     return np.interp(grid, series.dist, values)
 
 
+# V1.2: LMU leaves these at exactly 0 for whole classes (downforce, drag and wing height for every car, tyre forces and engine
+# torque for GT3, LMP2 and LMP3). A lap of zeros is "not measured", not a measurement; a real one is never 0 all the way.
+NEVER_ALL_ZERO = frozenset({"front_downforce", "rear_downforce", "drag", "front_wing_height", "engine_torque"} | {
+    f"{name}_{wheel}" for name in ("tire_load", "lat_force", "long_force", "grip_fract") for wheel in ("fl", "fr", "rl", "rr")})
+
+
 def channel_values(series: LapSeries, key: str) -> Optional[np.ndarray]:
     """A catalog channel at native sample rate, or None if this lap's file does
     not contain what it needs (e.g. a lap recorded before V0.9.0)."""
@@ -450,7 +456,9 @@ def channel_values(series: LapSeries, key: str) -> Optional[np.ndarray]:
         values = channel.compute(series.raw, series.orientation)
     # A derived channel may decline a lap it cannot compute honestly (e.g. a wheel
     # slip without a single free-rolling stretch to estimate the tyre radius from)
-    return None if values is None else np.asarray(values, dtype=float)
+    if values is None or (NEVER_ALL_ZERO.intersection(channel.needs) and not any(np.any(np.nan_to_num(series.raw[c])) for c in channel.needs)):
+        return None
+    return np.asarray(values, dtype=float)
 
 
 def time_at(series: LapSeries, grid: np.ndarray) -> np.ndarray:

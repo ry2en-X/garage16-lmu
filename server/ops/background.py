@@ -1,7 +1,7 @@
 """
 background.py — what the server does by itself while it runs (V1.0.6).
 
-Up to four tasks, started by the server's lifespan (server/main.py) and ended with it:
+Several tasks, started by the server's lifespan (server/main.py) and ended with it:
 
   auto release     the admin's "release after X days" (server/laps/review.py auto_release): every
                    GARAGE16_AUTO_RELEASE_INTERVAL_S seconds (default 900, first run after
@@ -49,6 +49,7 @@ DEFAULT_PREWARM_DELAY_S = 5.0
 REFERENCES_FIRST_S, REFERENCES_EVERY_S = 120.0, 3600.0
 # V1.1: sign-ins nobody finished (server/accounts/identities.py sweep)
 SIGN_INS_FIRST_S, SIGN_INS_EVERY_S = 60.0, 900.0
+EDGE_LAPS_FIRST_S = 30.0
 RELEASE_PAUSE_S = 0.05          # between two blocks of laps: leave room for the uploads and the pages
 SHUTDOWN_WAIT_S = 10.0
 
@@ -77,6 +78,20 @@ def release_cycle(stop: Optional[threading.Event] = None) -> dict:
         db.close()
 
 
+def edge_laps_cycle(stop: Optional[threading.Event] = None) -> int:
+    """V1.2: laps put aside only because of LMU's approximate track edge count (server/laps/scoring.py)."""
+    from server.laps import scoring
+
+    db = SessionLocal()
+    try:
+        done = scoring.count_edge_laps(db)
+        if done:
+            logger.info("%d laps that were only beyond the approximate track edge count now", len(done))
+        return len(done)
+    finally:
+        db.close()
+
+
 def prewarm_cycle(stop: Optional[threading.Event] = None) -> dict:
     from server.api.v1.circuits import prewarm_outlines
 
@@ -92,17 +107,19 @@ class BackgroundTasks:
         self.stop = threading.Event()               # seen by the work in its thread
         self._wake: Optional[asyncio.Event] = None  # ends the waits between two cycles
         self._tasks: List[asyncio.Task] = []
-        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "references": 0, "sign_ins": 0, "client_releases": 0, "errors": 0}
+        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "references": 0, "sign_ins": 0, "client_releases": 0, "edge_laps": 0, "errors": 0}
         self.failing: Dict[str, float] = {}         # tasks whose last run ended with an error, since when
 
     def start(self, *, release: Optional[Callable] = None, prewarm: Optional[Callable] = None,
               alerts: Optional[Callable] = None, references: Optional[Callable] = None,
-              sign_ins: Optional[Callable] = None, client_releases: Optional[Callable] = None) -> None:
+              sign_ins: Optional[Callable] = None, client_releases: Optional[Callable] = None,
+              edge_laps: Optional[Callable] = None) -> None:
         """`release` / `prewarm`: the work of the two jobs, `fn(stop_event)` (the real ones by default).
         `alerts`: the alarm's round; None = the alarm is off.
         `references`: the round of the reference times; None = off.
         `sign_ins`: removes sign-ins nobody finished (they hold an email); None = off.
-        `client_releases` (V1.1.2): the newest desktop client on GitHub; None = off."""
+        `client_releases` (V1.1.2): the newest desktop client on GitHub; None = off.
+        `edge_laps` (V1.2): once after the start; None = off."""
         release, prewarm = release or release_cycle, prewarm or prewarm_cycle
         self._wake = asyncio.Event()
         self._tasks = [
@@ -122,6 +139,8 @@ class BackgroundTasks:
         if sign_ins is not None:
             self._tasks.append(asyncio.create_task(self._loop("sign_ins", sign_ins, SIGN_INS_FIRST_S, SIGN_INS_EVERY_S),
                                                    name="garage16-sign-ins"))
+        if edge_laps is not None:
+            self._tasks.append(asyncio.create_task(self._loop("edge_laps", edge_laps, EDGE_LAPS_FIRST_S, None), name="garage16-edge-laps"))
         if client_releases is not None:
             from server.ops.client_releases import EVERY_S, FIRST_S
 

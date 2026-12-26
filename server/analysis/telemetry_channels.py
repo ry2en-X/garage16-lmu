@@ -367,7 +367,8 @@ _scaled("brake_migration", "Brake migration", "level", "Driver aids", "brake_mig
 _scaled("brake_bias_rear", "Rear brake bias", "%", "Driver aids", "rear_brake_bias", 100.0)
 _scaled("arb_front", "Anti-roll bar front", "level", "Driver aids", "front_anti_sway", discrete=True)
 _scaled("arb_rear", "Anti-roll bar rear", "level", "Driver aids", "rear_anti_sway", discrete=True)
-_scaled("regen", "Regeneration", "kW", "Driver aids", "regen")
+# LMU's mRegen is the battery's whole power, not only what is won back (follows the state of charge with r = 0.99)
+_scaled("regen", "Battery power (+ charging, − using)", "kW", "Driver aids", "regen")
 
 # --- Suspension (per wheel) --------------------------------------------------
 for _pos in WHEEL_POSITIONS:
@@ -394,7 +395,7 @@ for _pos in WHEEL_POSITIONS:
         lambda raw, o, p=_pos: o.slip * _slip_angle_raw(raw, p),
     ))
 for _pos in WHEEL_POSITIONS:
-    _scaled(f"grip_fract_{_pos}", f"Sliding fraction {WHEEL_LABELS[_pos]}", "%", "Tyres",
+    _scaled(f"grip_fract_{_pos}", f"Gripping share of the contact patch {WHEEL_LABELS[_pos]}", "%", "Tyres",
             f"grip_fract_{_pos}", 100.0, fixed_range=(0, 100))
 for _pos in WHEEL_POSITIONS:
     _scaled(f"lat_force_{_pos}", f"Lateral force {WHEEL_LABELS[_pos]}", "N", "Tyres", f"lat_force_{_pos}")
@@ -504,7 +505,7 @@ _scaled("front_wing_height", "Front wing height", "mm", "Aero", "front_wing_heig
 _scaled("engine_torque", "Engine torque", "Nm", "Powertrain & energy", "engine_torque")
 _scaled("engine_water_temp", "Water temperature", "°C", "Powertrain & energy", "engine_water_temp")
 _scaled("engine_oil_temp", "Oil temperature", "°C", "Powertrain & energy", "engine_oil_temp")
-_scaled("turbo_boost", "Turbo boost", "bar", "Powertrain & energy", "turbo_boost_pressure")
+_scaled("turbo_boost", "Boost pressure (absolute)", "bar", "Powertrain & energy", "turbo_boost_pressure", 1e-5)          # LMU gives pascals
 _scaled("fuel", "Fuel", "L", "Powertrain & energy", "fuel")
 _scaled("battery", "Battery charge", "%", "Powertrain & energy", "battery_charge_fraction", 100.0, fixed_range=(0, 100))
 _scaled("virtual_energy", "Virtual energy", "%", "Powertrain & energy", "virtual_energy", 100.0, fixed_range=(0, 100))

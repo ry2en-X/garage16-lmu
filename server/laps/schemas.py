@@ -355,6 +355,7 @@ class LeaderboardEntry(BaseModel):
     sector_times: List[Optional[float]]
     is_valid: bool
     uploaded_at: str
+    driven_at: Optional[str] = None   # V1.2: what the page shows; a lap may be uploaded days later
     data_level: Optional[str] = None  # See LapSummary.data_level
     # V1.0.5 WP-E (public leaderboards only): the driver's fastest valid sector 1-3 in THIS combination
     # (null where there is none) and, only when all three exist, their sum — the theoretical best lap

@@ -2177,6 +2177,17 @@
       ],
       "title": "Data Level"
      },
+     "driven_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Driven At"
+     },
      "driver_id": {
       "title": "Driver Id",
       "type": "integer"

@@ -173,3 +173,26 @@ def test_laps_saved_during_a_pause_are_counted(setup):
         u.run_once()
     _lap(setup.first.parent, "lap_300_3_cccc")
     assert u.run_once() == 0 and u.waiting == 3
+
+
+def test_an_uploaded_lap_is_opened_once_and_again_only_when_it_changed(tmp_path, monkeypatch):
+    """V1.2: 1,826 files were opened every 15 seconds."""
+    import json
+    import os
+    from pathlib import Path
+
+    from client.telemetry.recorder import LapRecorder
+
+    recorder = LapRecorder(data_dir=str(tmp_path))
+    folder = tmp_path / "monza" / "car"
+    folder.mkdir(parents=True)
+    done, waiting = folder / "lap_100_1_a.json", folder / "lap_200_2_b.json"
+    done.write_text(json.dumps({"uploaded": True}), encoding="utf-8")
+    waiting.write_text(json.dumps({"uploaded": False}), encoding="utf-8")
+    opened, real = [], Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: opened.append(self.name) or real(self, *a, **k))
+    assert [list(recorder.pending_uploads()) for _ in range(3)] == [[waiting]] * 3
+    assert opened.count(done.name) == 1 and opened.count(waiting.name) == 3
+    done.write_text(json.dumps({"uploaded": False, "again": 1}), encoding="utf-8")
+    os.utime(done, ns=(1, 1))
+    assert list(recorder.pending_uploads()) == [done, waiting]

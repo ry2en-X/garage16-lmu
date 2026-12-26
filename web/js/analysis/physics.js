@@ -53,7 +53,7 @@ function wheelCell(label, color) {
     el("div", { class: "phys__wheel-title" }, label),
     row(t("Travel"), travel.track, values.travel),
     row(t("Load"), load.track, values.load),
-    row(t("Sliding"), sliding.track, values.sliding),
+    row(t("Gripping"), sliding.track, values.sliding),
     el("div", { class: "phys__row" }, [el("span", { class: "phys__name" }, t("Slip")), el("span", { class: "phys__needle-box" }, needle), values.slip]),
     row(t("Temp"), null, values.temp),
   ]);

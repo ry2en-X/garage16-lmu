@@ -1035,7 +1035,7 @@ export const DE = {
   "Signed in {0}": "Angemeldet {0}",
   "Signed in.": "Angemeldet.",
   "Size": "Größe",
-  "Sliding": "Rutschen",
+  "Gripping": "Haftung",
   "Slip": "Schlupf",
   "Slope of the clean lap times over the session: + = getting slower per lap (tyres, fuel), − = getting faster.": "Steigung der sauberen Rundenzeiten über die Session: + = pro Runde langsamer (Reifen, Kraftstoff), − = schneller.",
   "Slower than the threshold relative to the median of the other clean laps.": "Langsamer als die Schwelle relativ zum Median der übrigen sauberen Runden.",

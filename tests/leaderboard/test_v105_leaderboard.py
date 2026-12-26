@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 
 from server.core.database import SessionLocal
@@ -24,7 +25,7 @@ def _add(driver_id, lap_time, track="Monza", car_class="Hypercar", car_model="96
         db.add(Lap(
             driver_id=driver_id, track_name=track, car_name="Livery", car_class=car_class, car_model=car_model,
             session_type=10, lap_number=1, lap_time=lap_time, sector_times=sectors if sectors is not None else [30.0, 30.0, lap_time - 60.0],
-            is_valid=valid, review_status=review, started_at=0.0, recorded_at=_ts("2026-11-01"), sample_count=10,
+            is_valid=valid, review_status=review, started_at=0.0, recorded_at=int(time.time() - age_days * 86400), sample_count=10,
             telemetry_hash=f"lb105-{N[0]}", telemetry_path="x", uploaded_at=_now() - timedelta(days=age_days),
         ))
         db.commit()

@@ -491,7 +491,7 @@ export function renderTable(entries, { filtered = false, showCar = false } = {})
         {},
         el("span", { class: `tag ${entry.is_valid ? "tag--valid" : "tag--invalid"}` }, entry.is_valid ? t("valid") : t("invalid"))
       ),
-      el("td", { class: "col-date" }, formatDate(entry.uploaded_at)),
+      el("td", { class: "col-date" }, formatDate(entry.driven_at || entry.uploaded_at)),
       // Open this exact lap in the analysis as Lap 1, then "Runde vergleichen" picks what to compare it with.
       el("td", {}, entry.lap_id != null ? el("a", { href: link.analysis({ a: entry.lap_id }) }, t("Analyse")) : ""),
     ]);

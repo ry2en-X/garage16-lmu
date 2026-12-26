@@ -276,3 +276,21 @@ def test_the_menu_is_told_from_the_car_and_a_flag_that_never_comes_does_not_keep
     seen = [bool(car.frame(500.0 + i, 50.0, control=0).hidden & MENU) for i in range(400)]
     assert seen[0] and seen[100] and not seen[200] and not seen[-1]
     assert not car.frame(900.0, 0.0).hidden & MENU, "and from then on"
+
+
+def test_a_distance_that_falls_back_beside_the_track_hides_the_comparison_only_until_it_has_caught_up():
+    """V1.2, from a real lap (Indianapolis, 26.12.2026): 25 m off the track LMU's distance jumped back 7.4 m although the car drove on;
+    all overlays stayed away for the last 29 % of the lap."""
+    from tests.client.overlay_laps import Car
+
+    car = Car()
+    for step in range(60):
+        car.frame(1000.0 + step, 50.0, path_lateral=0.0, track_edge=6.0)
+    state = [car.frame(1040.0, 50.0, path_lateral=25.0, track_edge=6.0) for _ in range(12)][-1]
+    assert state.hidden & REVERSED
+    state = [car.frame(1075.0 + step, 50.0, path_lateral=1.0, track_edge=6.0) for step in range(12)][-1]
+    assert not state.hidden & REVERSED
+    state = [car.frame(1050.0, 50.0, path_lateral=1.0, track_edge=6.0) for _ in range(12)][-1]
+    assert state.hidden & REVERSED
+    state = [car.frame(1120.0 + step, 50.0, path_lateral=1.0, track_edge=6.0) for step in range(12)][-1]
+    assert state.hidden & REVERSED, "driven backwards on the track: for the rest of the lap, as before"

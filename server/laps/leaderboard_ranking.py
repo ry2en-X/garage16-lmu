@@ -7,6 +7,7 @@ from two places with identical logic — not a speculative abstraction.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Sequence
 
 from sqlalchemy import ColumnElement, func, select
@@ -41,6 +42,7 @@ def ranked_leaderboard(
             Lap.sector_times,
             Lap.is_valid,
             Lap.uploaded_at,
+            Lap.recorded_at,
             Lap.client_version,
             Lap.car_model,
             Lap.car_name,
@@ -56,6 +58,7 @@ def ranked_leaderboard(
         select(
             ranked.c.id, ranked.c.driver_id, ranked.c.lap_time, ranked.c.sector_times, ranked.c.is_valid,
             ranked.c.uploaded_at, ranked.c.client_version, Driver.display_name, ranked.c.car_model, ranked.c.car_name,
+            ranked.c.recorded_at,
         )
         .join(Driver, Driver.id == ranked.c.driver_id)
         .where(ranked.c.rank == 1)
@@ -73,14 +76,22 @@ def ranked_leaderboard(
             sector_times=sector_times,
             is_valid=is_valid,
             uploaded_at=uploaded_at.isoformat(),
+            driven_at=_driven_at(recorded_at, uploaded_at),
             data_level=data_level_for_client_version(client_version),
             best_sectors=best.get(driver_id, (None, None))[0],
             theoretical_best=_theoretical(best.get(driver_id, (None, None))[0], lap_time) if sectors else None,
             car_model=car_model,
             car_name=car_name,
         )
-        for lap_id, driver_id, lap_time, sector_times, is_valid, uploaded_at, client_version, display_name, car_model, car_name in rows
+        for lap_id, driver_id, lap_time, sector_times, is_valid, uploaded_at, client_version, display_name, car_model, car_name, recorded_at in rows
     ]
+
+
+def _driven_at(recorded_at: Optional[int], uploaded_at: datetime) -> str:
+    """When the lap was driven, by the clock of the PC — never later than its upload (that clock may be wrong)."""
+    if not recorded_at or recorded_at <= 0:
+        return uploaded_at.isoformat()
+    return min(datetime.fromtimestamp(recorded_at, timezone.utc).replace(tzinfo=None), uploaded_at.replace(tzinfo=None)).isoformat()
 
 
 def _positive(value) -> Optional[float]:

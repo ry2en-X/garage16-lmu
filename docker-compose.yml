@@ -255,6 +255,8 @@ services:
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?set your Discord bot token in .env}
       # V1.0.6: seconds a record announcement waits for a better lap (was documented, never arrived)
       GARAGE16_DISCORD_DIGEST_S: ${GARAGE16_DISCORD_DIGEST_S:-${LMU_GARAGE_DISCORD_DIGEST_S:-300}}
+      # V1.2: a record message links to the lap
+      GARAGE16_FRONTEND_URL: ${GARAGE16_FRONTEND_URL:-${LMU_GARAGE_FRONTEND_URL:-https://garage16.de}}
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       POSTGRES_DB: ${POSTGRES_DB:-garage16}

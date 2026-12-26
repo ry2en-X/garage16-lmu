@@ -69,6 +69,7 @@ DURATION_TOLERANCE_MIN_SECONDS = 1.0
 SECTOR_SUM_TOLERANCE_FRACTION = 0.02
 SECTOR_SUM_TOLERANCE_MIN_SECONDS = 1.0
 MAX_LAP_DIST_REGRESSION_METERS = 5.0
+BESIDE_MAX_JUMP_M, BESIDE_MAX_STEP_M = 50.0, 3.0
 # ∫speed dt vs (lap_dist[-1] - lap_dist[0]): catches a claimed lap_dist
 # that doesn't match the recorded speed trace at all (e.g. a fabricated
 # or corrupted lap_dist column with otherwise-plausible speed values).
@@ -212,6 +213,20 @@ def trailing_reset(lap_dist, t=None) -> int:
     return int(d.size - k)
 
 
+def _jumps_beside_the_track(df: pd.DataFrame, lap_dist: np.ndarray) -> np.ndarray:
+    """V1.2: per step, whether a jump back is LMU's own. lap_dist is the nearest point of LMU's centre path; a car far beside
+    the track has several, and the value jumps between them while the car itself hardly moves (real lap: 7.4 m back, 0.16 m
+    driven, 25 m off). Only such a step is excused: off the track, a short jump, and the car's position in the world goes on."""
+    none = np.zeros(max(lap_dist.size - 1, 0), dtype=bool)
+    if not {"pos_x", "pos_z", "path_lateral", "track_edge"} <= set(df.columns) or not none.size:
+        return none
+    x, z, lateral, edge = (df[name].to_numpy(dtype=float) for name in ("pos_x", "pos_z", "path_lateral", "track_edge"))
+    with np.errstate(invalid="ignore"):
+        beside = np.abs(lateral) > np.maximum(np.abs(edge), 2.0)
+        moved = np.hypot(np.diff(x), np.diff(z))
+        return beside[:-1] & beside[1:] & (moved <= BESIDE_MAX_STEP_M) & (np.diff(lap_dist) > -BESIDE_MAX_JUMP_M) & (moved > 0)
+
+
 def validate_dataframe(df: pd.DataFrame, metadata: LapMetadata, sample_count_total: Optional[int] = None) -> ValidationResult:
     """The actual plausibility checks, against an already-parsed
     DataFrame. Split out from validate_telemetry() so this — the part
@@ -274,7 +289,7 @@ def validate_dataframe(df: pd.DataFrame, metadata: LapMetadata, sample_count_tot
         # 5m threshold itself — anything that jumps back by more than that
         # in a single sample is implausible regardless of how often it
         # happens, so any occurrence at all fails this check.
-        backward_jumps = int(np.sum(np.diff(lap_dist) < -MAX_LAP_DIST_REGRESSION_METERS))
+        backward_jumps = int(np.sum((np.diff(lap_dist) < -MAX_LAP_DIST_REGRESSION_METERS) & ~_jumps_beside_the_track(df, lap_dist)))
         if backward_jumps > 0:
             result.fail("lap_dist has implausible backward jumps")
 

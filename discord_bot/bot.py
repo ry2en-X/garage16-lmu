@@ -223,6 +223,12 @@ def _is_permanent(exc: Exception) -> bool:
     return isinstance(exc, (discord.NotFound, discord.Forbidden))
 
 
+def _lap_url(lap_id: Optional[int]) -> Optional[str]:
+    """V1.2: the title of a record message opens the lap's analysis. None (no link) without a public address."""
+    base = env("FRONTEND_URL", "").strip().rstrip("/")
+    return f"{base}/analysis/{lap_id}" if lap_id and base.startswith("https://") else None
+
+
 async def _post_pending_events() -> None:
     # Read pending events and their data in a short-lived session, then
     # close it BEFORE awaiting Discord sends. The V0.5.2 approach held
@@ -271,6 +277,7 @@ async def _post_pending_events() -> None:
                 # V1.0.3: the model name the leaderboard shows; the livery name for old laps
                 "car_name": plain(_car_model(event) or event.car_name),
                 "lap_time": event.lap_time,
+                "lap_id": event.lap_id,
                 "previous_best": event.previous_best,
                 "driver_name": plain(driver.display_name) if driver else "Unknown driver",
                 "is_wr": is_wr,
@@ -315,6 +322,7 @@ async def _post_pending_events() -> None:
                 + (f" ({' · '.join(notes)})" if notes else "")
             ),
             color=discord.Color.gold() if evt["is_wr"] else discord.Color.blue(),
+            url=_lap_url(evt["lap_id"]),
         )
 
         event_id = evt["event_id"]

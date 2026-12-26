@@ -15,10 +15,15 @@ slower one put aside because of it, it would be lost when the admin rejects the 
 Everything else that sends a lap to review (time, copy, car figures, data quality, a new driver's record, an admin's
 own decision) is never touched here, however slow the lap is.
 
-  settle      one lap that was just judged: queue or not_scored
+V1.2: "beyond the track edge" alone is no reason when LMU itself watched the lap and found nothing. That edge is LMU's
+approximate one; of 1,018 real laps 66 were put aside only because of it, none of them a best. Such a lap counts. Would it
+be a best, an admin looks at it as before, also when it becomes one later because a faster lap is gone.
+
+  settle      one lap that was just judged: queue, not_scored or (the edge alone) official
   best_lost   a lap stopped being official — THE place for it: every path that takes a lap out calls it
               (admin review, admin invalidate, quarantine, revalidation), and not_scored laps that are a best now go to review
   requeue     the same for any scope (car models regrouped, revalidation)
+  count_edge_laps   laps put aside before V1.2 only because of the edge; the server looks once after each start
   cleanup_*   the admin's button for laps that already wait; never run by the server itself
 """
 
@@ -44,6 +49,9 @@ OPEN_STATES = ("pending", HELD)
 LEFT_TRACK_CODES = frozenset({"four_wheels_off", "edge_exceeded", "track_limits_points", "late_track_limits"})
 WITH_LEFT_TRACK_CODES = LEFT_TRACK_CODES | {"penalty_added"}
 
+EDGE = frozenset({"edge_exceeded"})
+LMU_WATCHED = frozenset({"track_limits_steps", "count_lap_flag"})     # LMU's own judgement is in the file (a finding of it would be a code)
+
 CLEANUP_MAX = 5000               # laps of one clean-up; the admin runs it again for the rest
 CLEANUP_LISTED = 100             # laps the preview names
 
@@ -65,6 +73,13 @@ def only_left_track(lap) -> bool:
         return False
     codes = review_codes(lap)
     return bool(codes & LEFT_TRACK_CODES) and codes <= WITH_LEFT_TRACK_CODES
+
+
+def only_the_edge(lap) -> bool:
+    """LMU counted the lap without a track-limits step; only our own measurement against its approximate edge objects."""
+    validation = lap.validation if isinstance(lap.validation, dict) else {}
+    signals = validation.get("signals")
+    return only_left_track(lap) and review_codes(lap) == EDGE and isinstance(signals, list) and LMU_WATCHED <= set(signals)
 
 
 # ---------------------------------------------------------------- the rule
@@ -98,7 +113,7 @@ def settle(db: Session, lap: Lap, *, actor: Optional[str] = None) -> None:
     if not lap.is_valid:
         return
     if previous in OPEN_STATES and only_left_track(lap) and not would_be_best(db, lap):
-        lap.review_status = NOT_SCORED
+        lap.review_status = None if only_the_edge(lap) else NOT_SCORED
     elif previous == NOT_SCORED and review_codes(lap) - WITH_LEFT_TRACK_CODES:
         lap.review_status = HELD
     else:
@@ -106,7 +121,7 @@ def settle(db: Session, lap: Lap, *, actor: Optional[str] = None) -> None:
     db.add(lap)
     db.flush()
     if actor:
-        kind = "lap.not_scored" if lap.review_status == NOT_SCORED else "lap.requeued"
+        kind = {NOT_SCORED: "lap.not_scored", None: "lap.edge_counted"}.get(lap.review_status, "lap.requeued")
         audit.append(db, kind, actor=actor, lap_id=lap.id, driver_id=lap.driver_id, request_id=current_request_id(),
                      detail={"previous": previous, "codes": sorted(c for c in review_codes(lap) if c)})
 
@@ -117,7 +132,50 @@ def best_lost(db: Session, lap: Lap, reason: str, *, actor: str = "system") -> L
     """`lap` is no longer official (or never was: then nothing happens). Call it after the change, in the same
     transaction and before the audit event of the change (an upload takes the record lock first, then the log's). Returns the ids of the laps that now wait for an admin."""
     acquire_record_lock(db, lap.track_name, lap.car_model or lap.car_name)
-    return requeue(db, reason, driver_id=lap.driver_id, track_name=lap.track_name, cause=lap.id, actor=actor)
+    held = requeue(db, reason, driver_id=lap.driver_id, track_name=lap.track_name, cause=lap.id, actor=actor)
+    return held + _hold_edge_bests(db, lap, reason, actor)
+
+
+def _hold_edge_bests(db: Session, gone: Lap, reason: str, actor: str) -> List[int]:
+    """A lap that counts although it was beyond the edge is a best now: an admin looks at it first."""
+    held: List[int] = []
+    while True:
+        db.flush()
+        bests = db.query(Lap).filter(official_filter(), Lap.review_status.is_(None), Lap.driver_id == gone.driver_id, Lap.track_name == gone.track_name,
+                                     ~_is_beaten()).order_by(Lap.id).with_for_update().populate_existing().all()
+        found = [lap for lap in bests if only_the_edge(lap)]
+        if not found:
+            return held
+        for lap in found:
+            lap.review_status = HELD
+            db.add(lap)
+            audit.append(db, "lap.requeued", actor=actor, lap_id=lap.id, driver_id=lap.driver_id, request_id=current_request_id(),
+                         detail={"reason": reason, "because_of_lap": gone.id, "previous": None})
+            held.append(lap.id)
+
+
+def count_edge_laps(db: Session) -> List[int]:
+    """not_scored laps with nothing but the edge against them count (they are no bests: requeue() took those out). Commits
+    per track and car. After the first run there is nothing left: settle() makes no new ones."""
+    waiting = [lap for lap in db.query(Lap).filter(Lap.review_status == NOT_SCORED, Lap.is_valid.is_(True)).all() if only_the_edge(lap)]
+    groups: dict = {}
+    for lap in waiting:
+        groups.setdefault((lap.track_name, lap.car_model or lap.car_name), []).append(lap.id)
+    db.commit()
+    done: List[int] = []
+    for (track, car), ids in sorted(groups.items()):
+        rows = db.query(Lap).filter(Lap.id.in_(ids)).order_by(Lap.id).with_for_update().populate_existing().all()
+        acquire_record_lock(db, track, car)
+        counted = [lap for lap in rows if lap.review_status == NOT_SCORED and lap.is_valid and only_the_edge(lap) and not would_be_best(db, lap)]
+        for lap in counted:
+            lap.review_status = None
+            db.add(lap)
+        db.flush()
+        for lap in counted:
+            audit.append(db, "lap.edge_counted", actor="system", lap_id=lap.id, driver_id=lap.driver_id, detail={"previous": NOT_SCORED})
+            done.append(lap.id)
+        db.commit()
+    return done
 
 
 def requeue(db: Session, reason: str, *, driver_id: Optional[int] = None, track_name: Optional[str] = None,
@@ -178,11 +236,11 @@ def cleanup_apply(db: Session, lap_ids: Sequence[int]) -> dict:
     laps = _cleanup_laps(db, ids)
     previous = {lap.id: lap.review_status for lap in laps}
     for lap in laps:
-        lap.review_status = NOT_SCORED
+        lap.review_status = None if only_the_edge(lap) else NOT_SCORED
         db.add(lap)
     db.flush()
     for lap in laps:
-        audit.append(db, "lap.not_scored", actor="admin", lap_id=lap.id, driver_id=lap.driver_id, request_id=current_request_id(),
+        audit.append(db, "lap.not_scored" if lap.review_status == NOT_SCORED else "lap.edge_counted", actor="admin", lap_id=lap.id, driver_id=lap.driver_id, request_id=current_request_id(),
                      detail={"previous": previous[lap.id], "cleanup": True})
     skipped = len(ids) - len(laps)
     audit.append(db, "review.cleanup", actor="admin", request_id=current_request_id(),
