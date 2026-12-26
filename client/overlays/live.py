@@ -18,6 +18,7 @@ import time
 from math import sqrt
 from typing import Optional
 
+from client.telemetry.position import LapDistance
 from client.overlays.shared import MENU, NOT_FROM_LINE, OUT_LAP, PITS, REVERSED, SPUN
 
 CLOCK_BACK_S = 1.0             # as the parser: the session clock went back = a restart
@@ -42,6 +43,7 @@ class LiveLap:
         self._et: Optional[float] = None
         self._realtime_works: Optional[bool] = None    # None: LMU never said yet that the driver is in the car
         self._drives_since: Optional[float] = None
+        self._position = LapDistance()
         self._begin(None)
 
     # ------------------------------------------------------------------ laps
@@ -116,7 +118,7 @@ class LiveLap:
         velocity = tele.local_vel
         vx, vy, vz = velocity.x, velocity.y, velocity.z
         speed = sqrt(vx * vx + vy * vy + vz * vz)
-        raw = float(scoring.lap_dist)
+        raw = self._position(float(scoring.lap_dist), speed, et, getattr(session, "current_et", None))
         if self._et is None:
             self._et = et
         if raw != self._raw:

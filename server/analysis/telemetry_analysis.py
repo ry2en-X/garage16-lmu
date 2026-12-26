@@ -45,6 +45,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from server.analysis.distance_axis import MAX_DISTANCE_M, distance_axis, fill_short_gaps  # noqa: F401  (re-exported)
+from server.analysis import lap_file
 from server.analysis.telemetry_channels import (
     CATALOG,
     WHEEL_POSITIONS,
@@ -115,7 +116,12 @@ def _logical_from_names(names: set) -> set:
         if nested in names:
             out.discard(nested)
             out.update(f"{prefix}_{pos}" for pos in WHEEL_POSITIONS)
-    return out
+    return out | lap_file.worked_out(out)
+
+
+def _nested_names(names: set) -> set:
+    """The logical columns that are really in the file."""
+    return names | {f"{prefix}_{pos}" for nested, prefix in NESTED_WHEEL_COLUMNS.items() if nested in names for pos in WHEEL_POSITIONS}
 
 
 def recording_level(offered: set) -> str:
@@ -206,6 +212,11 @@ def read_raw(path: Path, wanted: Sequence[str], parquet: "Optional[pq.ParquetFil
     `parquet`: the already opened file, to avoid opening it again."""
     pf = parquet if parquet is not None else _open(path)
     schema_names = set(pf.schema_arrow.names)
+    compact = lap_file.format_of(pf) >= 2
+    asked = list(dict.fromkeys(wanted))
+    offered = _logical_from_names(schema_names)
+    derived = {name: needs for name, needs in lap_file.WORKED_OUT.items() if name in asked and name in offered and name not in _nested_names(schema_names)}
+    wanted = [*asked, *(need for needs in derived.values() for need in needs), *(("t",) if compact else ())]
 
     physical: List[str] = []
     virtual: Dict[str, Tuple[str, int]] = {}
@@ -229,9 +240,13 @@ def read_raw(path: Path, wanted: Sequence[str], parquet: "Optional[pq.ParquetFil
         raise AnalysisError(f"Telemetry file could not be read: {exc}") from exc
 
     out: Dict[str, np.ndarray] = {}
+    between: Dict[str, np.ndarray] = {}
     for column in physical:
         try:
-            out[column] = np.asarray(table.column(column).to_numpy(zero_copy_only=False), dtype=float)
+            stored = table.column(column)
+            out[column] = np.asarray(stored.to_numpy(zero_copy_only=False), dtype=float)
+            if compact and stored.null_count and column != "t":
+                between[column] = np.asarray(stored.is_null().to_numpy(zero_copy_only=False), dtype=bool)
         except (TypeError, ValueError) as exc:        # V1.1: text where numbers belong was a 500
             raise AnalysisError(f"Telemetry file could not be read: column {column} holds no numbers.") from exc
     expanded: Dict[str, np.ndarray] = {}
@@ -242,6 +257,12 @@ def read_raw(path: Path, wanted: Sequence[str], parquet: "Optional[pq.ParquetFil
                 continue
             expanded[nested] = arr
         out[column] = expanded[nested][:, index]
+    for column, missing in between.items():
+        out[column] = lap_file.filled(out[column], missing, out.get("t"))
+    for name, needs in derived.items():
+        if name not in out and all(need in out for need in needs):
+            out[name] = sum(out[need] for need in needs) / len(needs)
+    out = {name: values for name, values in out.items() if name in asked}
     metres = out.get("lap_dist")
     if metres is not None and np.any(np.abs(metres[np.isfinite(metres)]) > MAX_DISTANCE_M):
         raise AnalysisError("Telemetry file could not be read: lap_dist is outside any track.", "telemetry_no_distance")

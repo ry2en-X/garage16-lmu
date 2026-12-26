@@ -122,15 +122,15 @@ def validate_telemetry_file(
     channel later — the analysis reports "could not be read" for it instead of
     crashing. Pass full_check=True to decode every column as before.
     """
-    from server.analysis.telemetry_analysis import check_limits
+    from server.analysis.telemetry_analysis import check_limits, read_raw
 
     try:
         parquet = pq.ParquetFile(path)
         check_limits(parquet)
-        present = set(parquet.schema_arrow.names)
-        columns = None if full_check else sorted(REQUIRED_COLUMNS & present)
-        table = parquet.read(columns=columns)
-        df = table.to_pandas()
+        if full_check:
+            parquet.read()                     # every column once: is all of it readable?
+        read = read_raw(Path(path), sorted(REQUIRED_COLUMNS), parquet)
+        df = pd.DataFrame({name: read[name] for name in REQUIRED_COLUMNS if name in read})
     except Exception as exc:  # noqa: BLE001 — any parse failure means "not usable"
         return ValidationResult(is_valid=False, reasons=[f"telemetry file could not be parsed: {exc}"])
     return validate_dataframe(df, metadata)

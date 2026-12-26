@@ -24,6 +24,7 @@ import logging
 from . import lap_clock, lap_verdict
 from .channels import EXTENDED_COLUMNS, extract_extended
 from .lap_clock import LapGap, LapSpan
+from .position import LapDistance
 from .reader import Frame, _text, model_text
 from client.env import env
 
@@ -138,6 +139,7 @@ class LapParser:
         # 0 returns it at once (the boundary-logic tests use that)
         self._late_window_seconds = (lap_verdict.LATE_WINDOW_SECONDS if late_window_seconds is None
                                      else max(float(late_window_seconds), 0.0))
+        self._position = LapDistance()               # V1.2: without LMU's to and fro (< 1 m, no decision below depends on that)
         self._current_lap_number: Optional[int] = None
         self._lap_start_time: Optional[float] = None
         self._buffer: List[TelemetrySample] = []
@@ -774,7 +776,7 @@ class LapParser:
         wheels = tele.wheel
         return TelemetrySample(
             t=rel_t,
-            lap_dist=scoring.lap_dist,
+            lap_dist=self._position(scoring.lap_dist, speed, tele.elapsed_time, getattr(frame.session, "current_et", None)),
             speed=speed,
             throttle=tele.unfiltered_throttle,
             brake=tele.unfiltered_brake,

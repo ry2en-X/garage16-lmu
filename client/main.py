@@ -53,6 +53,7 @@ from client.i18n import N_
 from client.tracks import short_track_name
 from client.lmu.process import ProcessWatch, lmu_is_running
 from client.logging_config import resolve_log_level
+from client.telemetry.compact_file import FORMAT as COMPACT_FORMAT
 from client.telemetry.async_saver import AsyncLapSaver
 from client.telemetry.lap_clock import GAP_CLIENT_CLOSED, GAP_ERROR, GAP_LMU_CLOSED, GAP_NO_DATA, MEASURED, LapGap
 from client.telemetry.live_status import LiveStatus
@@ -83,6 +84,7 @@ DISK_LOW = N_("Only {0} MB free on the drive for your laps. Please free some spa
 SAVE_NEEDS_BYTES = 20 * 1024 * 1024
 DISK_CHECK_SECONDS = 60
 
+COMPACT_SETTING = "small_lap_files"   # the server said it reads them (client/telemetry/compact_file.py)
 GRID_SCAN_EVERY_FRAMES = 600  # ~10 s at 60 Hz
 
 
@@ -457,6 +459,9 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                         uploader.try_now()
                     uploader.unreachable = False
                     uploader.set_server_version(getattr(result, "server_version", None))
+                    if not result.migrated and recorder.compact != (result.telemetry_format >= COMPACT_FORMAT):
+                        recorder.compact = not recorder.compact
+                        write_setting(COMPACT_SETTING, recorder.compact)      # known before the first lap of the next start
                 checked = SERVER_OFFLINE if not result.reachable else SERVER_UPDATE if result.update_required else SERVER_ONLINE
                 report(state=checked, latency_ms=result.latency_ms, checked_at=time.strftime("%H:%M"))
                 if checked == SERVER_ONLINE and not result.migrated:
@@ -705,6 +710,7 @@ def main() -> None:
     from client.telemetry.debug_recording import FOLDER as DEBUG_FOLDER, DebugRecording
 
     recorder = LapRecorder(data_dir=str(resolve_data_dir()))
+    recorder.compact = read_setting(COMPACT_SETTING) is True
     debug = DebugRecording(recorder.data_dir / DEBUG_FOLDER, client_version=CLIENT_VERSION)
     reader = LMUSharedMemoryReader()
     wake_uploader = threading.Event()

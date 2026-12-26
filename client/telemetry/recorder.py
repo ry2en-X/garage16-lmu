@@ -42,6 +42,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from . import compact_file
 from .channels import EXTENDED_COLUMNS
 from .lap_clock import MEASURED
 from .parser import Lap, TelemetrySample
@@ -110,6 +111,7 @@ class LapRecorder:
     def __init__(self, data_dir: str = "./lmu_garage_data"):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.compact = False                 # V1.2: write format 2 (compact_file.py); main.py sets it when the server reads it
         self._done: dict = {}                # uploaded laps: path -> (last change, size) of the file when it said so
         self._damaged_told: set = set()      # damaged lap files already mentioned in the log
 
@@ -156,11 +158,15 @@ class LapRecorder:
         # off because it would take precedence over the split encoding.
         float_columns = [c for c in df.columns if str(df[c].dtype) in ("float32", "float64")]
         try:
-            df.to_parquet(
-                parquet_path, compression="zstd", compression_level=PARQUET_ZSTD_LEVEL, index=False,
-                use_dictionary=False, use_byte_stream_split=float_columns,
-            )
-            verify_lap_file(parquet_path, len(df), df.columns)
+            if self.compact:
+                written = compact_file.write(df, parquet_path)
+            else:
+                written = df.columns
+                df.to_parquet(
+                    parquet_path, compression="zstd", compression_level=PARQUET_ZSTD_LEVEL, index=False,
+                    use_dictionary=False, use_byte_stream_split=float_columns,
+                )
+            verify_lap_file(parquet_path, len(df), written)
         except Exception:
             self._discard(parquet_path)          # V1.0.7: half a file helps nobody and takes the space of the next try
             raise

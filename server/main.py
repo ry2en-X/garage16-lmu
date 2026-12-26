@@ -25,6 +25,7 @@ from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from server.analysis import lap_file
 from server.api.v1 import (
     account_data,
     accounts,
@@ -358,6 +359,7 @@ def health(client_version: Optional[str] = Query(default=None, max_length=32)) -
         "status": "ok" if db_ok else "degraded",
         "version": VERSION,
         "min_client_version": settings.min_client_version,
+        "telemetry_format": lap_file.NEWEST,      # V1.2: what lap files this server reads (client/telemetry/compact_file.py)
         "db_ok": db_ok,
         **({"db_error": db_error} if db_error else {}),
         # Present only during a deliberate server migration

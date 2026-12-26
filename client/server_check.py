@@ -50,6 +50,7 @@ class ServerCheckResult:
     latency_ms: Optional[int] = None   # V1.0.6: how long the server took to answer (None: no answer)
     # V1.0.6: the same hints as `notice`, one each, for the window's banners (client/gui/app.py)
     notices: List[Notice] = field(default_factory=list)
+    telemetry_format: int = 1              # V1.2: the newest lap file the server reads (client/telemetry/compact_file.py)
     server_version: Optional[str] = None   # V1.1: what the server says it runs; laps with a measured time wait for 1.1.0
 
 
@@ -130,5 +131,6 @@ def run_server_check(
         migrated=migration.migrated,
         latency_ms=latency_ms,
         notices=notices,
+        telemetry_format=body["telemetry_format"] if isinstance(body.get("telemetry_format"), int) else 1,
         server_version=body["version"] if isinstance(body.get("version"), str) else None,
     )
