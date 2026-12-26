@@ -757,7 +757,6 @@
      },
      "telemetry": {
       "contentMediaType": "application/octet-stream",
-      "format": "binary",
       "title": "Telemetry",
       "type": "string"
      }

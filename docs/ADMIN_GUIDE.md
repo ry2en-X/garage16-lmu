@@ -596,12 +596,7 @@ Grund. Die Runde ist in der Zwischenzeit sichtbar und analysierbar, nur nicht in
 Die erste Runde überhaupt auf einer Strecke/einem Auto wird nie zurückgehalten, langsamere Runden
 neuer Fahrer auch nicht. `GARAGE16_NEW_DRIVER_REVIEW_LAPS=0` schaltet die Regel ab.
 
-**Eigene Streckenregeln (V1.2):** Die Karte ganz oben schaltet zwei eigene Messungen von Garage16 aus oder ein: alle vier Räder neben der Strecke und mehr
-als 2 m über dem Streckenrand. Standard ist an. Sie nennt vorher, wie viele Runden es betrifft, und bewertet sie mit dem Klick sofort neu (auch zurück).
-Aus heißt: Eine Runde zählt, auch als Bestzeit, wenn LMU sie gezählt, keinen Track-Limit-Schritt vergeben und die Sekunden nach der Linie zu Ende bewertet
-hat. Fehlt davon etwas, wartet sie weiter. Was LMU selbst meldet, gilt immer. **Bedenke:** Im Rennen streicht LMU keine Runden, es vergibt Punkte, und das
-Streckenlimit-Profil (locker, streng) stellt der Gastgeber ein. Neu gewertete alte Runden lösen keine Discord-Meldung aus.
-
+**Eigene Streckenregeln (V1.2, Standard an):** Die oberste Karte schaltet zwei eigene Messungen aus oder ein: alle vier Räder neben der Strecke und mehr als 2 m über dem Streckenrand. Sie nennt vorher die Zahl der betroffenen Runden und bewertet sie mit dem Klick neu, auch zurück. Aus heißt: Eine Runde zählt, auch als Bestzeit, wenn LMU sie gezählt, keinen Track-Limit-Schritt vergeben und die Sekunden nach der Linie zu Ende bewertet hat. Sonst wartet sie weiter. Was LMU selbst meldet, gilt immer. **Bedenke:** Im Rennen streicht LMU keine Runden, es vergibt Punkte, und das Profil (locker, streng) stellt der Gastgeber ein.
 **Warteschlange aufräumen (V1.1):** Runden, die nur die Strecke verlassen haben und langsamer sind als die eigene Bestzeit (gleiches Auto, gleiche Klasse),
 kommen nicht mehr in die Prüfung, sondern gelten als „nicht gewertet“. Für Runden, die schon warten: Karte **„Warteschlange aufräumen“** → **„Diese Runden zeigen“**
 (ändert nichts) → Liste ansehen → **„… Runden auf ‚nicht gewertet‘ setzen“**. Runden mit einem Verdacht (Zeit, Kopie, Fahrzeugwerte) bleiben immer. Jede geänderte
