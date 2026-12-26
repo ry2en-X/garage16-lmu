@@ -41,7 +41,7 @@ from tests.helpers.synthetic_lap import make_lap
 from tests.local_servers import free_port
 
 ROOT = Path(__file__).resolve().parents[2]
-ALPINE_TGZ = Path(os.environ.get("GARAGE16_ALPINE_ROOTFS", ROOT / "tests" / ".cache" / "alpine-minirootfs-3.21.8-x86_64.tar.gz"))
+ALPINE_TGZ = Path(os.environ.get("GARAGE16_ALPINE_ROOTFS", ROOT / "tests" / ".cache" / "alpine-minirootfs-3.21.10-x86_64.tar.gz"))
 PG_URL = os.environ.get("GARAGE16_TEST_PG_ADMIN_URL", "")
 
 
