@@ -60,7 +60,7 @@ def missing_test_dependencies(include_tools: bool = True) -> list:
         for tool in ("pg_dump", "psql", "unshare", "nsenter", "chroot", "flock"):
             if shutil.which(tool) is None:
                 missing.append(f"{tool} — the backup/restore drill")
-        alpine = Path(os.environ.get("GARAGE16_ALPINE_ROOTFS", ROOT / "tests" / ".cache" / "alpine-minirootfs-3.21.10-x86_64.tar.gz"))
+        alpine = Path(os.environ.get("GARAGE16_ALPINE_ROOTFS", ROOT / "tests" / ".cache" / "alpine-minirootfs-3.21.8-x86_64.tar.gz"))
         if not alpine.exists():
             missing.append("the Alpine root file system (scripts/dev/setup_test_env.sh fetches it) — the backup/restore drill")
         if os.geteuid() != 0 and shutil.which("sudo") is None:

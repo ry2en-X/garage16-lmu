@@ -36,5 +36,5 @@ runs:
       shell: bash
       run: |
         mkdir -p tests/.cache
-        curl -fsSL -o tests/.cache/alpine-minirootfs-3.21.10-x86_64.tar.gz https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.10-x86_64.tar.gz
-        echo "d225c786541b5ae5ba006ef541701d9ecc7e732bd16317c08adfb93212345efa  tests/.cache/alpine-minirootfs-3.21.10-x86_64.tar.gz" | sha256sum -c -
+        curl -fsSL -o tests/.cache/alpine-minirootfs-3.21.8-x86_64.tar.gz https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.8-x86_64.tar.gz
+        echo "6ea461b0225faad280b7e13df878b30fdd6d969dde25ef05f85a1bcec9033348  tests/.cache/alpine-minirootfs-3.21.8-x86_64.tar.gz" | sha256sum -c -

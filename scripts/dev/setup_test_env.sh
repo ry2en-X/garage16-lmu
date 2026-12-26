@@ -28,9 +28,9 @@ fi
 
 # The backup/restore drill (tests/ops/test_backup_restore_drill.py) runs the scripts' Alpine
 # containers as chroots in this exact root file system (pinned by its SHA-256)
-ALPINE_URL="https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.10-x86_64.tar.gz"
-ALPINE_SHA256="d225c786541b5ae5ba006ef541701d9ecc7e732bd16317c08adfb93212345efa"
-ALPINE_FILE="tests/.cache/alpine-minirootfs-3.21.10-x86_64.tar.gz"
+ALPINE_URL="https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/x86_64/alpine-minirootfs-3.21.8-x86_64.tar.gz"
+ALPINE_SHA256="6ea461b0225faad280b7e13df878b30fdd6d969dde25ef05f85a1bcec9033348"
+ALPINE_FILE="tests/.cache/alpine-minirootfs-3.21.8-x86_64.tar.gz"
 mkdir -p tests/.cache
 if [ ! -s "$ALPINE_FILE" ]; then
   echo "--- Alpine root file system for the backup/restore drill"
