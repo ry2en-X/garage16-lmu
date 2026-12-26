@@ -592,13 +592,11 @@ erst nach deiner Entscheidung zählt:
 Was du tust: **Analysieren** öffnet die Runde im LapTime Analyzer — gegen das bisherige Garage16 Best
 vergleichen (Linie, Bremspunkte, Tempo plausibel? Datenqualität-Kachel grün?). Dann **„Runde zählt“**
 (erst jetzt gibt es PB/WR/Team-Bestzeit und die Discord-Meldung) oder **„Runde ungültig machen“** mit
-Grund. Die Runde ist in der Zwischenzeit sichtbar und analysierbar, nur nicht in den Bestenlisten.
-Die erste Runde überhaupt auf einer Strecke/einem Auto wird nie zurückgehalten, langsamere Runden
-neuer Fahrer auch nicht. `GARAGE16_NEW_DRIVER_REVIEW_LAPS=0` schaltet die Regel ab.
+Grund. Die Runde ist in der Zwischenzeit sichtbar und analysierbar, nur nicht in den Bestenlisten. Die erste Runde überhaupt auf einer Strecke/einem Auto wird nie zurückgehalten, langsamere Runden neuer Fahrer auch nicht. `GARAGE16_NEW_DRIVER_REVIEW_LAPS=0` schaltet die Regel ab.
 
 **Eigene Streckenregeln (V1.2, Standard an):** Die oberste Karte schaltet zwei eigene Messungen aus oder ein: alle vier Räder neben der Strecke und mehr als 2 m über dem Streckenrand. Sie nennt vorher die Zahl der betroffenen Runden und bewertet sie mit dem Klick neu, auch zurück. Aus heißt: Eine Runde zählt, auch als Bestzeit, wenn LMU sie gezählt, keinen Track-Limit-Schritt vergeben und die Sekunden nach der Linie zu Ende bewertet hat. Sonst wartet sie weiter. Was LMU selbst meldet, gilt immer. **Bedenke:** Im Rennen streicht LMU keine Runden, es vergibt Punkte, und das Profil (locker, streng) stellt der Gastgeber ein.
-**Warteschlange aufräumen (V1.1):** Runden, die nur die Strecke verlassen haben und langsamer sind als die eigene Bestzeit (gleiches Auto, gleiche Klasse),
-kommen nicht mehr in die Prüfung, sondern gelten als „nicht gewertet“. Für Runden, die schon warten: Karte **„Warteschlange aufräumen“** → **„Diese Runden zeigen“**
+
+**Warteschlange aufräumen (V1.1):** Runden, die nur die Strecke verlassen haben und langsamer sind als die eigene Bestzeit (gleiches Auto, gleiche Klasse), kommen nicht mehr in die Prüfung, sondern gelten als „nicht gewertet“. Für Runden, die schon warten: Karte **„Warteschlange aufräumen“** → **„Diese Runden zeigen“**
 (ändert nichts) → Liste ansehen → **„… Runden auf ‚nicht gewertet‘ setzen“**. Runden mit einem Verdacht (Zeit, Kopie, Fahrzeugwerte) bleiben immer. Jede geänderte
 Runde steht im Protokoll. Fällt später die Bestzeit weg, kommen die schnelleren davon von selbst in die Prüfung. **Seit V1.1.2 direkt in der Analyse:** Ist im selben Tab der Admin-Bereich offen, steht über einer wartenden Runde ein Feld: Ungültig, Gültig oder Weitere Prüfung (zählt vorerst, bleibt markiert). Den freiwilligen Grund liest nur der Fahrer. Danach öffnet sich die nächste wartende Runde. **Neue Klasse für dieses Auto:** Das Auto hat gewertete Runden, aber keine in der gemeldeten Klasse. Eine Freigabe macht die Klasse bekannt. **Speicherplatz (V1.1.2):** 20 GB je Fahrer, mindestens 5 GB frei. Sonst warten die Runden auf den PCs (`GARAGE16_DRIVER_QUOTA_GB`, `GARAGE16_UPLOAD_MIN_FREE_GB`, 0 = keine Grenze).
 
