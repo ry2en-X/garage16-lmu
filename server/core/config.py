@@ -94,6 +94,10 @@ class Settings:
     )
     # Safety cap so a malformed/malicious upload can't fill the disk in one shot.
     max_upload_bytes: int = int(env("MAX_UPLOAD_BYTES", 50 * 1024 * 1024))
+    # V1.1.2 (server/api/v1/telemetry.py): what the laps of one driver may take on the disk, and the free space below
+    # which no lap is taken at all, in GB. 0 switches the limit off. The laps wait on the PCs meanwhile.
+    driver_quota_gb: float = field(default_factory=lambda: float(env("DRIVER_QUOTA_GB", 20)))
+    upload_min_free_gb: float = field(default_factory=lambda: float(env("UPLOAD_MIN_FREE_GB", 5)))
     # V1.0.9 (server/api/upload_gate.py): laps received and checked at the same time, in total and per driver, and
     # the longest time one upload may take. Six at once keep a NAS usable; two per driver leave room for a second PC.
     upload_max_concurrent: int = field(default_factory=lambda: int(env("UPLOAD_MAX_CONCURRENT", 6)))

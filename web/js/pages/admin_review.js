@@ -63,6 +63,12 @@ function settingsCard(token, state, reload) {
   ]);
 }
 
+// V1.1.2: the time comes from the client; one that is no date must not stop the whole page
+function startText(seconds) {
+  const at = new Date((seconds || 0) * 1000);
+  return seconds && !Number.isNaN(at.getTime()) ? formatDate(at.toISOString()) : "";
+}
+
 function groupCard(token, group, reload) {
   const out = el("div");
   const mapBox = el("div", { class: "review__mapbox" });
@@ -99,7 +105,7 @@ function groupCard(token, group, reload) {
         el("div", { class: "subtitle", style: "margin:2px 0 0;" },
           t("Driver: {0} — {1} laps at {2} — {3}", [s.driver_name, group.count, spotText(group), group.codes.map(ruleTitle).join(", ") || "—"])),
       ]),
-      el("span", { class: "tag" }, s.started ? formatDate(new Date(s.started * 1000).toISOString()) : ""),
+      el("span", { class: "tag" }, startText(s.started)),
     ]),
     el("div", { class: "subtitle" }, group.laps.map((l) => `#${l.lap_number} ${formatLapTime(l.lap_time)}`).join(" · ")),
     el("div", { class: "inline-form", style: "margin-top:8px;" }, [
@@ -120,7 +126,9 @@ function hintsCard(token, hints, reload) {
     return el("li", { "data-hint-lap": String(h.id), title: h.track_name }, [
       `${trackLabel(h.track_name)} — ${h.car_model} — ${h.driver_name}: ${formatLapTime(h.lap_time)} — ${diff} `,
       el("a", { href: link.analysis({ a: h.id }) }, t("Analyse")), " ",
-      el("button", { class: "btn btn--ghost", onclick: async () => { await api.adminReviewBatch(token, [h.id], "clear", "data hint checked"); await reload(); } }, t("Lap counts")),
+      // V1.1.2: a waiting lap has more against it than its time; it is decided with its findings above it
+      ["held", "pending"].includes(h.review_status) ? el("span", { class: "tag" }, t("waits for a decision, see the groups"))
+        : el("button", { class: "btn btn--ghost", onclick: async () => { await api.adminReviewBatch(token, [h.id], "clear", "data hint checked"); await reload(); } }, t("Lap counts")),
     ]);
   });
   return el("div", { class: "card", "data-hints": "" }, [

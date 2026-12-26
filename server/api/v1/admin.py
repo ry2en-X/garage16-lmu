@@ -30,7 +30,7 @@ from server.accounts.team_lifecycle import (
     resolve_owned_teams_before_driver_deletion,
 )
 from server.catalog import car_identity
-from server.core.client_ip import client_ip
+from server.core.client_ip import client_ip, limit_address
 from server.core.config import MIN_ADMIN_TOKEN_LENGTH, settings
 from server.core.database import get_db
 from server.core.models import CarAlias, Driver, Lap, LapReport, RaceRuleSet
@@ -77,7 +77,7 @@ def require_admin(request: Request, x_admin_token: Optional[str] = Header(None))
             "Admin endpoints are disabled — GARAGE16_ADMIN_TOKEN is not set.",
         )
     address = client_ip(request)
-    key = f"ip:{address}"
+    key = f"ip:{limit_address(address)}"
     right = secret_matches(x_admin_token, settings.admin_token)
     blocked = key_blocked(ADMIN_BUCKET, key)
     if right and (not blocked or settings.admin_token_problem() is None):
@@ -223,7 +223,8 @@ def review_queue(
 
 @router.post("/laps/{lap_id}/review", dependencies=[Depends(require_admin)])
 def review_lap(lap_id: int, body: AdminReviewDecision, db: Session = Depends(get_db)) -> dict:
-    """clear: the lap stays valid and leaves the queue. invalidate: same effect as
+    """clear: the lap stays valid and leaves the queue. further (V1.1.2): the lap counts for now and
+    stays in the queue, marked. invalidate: same effect as
     PATCH /laps/{id}/invalidate (leaderboards and records follow live), with the
     review's findings as the reason.
 

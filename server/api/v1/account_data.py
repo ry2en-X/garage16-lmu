@@ -31,6 +31,7 @@ from server.accounts.schemas import (
     LinkCodeResponse,
     StatusResponse,
     WhoAmIOut,
+    ProofRequest,
 )
 from server.accounts.team_lifecycle import (
     TeamOwnershipConflict,
@@ -229,6 +230,7 @@ def _export_teams(db: Session, driver_id: int) -> list:
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 def delete_my_account(
+    body: Optional[ProofRequest] = None,
     driver: Driver = Depends(get_current_driver),
     session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
@@ -253,10 +255,10 @@ def delete_my_account(
     for why this isn't done automatically here.
 
     V1.1: an account without a password that signs in with a service needs a new sign-in there first
-    (403, code reauth_required; server/accounts/identities.py).
+    (403, code reauth_required; server/accounts/identities.py). V1.1.2: an account with a password needs that password
+    or a sign-in a moment ago, too.
     """
-    if driver.password_hash is None:
-        identities.require_proof(db, driver, session_cookie)
+    identities.require_proof(db, driver, session_cookie, body.current_password if body else None)
     try:
         resolve_owned_teams_before_driver_deletion(db, driver.id, force=False)
     except TeamOwnershipConflict as exc:

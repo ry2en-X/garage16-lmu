@@ -26,6 +26,8 @@ import numpy as np
 # distance is spread linearly in time instead. If LMU updates lap_dist every frame, every row is
 # an anchor and the result is identical to the old axis.
 GAP_FILL_S = 0.5             # NaN speed stretches up to this long are bridged (axis only)
+# V1.1.2: no lap is this long (the longest layout has about 25 km). What lies outside is not a distance.
+MAX_DISTANCE_M = 50_000.0
 EXTRAPOLATE_MAX_S = 0.5      # before the first / after the last update: at most this long by speed
 SPEED_RATIO_RANGE = (0.5, 2.0)  # integrated speed / lap_dist gap outside this -> linear in time
 
@@ -125,7 +127,7 @@ def distance_axis(lap_dist: np.ndarray, t: np.ndarray, speed: Optional[np.ndarra
             dist[tail] = dist[last] + (cum[tail] - cum[last])
             filled += int(len(tail))
     # 3. strictly increasing: rows that do not advance (standing car) or have no distance go
-    usable = np.isfinite(dist)
+    usable = np.isfinite(dist) & (np.abs(dist) <= MAX_DISTANCE_M)      # every grid is sized from this range
     candidate = np.where(usable, dist, -np.inf)
     running2 = np.maximum.accumulate(candidate)
     advance = usable & np.concatenate(([True], np.diff(running2) > 1e-6)) & (candidate >= running2 - 1e-9)

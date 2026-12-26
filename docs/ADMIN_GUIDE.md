@@ -331,7 +331,7 @@ Browser den neuen Server. Umgekehrt laden Clients ab 1.0.6 am neuen Server norma
    sudo docker compose exec -T server sh -c 'GARAGE16_DB_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" alembic current'
    ```
    Erwartet: `"status":"ready"`, `"version":"1.1.0"` und `0031 (head)`. Ohne den Teil `GARAGE16_DB_URL=…` sieht `alembic` eine leere Ersatz-Datenbank und
-   zeigt keine Nummer.
+   zeigt keine Nummer. **Ab V1.1.2:** `"version":"1.1.2"` und `0032 (head)`, die Migration läuft beim Umschalten von selbst.
 6. **Backup-Aufgabe** im DSM-Aufgabenplaner auf den neuen Ordner umstellen und einmal ausführen.
 7. **Referenzzeiten:** etwa 2 Minuten nach dem Start:
    ```
@@ -599,7 +599,7 @@ neuer Fahrer auch nicht. `GARAGE16_NEW_DRIVER_REVIEW_LAPS=0` schaltet die Regel 
 **Warteschlange aufräumen (V1.1):** Runden, die nur die Strecke verlassen haben und langsamer sind als die eigene Bestzeit (gleiches Auto, gleiche Klasse),
 kommen nicht mehr in die Prüfung, sondern gelten als „nicht gewertet“. Für Runden, die schon warten: Karte **„Warteschlange aufräumen“** → **„Diese Runden zeigen“**
 (ändert nichts) → Liste ansehen → **„… Runden auf ‚nicht gewertet‘ setzen“**. Runden mit einem Verdacht (Zeit, Kopie, Fahrzeugwerte) bleiben immer. Jede geänderte
-Runde steht im Protokoll. Fällt später die Bestzeit weg, kommen die schnelleren davon von selbst in die Prüfung.
+Runde steht im Protokoll. Fällt später die Bestzeit weg, kommen die schnelleren davon von selbst in die Prüfung. **Seit V1.1.2 direkt in der Analyse:** Ist im selben Tab der Admin-Bereich offen, steht über einer wartenden Runde ein Feld: Ungültig, Gültig oder Weitere Prüfung (zählt vorerst, bleibt markiert). Den freiwilligen Grund liest nur der Fahrer. Danach öffnet sich die nächste wartende Runde. **Neue Klasse für dieses Auto:** Das Auto hat gewertete Runden, aber keine in der gemeldeten Klasse. Eine Freigabe macht die Klasse bekannt. **Speicherplatz (V1.1.2):** 20 GB je Fahrer, mindestens 5 GB frei. Sonst warten die Runden auf den PCs (`GARAGE16_DRIVER_QUOTA_GB`, `GARAGE16_UPLOAD_MIN_FREE_GB`, 0 = keine Grenze).
 
 ## 13. Alarm: Störungen in Discord melden (V1.0.9)
 

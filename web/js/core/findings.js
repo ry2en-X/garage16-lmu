@@ -72,6 +72,7 @@ export function findingText(f) {
     case "track_length_mismatch": return t("The lap ends after {0} m, laps on this layout usually after {1} m", [d.length_m ?? "?", d.usual_m ?? "?"]);
     case "track_path_mismatch": return t("On {0} % of the lap the car is not where this layout runs", [d.share_pct ?? "?"]);
     case "car_signals_mismatch": return t("Does not fit this car: {0}", [(d.signals || []).map(carSignal).join(", ") || "?"]);
+    case "class_mismatch": return t("Reported class: {0}", [d.class ?? "?"]);
     case "telemetry_near_copy": return d.own
       ? t("{0} % identical to lap {1} by the same driver", [d.share_pct ?? "?", d.lap_id ?? "?"])
       : t("{0} % identical to lap {1} by another driver", [d.share_pct ?? "?", d.lap_id ?? "?"]);
@@ -122,6 +123,7 @@ export function ruleTitle(code) {
     track_length_mismatch: t("Lap length does not match the layout"),
     track_path_mismatch: t("Position does not match the layout"),
     car_signals_mismatch: t("Telemetry does not fit the car"),
+    class_mismatch: t("New class for this car"),
     telemetry_near_copy: t("Almost identical to a stored lap"),
     lap_time_whole_seconds: t("Lap time on whole seconds"),
     check_failed: t("Check failed"),
@@ -143,4 +145,11 @@ export function tierText(tier) {
 export function allFindings(validation) {
   if (!validation) return [];
   return [...(validation.findings || []), ...(validation.linked || [])];
+}
+
+// one line of the admin review: what, where, how sure, from which signal
+export function findingLine(f) {
+  const where = f.at !== undefined && f.at !== null ? ` @ ${Math.round(f.at)} m` : "";
+  const tier = tierText(f.tier);
+  return `${findingText(f)}${where} — ${tier ? `${tier}, ` : ""}${f.source}`;
 }

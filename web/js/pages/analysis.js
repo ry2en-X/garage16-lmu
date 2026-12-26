@@ -35,6 +35,7 @@ import { lapBadge, lapMark, lapStateText, lapTimeNode, telemetryErrorText } from
 import { createLazy, createSelection } from "../analysis/corner_detail.js";
 import { baseAdapter, covers, isUsable, planRefinement, REFINE } from "../analysis/refine.js";
 import { notice } from "../analysis/widgets.js";
+import { reviewBar, reviewNote } from "../analysis/review_bar.js";
 import { T } from "../analysis/strings.js";
 
 import { t } from "../core/i18n.js";
@@ -160,6 +161,11 @@ export async function renderAnalysis(container) {
     });
     return;
   }
+
+  // V1.1.2: an admin decides on a waiting lap here; not awaited, the analysis does not depend on it
+  const reviewBox = el("div", { class: "review-slot" });
+  container.appendChild(reviewBox);
+  reviewBar(a).then((bar) => { if (bar && reviewBox.isConnected) reviewBox.appendChild(bar); });
 
   // V1.0.5 WP-C: the comparison is requested at once with the channels of the stored layout —
   // it no longer waits for the channel catalog (both travel in parallel), and it brings the
@@ -478,6 +484,8 @@ function renderResult(container, baseData, catalog, ids, env) {
     copyLinkButton(),   // The readable address of exactly this comparison
   ]));
   container.appendChild(referenceControl({ lapA: baseData.laps.a, lapB: baseData.laps.b, onCompare: (id) => go(ids.a, id, keep()) }));   // V1.1
+  const adminNote = reviewNote(baseData.laps.a);
+  if (adminNote) container.appendChild(adminNote);
   setTitle(`${trackLabel(baseData.laps.a.track_name)} · ${t("LapTime Analyzer")}`);
   // The extra laps, each with its colour, line style and a way to remove it
   if (extraIds.length) {

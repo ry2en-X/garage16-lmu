@@ -311,6 +311,9 @@ class Session(Base):
     # Best-effort, display-only (account "Sessions" list) — never used for
     # any security decision (trivially spoofable by the client).
     user_agent = Column(String, nullable=True)
+    # V1.1.2: the hash of the PC's token that opened this session (POST /accounts/app-session). The session is valid
+    # only as long as that token (server/accounts/sessions.py). NULL: opened by a sign-in in a browser.
+    made_with = Column(String, nullable=True)
     # V1.1: when the driver last proved who he is in this browser (password or sign-in service). Asked for before
     # sign-in methods are changed (server/accounts/identities.py require_proof). NULL: a window of the desktop app.
     reauth_at = Column(DateTime, nullable=True)

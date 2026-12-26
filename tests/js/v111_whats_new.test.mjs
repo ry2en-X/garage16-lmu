@@ -233,7 +233,7 @@ assert.deepEqual(scrolled, ["1.0.6"]);
 assert.deepEqual(await show("#app"), [WHATS_NEW[0].version]);
 assert.deepEqual([...app.querySelectorAll("details")].map((n) => n.id), ALL.map((r) => r.version));
 assert.equal(app.querySelector("h1").textContent, de ? "Was ist neu" : "What's new");
-assert.equal(app.querySelector("time").textContent, de ? "25. Dezember 2026" : "25 December 2026");
+assert.equal(app.querySelector("time").textContent, de ? "26. Dezember 2026" : "26 December 2026");
 for (const r of ALL) {
   const node = document.getElementById(r.version);
   assert.equal(node.querySelectorAll("li").length, r.points.length, r.version);

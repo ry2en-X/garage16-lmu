@@ -145,7 +145,7 @@ to **REVIEW**, none to INVALID, and the automatic release never lets such a lap 
 | `track_path_mismatch` | world position every 100 m: > 40 m away on ≥ 10 % of the lap | as above, or no position |
 | `sector_times_mismatch` | the time at which the car passes the end of sector 1 and 2: off by > 1.0 s (twice the lap-time limit). The file has no sector channel; the boundaries are learned from the known laps | as above, or LMU gave no sector times |
 | `car_signals_mismatch` | engine speed (> 5 % above / > 25 % below every known lap), a gear nobody as fast uses, tank size (> 3 %), hybrid system | fewer than 6 laps or 2 drivers of this car model |
-| `telemetry_near_copy` | line (6 cm), speed (0.3 km/h, one common factor taken out) and steering every 100 m, each averaged over 40 m: ≥ 65 % of the lap identical to one stored lap | the lap has no position or one constant speed |
+| `telemetry_near_copy` | line (6 cm), speed (0.3 km/h, one common factor taken out) and steering every 100 m, each averaged over 40 m: ≥ 40 % of the lap identical to one stored lap | the lap has no position or one constant speed |
 
 Known laps are laps that count (never a held one), at most 5 per driver, and 75 % of them must agree. After an
 LMU update a changed track or car is accepted as soon as another driver's new lap counts or an admin has cleared

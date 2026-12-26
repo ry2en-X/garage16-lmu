@@ -57,6 +57,8 @@ WAIT_FOR_PLACE_S = 8.0            # the client gives up a request after 30 s wit
 MAX_WAITING = 32                  # more waiting uploads than this are sent away at once
 POLL_S = 0.1
 BUSY_RETRY_AFTER_S = 15
+MIN_BYTES_PER_S = 16 * 1024        # V1.1.2: slower than this on average (128 kbit/s) and the place goes to somebody else
+SLOW_GRACE_S = 20.0               # counted from here on, so a short pause at the start costs nothing
 IDLE_S = 30.0                     # no byte for this long: the sender is gone (the client's own timeout)
 # After an early answer the connection stays open for a moment, so that the proxy or client reads the answer
 # before the connection closes under its feet; at most this much of the body is taken meanwhile.
@@ -69,7 +71,8 @@ class UploadPlaces:
     """How many uploads run right now, in total and per driver (in this process: GARAGE16_WORKERS is 1).
     A thread lock and polling instead of asyncio primitives, because those belong to one event loop."""
 
-    def __init__(self) -> None:
+    def __init__(self, total: Optional[int] = None) -> None:
+        self._total = total                   # None: GARAGE16_UPLOAD_MAX_CONCURRENT
         self._lock = threading.Lock()
         self._drivers: Dict[int, int] = {}
         self._waiting = 0
@@ -84,7 +87,7 @@ class UploadPlaces:
         with self._lock:
             if self._drivers.get(driver_id, 0) >= max(1, settings.upload_max_per_driver):
                 return "driver"
-            if sum(self._drivers.values()) >= max(1, settings.upload_max_concurrent):
+            if sum(self._drivers.values()) >= (self._total or max(1, settings.upload_max_concurrent)):
                 return "server"
             self._drivers[driver_id] = self._drivers.get(driver_id, 0) + 1
             return None
@@ -125,6 +128,8 @@ class UploadPlaces:
 
 
 places = UploadPlaces()
+# V1.1.2: disconnected PCs and locked accounts, whose laps are only thrown away, do not take the places of real uploads
+refused_places = UploadPlaces(2)
 
 
 class _Body:
@@ -133,7 +138,8 @@ class _Body:
     def __init__(self, receive, limit: int):
         self._receive = receive
         self._limit = limit
-        self._deadline = time.monotonic() + settings.upload_timeout_s
+        self._started = time.monotonic()
+        self._deadline = self._started + settings.upload_timeout_s
         self.received = 0
         self.ended = False                                # complete, or the client is gone
         self.refused: Optional[HTTPException] = None      # why reading was stopped here
@@ -150,6 +156,9 @@ class _Body:
         self.ended = message["type"] != "http.request" or not message.get("more_body", False)
         if self.received > self._limit:
             raise self._refuse(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
+        counted = time.monotonic() - self._started - SLOW_GRACE_S
+        if not self.ended and counted > 0 and self.received < counted * MIN_BYTES_PER_S:
+            raise self._refuse(status.HTTP_408_REQUEST_TIMEOUT, "The upload is too slow. The lap is kept and sent again.")
         return message
 
     def _refuse(self, code: int, detail: str) -> HTTPException:
@@ -290,7 +299,7 @@ class UploadGate:
             await _answer(request, receive, send, exc, close=False)
             return
         known = getattr(request.state, "refused_driver_id", None)
-        if known is not None and size is not None and size <= limit and places.take(known) is None:
+        if known is not None and size is not None and size <= limit and refused_places.take(known) is None:
             try:
                 enforce(request, "upload", per_driver=False)
                 body = _Body(receive, limit)
@@ -300,7 +309,7 @@ class UploadGate:
             except HTTPException:                                 # rate limit used up: no more reading for him either
                 pass
             finally:
-                places.give_back(known)
+                refused_places.give_back(known)
         await _answer(request, receive, send, exc, close=True)
 
     @staticmethod

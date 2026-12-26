@@ -629,7 +629,10 @@ def test_guessing_the_code(client, fake, mails, no_limits):
 
 
 def test_codes_per_mailbox_are_limited(client, fake, mails):
+    from server.core.rate_limit import reset_all
+
     account()
+    reset_all()      # the confirmation mail of the account counts too since V1.1.2
     mails.clear()
     codes = []
     for person in range(4):

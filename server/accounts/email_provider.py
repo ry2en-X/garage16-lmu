@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 import smtplib
+import ssl
 from abc import ABC, abstractmethod
 from email.message import EmailMessage
 
@@ -58,7 +59,7 @@ class SmtpEmailProvider(EmailProvider):
         message.set_content(body)
 
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
-            smtp.starttls()
+            smtp.starttls(context=ssl.create_default_context())      # V1.1.2: checks the certificate and the name
             if settings.smtp_user and settings.smtp_password:
                 smtp.login(settings.smtp_user, settings.smtp_password)
             smtp.send_message(message)

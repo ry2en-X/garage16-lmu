@@ -36,7 +36,7 @@ COPY_STEER). A whole lap driven or scaled faster still matches: the speeds are c
 out one common factor. Measured on the driving model of tests/helpers/driven_laps.py (no real laps
 are available to the tests; docs/QUALITY.md has the table): two laps of a consistent driver share at
 most 11 % of the marks, of a driver three times as consistent 36 %, a changed copy 72 % and more.
-The limit is COPY_SHARE. `python -m server.ops.check_lap_integrity --compare` shows the real figures of a server.
+The limit is COPY_SHARE (0.65 until V1.1.1; 2,498 real laps were at most 11 % alike). `python -m server.ops.check_lap_integrity --compare` shows the real figures of a server.
 
 The cost per upload is bounded: five queries by index or id, RECENT_LAPS + FASTEST_LAPS fingerprints of the
 track and CAR_LAPS sets of car figures. A copy of a lap older than that is not found.
@@ -77,7 +77,7 @@ RPM_BELOW = 0.75                 # of the lowest known value (saving fuel, rain:
 TANK_TOLERANCE = 0.03
 GEAR_SPEED_MARGIN_MPS = 1.0
 
-COPY_SHARE = 0.65
+COPY_SHARE = 0.40
 COPY_LINE_M = 0.06
 COPY_SPEED_MPS = 0.08
 COPY_STEER = 0.004

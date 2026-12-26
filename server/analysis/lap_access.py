@@ -23,6 +23,7 @@ from server.core.request_context import current_request_id
 from server.laps import integrity
 from server.laps.lap_marks import marks_for_laps
 from server.laps.official import is_visible
+from server.laps.review import note_of, public_validation
 
 logger = logging.getLogger("garage16.analysis")
 
@@ -146,7 +147,7 @@ class LapDataError(HTTPException):
         self.code, self.lap_id = code, lap_id
 
 
-def _lap_header(lap: Lap, driver_name: str) -> dict:
+def _lap_header(lap: Lap, driver_name: str, viewer: Optional[Driver] = None) -> dict:
     session = object_session(lap)
     marks = marks_for_laps(session, [lap])[lap.id] if session is not None else {}
     return {
@@ -169,7 +170,9 @@ def _lap_header(lap: Lap, driver_name: str) -> dict:
         "game_version": lap.game_version,
         # The track-limits verdict with its findings (positions on the lap), the
         # review state, and the compact per-lap figures (without the time profile and the comparison figures)
-        "validation": lap.validation,
+        "validation": public_validation(lap.validation),
+        # V1.1.2: the admin's reason, only for the driver himself
+        "review_note": note_of(lap) if viewer is not None and viewer.id == lap.driver_id else None,
         "review_status": lap.review_status,
         "stats": public_stats(lap.lap_stats),
         "invalid_reason": lap.invalid_reason if not lap.is_valid else None,

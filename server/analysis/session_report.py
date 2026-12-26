@@ -17,7 +17,7 @@ discord_bot/bot.py), so both always say the same.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -174,10 +174,11 @@ def _fmt(seconds: Optional[float]) -> str:
     return f"{int(minutes)}:{secs:06.3f}"
 
 
-def discord_text(report: dict, driver_name: str) -> Dict[str, str]:
-    """{"title", "description"} of the Discord message (English, like the other bot messages)."""
+def discord_text(report: dict, driver_name: str, plain: Callable[[str], str] = str) -> Dict[str, str]:
+    """{"title", "description"} of the Discord message (English, like the other bot messages). `plain` (V1.1.2) makes
+    a name somebody chose harmless in Discord (discord_bot/bot.py)."""
     kinds = {"practice": "Practice", "qualifying": "Qualifying", "race": "Race", "other": "Session"}
-    lines = [f"**{driver_name}** · {kinds.get(report['kind'], 'Session')} · {report['lap_count']} laps"]
+    lines = [f"**{plain(driver_name)}** · {kinds.get(report['kind'], 'Session')} · {report['lap_count']} laps"]
     if report["best"] is not None:
         if report["first_time"]:
             lines.append(f"Best: **{_fmt(report['best'])}** (first laps on this combination)")
@@ -192,5 +193,5 @@ def discord_text(report: dict, driver_name: str) -> Dict[str, str]:
     if strongest:
         sign = "+" if strongest["delta"] > 0 else "−" if strongest["delta"] < 0 else "±"
         lines.append(f"Closest to the best: sector {strongest['sector']} ({sign}{abs(strongest['delta']):.3f} s)")
-    return {"title": f"📋 Session report: {_short(report['track_name'])} — {report['car_model']}"[:256],
+    return {"title": f"📋 Session report: {plain(_short(report['track_name']))} — {plain(report['car_model'])}"[:256],
             "description": "\n".join(lines)[:4000]}

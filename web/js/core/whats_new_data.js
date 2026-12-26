@@ -9,6 +9,32 @@
 //   points   kind "new" | "better" | "fixed"; `window: true` = shown in the window, at most five per version
 export const WHATS_NEW = [
   {
+    version: "1.1.2",
+    date: "2026-12-26",
+    title: { en: "Safer accounts and teams", de: "Mehr Sicherheit für Konten und Teams" },
+    summary: {
+      en: "Garage16 is better protected, and you can read why an admin decided on your lap.",
+      de: "Garage16 ist besser geschützt, und du siehst, warum ein Admin über deine Runde entschieden hat.",
+    },
+    points: [
+      { kind: "better", window: true,
+        en: "Deleting your account or making a new auth token now needs your password.",
+        de: "Konto löschen und Auth-Token erneuern geht jetzt nur noch mit deinem Passwort." },
+      { kind: "better", window: true,
+        en: "When you disconnect a PC, it is signed out of the website, too.",
+        de: "Trennst du einen PC, ist er auch auf der Website abgemeldet." },
+      { kind: "new", window: true,
+        en: "Teams can replace their invite code. It also changes when a member is removed.",
+        de: "Teams können ihren Einladungscode erneuern. Er ändert sich auch, wenn ein Mitglied entfernt wird." },
+      { kind: "new", window: true,
+        en: "If an admin gives a reason for his decision, you see it with your lap.",
+        de: "Nennt ein Admin einen Grund für seine Entscheidung, siehst du ihn bei deiner Runde." },
+      { kind: "fixed",
+        en: "Teams that had sent an invitation can be deleted again.",
+        de: "Teams, die einmal eine Einladung verschickt haben, lassen sich wieder löschen." },
+    ],
+  },
+  {
     version: "1.1.1.1",
     date: "2026-12-25",
     title: { en: "Quick fix: overlays not showing up", de: "Schnelle Korrektur: Overlays blieben unsichtbar" },

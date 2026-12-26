@@ -56,8 +56,15 @@ logger = logging.getLogger("garage16.discord_bot")
 POLL_SECONDS = 10
 
 intents = discord.Intents.default()
-client = discord.Client(intents=intents)
+# V1.1.2: no message of the bot ever pings anybody, whatever a name says
+client = discord.Client(intents=intents, allowed_mentions=discord.AllowedMentions.none())
 tree = app_commands.CommandTree(client)
+
+
+def plain(name: object) -> str:
+    """V1.1.2: a name somebody chose, shown as it is: no link, no formatting, no mention."""
+    return discord.utils.escape_mentions(discord.utils.escape_markdown(str(name)))
+
 
 # Guards against on_ready firing more than once (e.g. after a gateway
 # reconnect) and spinning up a second, parallel announce_loop() — which
@@ -260,12 +267,12 @@ async def _post_pending_events() -> None:
                 "improvements": len(group),
                 "first_previous": group[0].previous_best,
                 "record_type": event.record_type,
-                "track_name": event.track_name,
+                "track_name": plain(event.track_name),
                 # V1.0.3: the model name the leaderboard shows; the livery name for old laps
-                "car_name": _car_model(event) or event.car_name,
+                "car_name": plain(_car_model(event) or event.car_name),
                 "lap_time": event.lap_time,
                 "previous_best": event.previous_best,
-                "driver_name": driver.display_name if driver else "Unknown driver",
+                "driver_name": plain(driver.display_name) if driver else "Unknown driver",
                 "is_wr": is_wr,
                 # set: the same channel registered twice still gets one message
                 "channel_ids": sorted({str(row.channel_id) for row in channel_rows}),
@@ -402,7 +409,7 @@ async def _post_session_reports() -> None:
             if report is None or driver is None or not channels:
                 stamps.append((row.key, "skipped"))
                 continue
-            jobs.append({"key": row.key, "channels": channels, **discord_text(report, driver.display_name)})
+            jobs.append({"key": row.key, "channels": channels, **discord_text(report, driver.display_name, plain)})
     finally:
         db.close()
     for key, state in stamps:
@@ -559,7 +566,7 @@ class _Names:
     or `problem` (the answer to send instead — the text fits several tracks or cars)."""
 
     def __init__(self, track: str, car: str, track_label: str, car_label: str, problem: Optional[str] = None):
-        self.track, self.car, self.track_label, self.car_label, self.problem = track, car, track_label, car_label, problem
+        self.track, self.car, self.track_label, self.car_label, self.problem = track, car, plain(track_label), plain(car_label), problem
 
 
 async def _resolve_names(track: str, car: str) -> _Names:
@@ -638,7 +645,7 @@ async def link_team(interaction: discord.Interaction, invite_code: str) -> None:
                 channel_id=str(interaction.channel_id), registered_by=str(interaction.user.id),
             ))
         db.commit()
-        await interaction.response.send_message(f"This channel now announces **{team.name}** team bests.")
+        await interaction.response.send_message(f"This channel now announces **{plain(team.name)}** team bests.")
     finally:
         db.close()
 
@@ -766,7 +773,7 @@ async def wr(interaction: discord.Interaction, track: str, car: str) -> None:
             return
         driver = db.get(Driver, lap.driver_id, options=[BOT_DRIVER])
         await interaction.response.send_message(
-            f"Garage16 Best on **{names.track_label} / {names.car_label}**: **{_fmt(lap.lap_time)}** by {driver.display_name}"
+            f"Garage16 Best on **{names.track_label} / {names.car_label}**: **{_fmt(lap.lap_time)}** by {plain(driver.display_name)}"
         )
     finally:
         db.close()
@@ -804,10 +811,10 @@ async def teambest(interaction: discord.Interaction, track: str, car: str, team:
         for t in teams:
             lap = _best_lap(db, names.track, names.car, team_id=t.id)
             if lap is None:
-                lines.append(f"**{t.name}**: no valid laps yet")
+                lines.append(f"**{plain(t.name)}**: no valid laps yet")
             else:
                 d = db.get(Driver, lap.driver_id, options=[BOT_DRIVER])
-                lines.append(f"**{t.name}**: {_fmt(lap.lap_time)} by {d.display_name}")
+                lines.append(f"**{plain(t.name)}**: {_fmt(lap.lap_time)} by {plain(d.display_name)}")
         await interaction.response.send_message(f"Team best — {names.track_label} / {names.car_label}\n" + "\n".join(lines))
     finally:
         db.close()
@@ -851,7 +858,7 @@ async def leaderboard(interaction: discord.Interaction, track: str, car: str, li
         if not rows:
             await interaction.response.send_message(f"No valid laps for {names.track_label} / {names.car_label} yet.", ephemeral=True)
             return
-        lines = [f"{i + 1}. {name} — {_fmt(time)}" for i, (time, name) in enumerate(rows)]
+        lines = [f"{i + 1}. {plain(name)} — {_fmt(time)}" for i, (time, name) in enumerate(rows)]
         await interaction.response.send_message(f"Leaderboard — {names.track_label} / {names.car_label}\n" + "\n".join(lines))
     finally:
         db.close()

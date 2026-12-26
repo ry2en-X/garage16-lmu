@@ -210,7 +210,7 @@ def test_the_copy_limit_and_which_lap_is_named():
     laps = [(lc.Known(5, 1, {}), _print(x=(7, 50))), (lc.Known(4, 2, {}), _print()), (lc.Known(3, 9, {}), _print())]
     assert lc._copy(_print(), laps, 9) == [("telemetry_near_copy", {"share_pct": 100, "lap_id": 3, "own": True})]
     assert lc._copy(_print(), laps[:1], 9) == [("telemetry_near_copy", {"share_pct": 65, "lap_id": 5, "own": False})]
-    assert lc._copy(_print(), [(lc.Known(5, 1, {}), _print(x=(8, 50)))], 9) == [] and lc._copy(_print(), [], 9) == []
+    assert lc._copy(_print(), [(lc.Known(5, 1, {}), _print(x=(13, 50)))], 9) == [] and lc._copy(_print(), [], 9) == []
 
 
 def _places(n=20, away=0, start=0):

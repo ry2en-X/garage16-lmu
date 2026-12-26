@@ -295,6 +295,12 @@ if ! docker compose run --rm --no-deps -T -v "${STAGE_VOLUME}:/restore" --entryp
     err "the staged copy did not pass validation (see above) — the live system was not touched."
     drop_stage; exit 1
 fi
+# V1.1.2: ended sign-ins, locks and disconnected PCs stay ended (scripts/ops/after_restore.py)
+if ! docker compose run --rm --no-deps -T --entrypoint sh server -c \
+        'base="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}" && GARAGE16_DB_URL="$base/'"$STAGE_DB"'" python -m scripts.ops.after_restore --live "$base/'"$PG_DB"'"'; then
+    err "the sign-ins of the staged copy could not be ended — the live system was not touched."
+    drop_stage; exit 1
+fi
 
 # ------------------------------------------------------------------------------- 5-9 the switch
 log "5/9 Stopping server and discord_bot..."

@@ -95,12 +95,28 @@ export async function renderTeams(container) {
       }
       const card = el("div", { class: "card" });
       teams.forEach((item) => {
+        // V1.1.2: a code that got into the wrong hands can be replaced
+        let newCode = null;
+        if (item.role === "owner" || item.role === "admin") {
+          newCode = el("button", { class: "btn btn--ghost btn--sm", type: "button" }, t("New code"));
+          newCode.addEventListener("click", async () => {
+            if (!window.confirm(t("The old invite code stops working. Continue?"))) return;
+            newCode.disabled = true;
+            try {
+              await api.newInviteCode(item.id);
+              await loadTeams();
+            } catch (err) {
+              card.appendChild(el("div", { class: "notice notice--error" }, err.message));
+              newCode.disabled = false;
+            }
+          });
+        }
         const row = el("div", { class: "card-row" }, [
           el("div", {}, [
             el("a", { href: link.team(item.id, item.name) }, [el("strong", {}, item.name)]),
             el("div", { class: "subtitle", style: "margin:2px 0 0;" }, t("{0} member(s) — {1}", [item.member_count, roleLabel(item.role)])),
           ]),
-          el("span", { class: "tag" }, t("invite: {0}", [item.invite_code])),
+          el("div", { class: "inline-form" }, [el("span", { class: "tag" }, t("invite: {0}", [item.invite_code])), newCode]),
         ]);
         card.appendChild(row);
       });

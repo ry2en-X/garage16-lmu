@@ -1,5 +1,30 @@
 # Changelog
 
+## V1.1.2 — security review, deciding on waiting laps inside the analysis, new clients without a server update
+
+Server `1.1.2`, desktop client unchanged at `1.1.1.1`. Migration `0032` (one column in `sessions`). No `.env` line is needed; optional are
+`GARAGE16_DRIVER_QUOTA_GB` (20), `GARAGE16_UPLOAD_MIN_FREE_GB` (5) and `GARAGE16_CLIENT_RELEASES` (1). The terms stay as they are.
+**Please update soon: this version closes security gaps that an outside review of the code found.**
+
+- **Website and requests:** names and addresses always stay text in a page, and every page carries the same content policy. Requests other than a
+  lap upload may be at most 1 MB, and an error answer no longer repeats what was sent.
+- **Laps:** what a file may contain is checked before it is read. A distance no track has makes a lap invalid, and nothing is computed from it.
+  A driver's laps may take 20 GB, and below 5 GB of free space the server takes none; the laps wait on the PCs. Very slow uploads give up their place.
+- **Accounts:** disconnecting a PC also ends the sign-ins it opened. A new auth token or client secret and deleting the account need the password or
+  a fresh sign-in. The link in the confirmation mail opens a page with a button. Changing the address counts against the mail limits. Limits per
+  address count an IPv6 network, not a single address. Mail goes only to a server with a valid certificate.
+- **Teams:** removing a member replaces the invite code and withdraws his invitations; owner and admins can replace the code themselves
+  (`POST /teams/{id}/invite-code`). A team that ever had an invitation can be deleted again, and so can its owner's account.
+- **Fairness:** one driver no longer decides alone how long a lap on a track is for others. A car that never counted in the reported class waits for
+  an admin (`class_mismatch`). Laps are reported as copies from 40 % on (before: 65 %; 2,498 real laps were at most 11 % alike).
+- **Deciding inside the analysis:** in a tab with the admin area open, a waiting lap shows Invalid, Valid, Further review and a reason above the
+  analysis, then the next one opens. **Further review:** the lap counts for now and stays in the list, marked. The driver reads the reason with
+  his lap; other drivers no longer see any note of the admin.
+- **New desktop clients:** the server reads the newest finished client from the GitHub releases once an hour.
+- **Restore:** ended sign-ins, locks and disconnected PCs stay ended after a backup is restored (`scripts/ops/after_restore.py`).
+- **Discord bot:** names are shown as plain text and never mention anybody. **AI interface:** one set-up computation at a time.
+- API: the answers of `/laps/{id}/analysis` and `/analysis/compare` have `review_note`.
+
 ## V1.1.1.1 — quick fix: overlays not showing up when pressing Shift + F8
 
 Server and desktop client `1.1.1.1` (`LATEST_CLIENT_VERSION` 1.1.1.1). Only the client changes, the server just announces it. No migration, no new

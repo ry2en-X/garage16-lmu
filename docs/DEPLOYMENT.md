@@ -375,6 +375,8 @@ defaults apply otherwise. Full list with production notes: `.env.example`.
 | `GARAGE16_REGISTRATION_SECRET` | If set (and registration is not open), sign-up needs this secret (`X-Registration-Secret`) — production needs it **or** `GARAGE16_OPEN_REGISTRATION=1` | unset — registration open |
 | `GARAGE16_UPLOAD_MAX_CONCURRENT` / `GARAGE16_UPLOAD_MAX_PER_DRIVER` | V1.0.9: laps received and checked at the same time, in total / per driver (`server/api/upload_gate.py`); more wait up to 8 s, then `503` / `429` with `Retry-After` | 6 / 2 |
 | `GARAGE16_UPLOAD_TIMEOUT_S` | V1.0.9: the longest time one upload may take, then `408` (the client tries again) | 600 |
+| `GARAGE16_DRIVER_QUOTA_GB` | V1.1.2: disk space the laps of one driver may use; above it `503` and the laps wait on his PC. 0 = no limit | 20 |
+| `GARAGE16_UPLOAD_MIN_FREE_GB` | V1.1.2: below this free space no lap is taken (`503`, the laps wait on the PCs). 0 = no limit | 5 |
 | `GARAGE16_ADMIN_TOKEN` | Token for the `/admin/*` moderation endpoints (`X-Admin-Token`) — unset means those endpoints 503. V1.0.9: use at least 32 random characters; a shorter one still works, with a warning at every start and in the admin area | unset |
 | `GARAGE16_RATELIMIT_ADMINTOKEN_MAX` / `_WINDOW` | V1.0.9: WRONG admin tokens per address and window (seconds), then `429`; right ones never count, and a token of 32 characters or more always gets in | 20 / 900 |
 | `GARAGE16_REQUIRE_HTTPS` | If `1`/`true`, rejects requests not forwarded as HTTPS by a reverse proxy | unset — off |
@@ -407,6 +409,7 @@ defaults apply otherwise. Full list with production notes: `.env.example`.
 | `GARAGE16_GOOGLE_CLIENT_ID` / `_SECRET`, `GARAGE16_DISCORD_CLIENT_ID` / `_SECRET` | V1.1: sign-in with Google / Discord; both of a pair or the service is off (warning in the log). Return address `<GARAGE16_FRONTEND_URL>/api/v1/auth/<google|discord>/callback`. The secrets are secrets; Discord's client secret is not the bot token. | empty (off) |
 | `GARAGE16_STEAM_LOGIN` | V1.1: `1` = sign-in with Steam (OpenID 2.0, no key). The server's clock must be right. | off |
 | `GARAGE16_REFERENCE_TIMES` | V1.1: fetch the reference times of Ohne Speed once a day (`0` = off; stored times stay). Also off with `GARAGE16_BACKGROUND_TASKS=0`. | 1 |
+| `GARAGE16_CLIENT_RELEASES` | V1.1.2: read the newest desktop client from the GitHub releases once an hour, so a client fix needs no server update (`0` = off; `GARAGE16_LATEST_CLIENT_VERSION` wins) | 1 |
 | `CADDY_SITE_ADDRESS` | Reverse proxy access variant switch — `:80` (Tunnel) or a real domain (direct/VPS) | `:80` |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Only used with `--profile tunnel` (Variant A) | unset |
 | `BACKUP_HOST_PATH` / `BACKUP_INTERVAL_SECONDS` / `BACKUP_RETENTION_DAYS` | Only used with `--profile backup` | see `.env.example` |
