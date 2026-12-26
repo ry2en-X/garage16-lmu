@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -437,6 +437,31 @@ def _find_corners(grid: np.ndarray, v: np.ndarray, step: float) -> List[Tuple[in
     return out
 
 
+KNOWN_REACH_M = 80.0         # a lap's apex lies at most this far from the layout's one (corner_list.py)
+
+
+def _known_corners(grid: np.ndarray, v: np.ndarray, step: float, known: Sequence[float]) -> List[Tuple[int, int, int]]:
+    """(apex index, braking-zone start index, number) for the corners of a layout's fixed list (V1.2).
+
+    The number is the place in the list, whatever this lap did there. The apex is the slowest point near the known one; a lap
+    that takes the corner flat has none, then the known place itself counts."""
+    k = max(1, int(round(CORNER_SMOOTH_M / step / 2)))
+    smooth = np.convolve(np.pad(v, (k, k), mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), mode="valid")
+    inside = [(number, float(at)) for number, at in enumerate(known, 1) if grid[0] < at < grid[-1]]
+    out: List[Tuple[int, int, int]] = []
+    left = 0
+    for j, (number, at) in enumerate(inside):
+        low = max(at - KNOWN_REACH_M, (inside[j - 1][1] + at) / 2 if j else grid[0])
+        high = min(at + KNOWN_REACH_M, (inside[j + 1][1] + at) / 2 if j + 1 < len(inside) else grid[-1])
+        first, last = int(np.searchsorted(grid, low)), int(np.searchsorted(grid, high, side="right")) - 1
+        slowest = first + int(np.argmin(v[first:last + 1]))
+        apex = slowest if first < slowest < last else min(int(np.searchsorted(grid, at)), len(grid) - 1)
+        before = smooth[left:apex + 1]
+        out.append((apex, left + int(np.flatnonzero(before >= before.max() - 0.5)[-1]), number))
+        left = apex
+    return out
+
+
 def _finite_interp(grid: np.ndarray, x: np.ndarray, values: np.ndarray) -> np.ndarray:
     ok = np.isfinite(values)
     if ok.sum() < 2:
@@ -444,7 +469,7 @@ def _finite_interp(grid: np.ndarray, x: np.ndarray, values: np.ndarray) -> np.nd
     return np.interp(grid, x[ok], values[ok])
 
 
-def corner_analysis(a: "LapSeries", b: "LapSeries", rate: float = 0.0) -> List[dict]:
+def corner_analysis(a: "LapSeries", b: "LapSeries", rate: float = 0.0, known: Optional[Sequence[float]] = None) -> List[dict]:
     """Corners of the common stretch and, for each, how both laps drove it (V0.9.1; phases and
     the braking / throttle details since V0.9.4).
 
@@ -463,6 +488,8 @@ def corner_analysis(a: "LapSeries", b: "LapSeries", rate: float = 0.0) -> List[d
     `rate` (V1.0.5): the delta calibration (s per metre, telemetry_analysis.delta_calibration) — each
     corner's and phase's delta gets its share, so the table adds up to the official difference
     like the delta chart; the laps' own "time" per corner stays as measured.
+    `known` (V1.2): the layout's fixed corners (corner_list.py) — then these are the corners, with their numbers, and nothing is
+    looked for: a spin is no corner, and corner 5 is the same place in every analysis.
     """
     speed_a, speed_b = channel_values(a, "speed"), channel_values(b, "speed")
     if speed_a is None or speed_b is None:
@@ -477,14 +504,14 @@ def corner_analysis(a: "LapSeries", b: "LapSeries", rate: float = 0.0) -> List[d
     v = (_finite_interp(grid, a.dist, speed_a) + _finite_interp(grid, b.dist, speed_b)) / 2.0
     if not np.isfinite(v).all():
         return []
-    found = _find_corners(grid, v, step)
+    found = _known_corners(grid, v, step, known) if known else [(*corner, number) for number, corner in enumerate(_find_corners(grid, v, step), 1)]
     if not found:
         return []
     chan_a, chan_b = _corner_channels(a), _corner_channels(b)
     time_a = lambda x: float(np.interp(x, a.dist, a.raw["t"])) + rate * x  # noqa: E731
     time_b = lambda x: float(np.interp(x, b.dist, b.raw["t"]))  # noqa: E731
     corners = []
-    for j, (apex, entry_index) in enumerate(found):
+    for j, (apex, entry_index, number) in enumerate(found):
         entry = float(grid[entry_index])
         start = float(lo) if j == 0 else entry
         end = float(grid[found[j + 1][1]]) if j + 1 < len(found) else float(hi)
@@ -494,7 +521,7 @@ def corner_analysis(a: "LapSeries", b: "LapSeries", rate: float = 0.0) -> List[d
         if lap_a is None or lap_b is None:
             continue
         corner = {
-            "n": len(corners) + 1, "start": round(start, 1), "entry": round(entry, 1),
+            "n": number if known else len(corners) + 1, "start": round(start, 1), "entry": round(entry, 1),
             "apex": round(ref_apex, 1), "end": round(end, 1),
             "delta": round(lap_a["time"] - lap_b["time"] + rate * (end - start), 3), "a": lap_a, "b": lap_b,
         }

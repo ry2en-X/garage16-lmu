@@ -50,6 +50,7 @@ REFERENCES_FIRST_S, REFERENCES_EVERY_S = 120.0, 3600.0
 # V1.1: sign-ins nobody finished (server/accounts/identities.py sweep)
 SIGN_INS_FIRST_S, SIGN_INS_EVERY_S = 60.0, 900.0
 EDGE_LAPS_FIRST_S = 30.0
+CORNERS_FIRST_S, CORNERS_EVERY_S = 45.0, 3600.0
 RELEASE_PAUSE_S = 0.05          # between two blocks of laps: leave room for the uploads and the pages
 SHUTDOWN_WAIT_S = 10.0
 
@@ -92,6 +93,17 @@ def edge_laps_cycle(stop: Optional[threading.Event] = None) -> int:
         db.close()
 
 
+def corner_lists_cycle(stop: Optional[threading.Event] = None) -> int:
+    """V1.2: layouts with enough laps get their fixed corner numbers (server/analysis/corner_list.py)."""
+    from server.analysis import corner_list
+
+    db = SessionLocal()
+    try:
+        return len(corner_list.learn_missing(db))
+    finally:
+        db.close()
+
+
 def prewarm_cycle(stop: Optional[threading.Event] = None) -> dict:
     from server.api.v1.circuits import prewarm_outlines
 
@@ -107,19 +119,20 @@ class BackgroundTasks:
         self.stop = threading.Event()               # seen by the work in its thread
         self._wake: Optional[asyncio.Event] = None  # ends the waits between two cycles
         self._tasks: List[asyncio.Task] = []
-        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "references": 0, "sign_ins": 0, "client_releases": 0, "edge_laps": 0, "errors": 0}
+        self.cycles = {"auto_release": 0, "prewarm": 0, "alerts": 0, "references": 0, "sign_ins": 0, "client_releases": 0, "edge_laps": 0, "corner_lists": 0, "errors": 0}
         self.failing: Dict[str, float] = {}         # tasks whose last run ended with an error, since when
 
     def start(self, *, release: Optional[Callable] = None, prewarm: Optional[Callable] = None,
               alerts: Optional[Callable] = None, references: Optional[Callable] = None,
               sign_ins: Optional[Callable] = None, client_releases: Optional[Callable] = None,
-              edge_laps: Optional[Callable] = None) -> None:
+              edge_laps: Optional[Callable] = None, corner_lists: Optional[Callable] = None) -> None:
         """`release` / `prewarm`: the work of the two jobs, `fn(stop_event)` (the real ones by default).
         `alerts`: the alarm's round; None = the alarm is off.
         `references`: the round of the reference times; None = off.
         `sign_ins`: removes sign-ins nobody finished (they hold an email); None = off.
         `client_releases` (V1.1.2): the newest desktop client on GitHub; None = off.
-        `edge_laps` (V1.2): once after the start; None = off."""
+        `edge_laps` (V1.2): once after the start; None = off.
+        `corner_lists` (V1.2): fixed corner numbers for new layouts, every hour; None = off."""
         release, prewarm = release or release_cycle, prewarm or prewarm_cycle
         self._wake = asyncio.Event()
         self._tasks = [
@@ -139,6 +152,8 @@ class BackgroundTasks:
         if sign_ins is not None:
             self._tasks.append(asyncio.create_task(self._loop("sign_ins", sign_ins, SIGN_INS_FIRST_S, SIGN_INS_EVERY_S),
                                                    name="garage16-sign-ins"))
+        if corner_lists is not None:
+            self._tasks.append(asyncio.create_task(self._loop("corner_lists", corner_lists, CORNERS_FIRST_S, CORNERS_EVERY_S), name="garage16-corner-lists"))
         if edge_laps is not None:
             self._tasks.append(asyncio.create_task(self._loop("edge_laps", edge_laps, EDGE_LAPS_FIRST_S, None), name="garage16-edge-laps"))
         if client_releases is not None:

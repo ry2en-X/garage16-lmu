@@ -43,6 +43,7 @@ from server.analysis.comparison import (
     _line_offsets,
     _parse_extra,
 )
+from server.analysis import corner_list
 from server.analysis.corners import CORNER_KEYS
 from server.analysis.distribution import (
     DAMPER_KNEE_MM_S,
@@ -408,12 +409,14 @@ def compare_laps(
         _parse_include(include), db, viewer,
         {"a": (lap_a, lap_a_row, path_a), "b": (lap_b, lap_b_row, path_b) if lap_b_row is not None else None},
     )
+    known_corners = corner_list.known(db, lap_a_row.track_name)
     cache_key = AnalysisCache.make_key(
         "compare",
         lap_a_row.telemetry_hash, lap_b_row.telemetry_hash if lap_b_row is not None else None,  # order matters
         tuple(lap_a_row.sector_times or []), tuple(lap_b_row.sector_times or []) if lap_b_row is not None else (),
         tuple(keys), round(step, 4), start, end, max_points,
         tuple((side, row.telemetry_hash, tuple(row.sector_times or [])) for side, _i, row, _p, _n in extra_rows),
+        *((tuple(known_corners),) if known_corners else ()),
     )
     etag = AnalysisCache.etag_for(cache_key, headers_json.decode("utf-8") + (included_json or b"").decode("utf-8"))
     response_headers = {"ETag": etag, "Cache-Control": PRIVATE_REVALIDATE, "Vary": VARY_AUTH}
@@ -445,7 +448,7 @@ def compare_laps(
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The requested section does not overlap the lap.")
         result = _compute_comparison(
             series_a, series_b, lap_a_row, lap_b_row, keys, lo, hi, step, max_points or MAX_POINTS_DEFAULT,
-            whole_lap=whole_lap, extras=extras,
+            whole_lap=whole_lap, extras=extras, known_corners=known_corners,
         )
         numeric = _compact_json(result)
         analysis_cache.put(cache_key, numeric)

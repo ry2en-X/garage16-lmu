@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from server.analysis import corner_list
 from server.accounts.auth import get_current_driver
 from server.analysis.analysis_reference import LapContext, resolve_reference
 from server.analysis.corners import corner_analysis
@@ -58,21 +59,21 @@ def _kept_reference(db: Session, viewer: Driver, context: LapContext) -> tuple:
     return lap, None
 
 
-def corners_of(series: LapSeries) -> list:
+def corners_of(series: LapSeries, known: Optional[list] = None) -> list:
     """A lap's corners for the overlays, found as the lap analysis finds them (server/analysis/corners.py)."""
     gear = channel_values(series, "gear") if "gear" in series.raw else None
     out = []
-    for corner in corner_analysis(series, series):
+    for corner in corner_analysis(series, series, known=known):
         own = corner["a"]
         at = min(int(np.searchsorted(series.dist, own["apex"])), len(series.dist) - 1)
         engaged = None if gear is None or not np.isfinite(gear[at]) else int(round(float(gear[at])))
-        out.append({"apex": own["apex"], "brake": own["brake"], "speed": own["min"], "gear": engaged})
+        out.append({"n": corner["n"], "apex": own["apex"], "brake": own["brake"], "speed": own["min"], "gear": engaged})
     return out
 
 
-def _corners(lap: Lap) -> list:
+def _corners(lap: Lap, known: Optional[list] = None) -> list:
     try:
-        return corners_of(load_lap(_telemetry_file(lap), ["speed", "brake", "throttle", "gear"]))
+        return corners_of(load_lap(_telemetry_file(lap), ["speed", "brake", "throttle", "gear"]), known)
     except AnalysisError:
         return []
 
@@ -157,13 +158,14 @@ def overlay_references(
         laps[source], reasons[source] = result.lap, result.reason
     laps["my_reference"], reasons["my_reference"] = _kept_reference(db, viewer, context)
 
+    known = corner_list.known(db, track_name)
     found: dict = {}                                   # lap id -> its corners, once
 
     def entry(lap: Optional[Lap]) -> Optional[dict]:
         if lap is None:
             return None
         if lap.id not in found:
-            found[lap.id] = _corners(lap)
+            found[lap.id] = _corners(lap, known)
         owner = db.get(Driver, lap.driver_id)
         return {"lap_id": lap.id, "lap_time": lap.lap_time, "own": lap.driver_id == viewer.id,
                 "driver_name": owner.display_name if owner else None, "corners": found[lap.id]}

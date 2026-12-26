@@ -84,7 +84,7 @@ def _line_offsets(series_a: LapSeries, series_b: Optional[LapSeries], xy_a, xy_b
 def _compute_comparison(
     series_a: LapSeries, series_b: Optional[LapSeries], lap_a_row: Lap, lap_b_row: Optional[Lap],
     keys: List[str], lo: float, hi: float, step: float, max_points: int, whole_lap: bool = True,
-    extras: Sequence[tuple] = (),
+    extras: Sequence[tuple] = (), known_corners: Optional[Sequence[float]] = None,
 ) -> dict:
     """Everything numeric in the response (no lap headers — those are added fresh
     for every request, see compare_laps). `extras`: [(side, series, lap row)] for the additional
@@ -184,7 +184,7 @@ def _compute_comparison(
         },
         # Every corner of the common stretch, measured on the raw samples (whole lap only;
         # a zoom stretch has no corners of its own). V0.9.4: + phases and braking/throttle details
-        "corners": corner_analysis(series_a, series_b, rate) if series_b is not None and whole_lap else [],
+        "corners": corner_analysis(series_a, series_b, rate, known_corners) if series_b is not None and whole_lap else [],
         "delta_facts": delta_facts(series_a, series_b, rate) if series_b is not None and whole_lap else None,
         "analysis_version": ANALYSIS_CACHE_VERSION,
     }

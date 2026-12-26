@@ -21,6 +21,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
+from server.analysis import corner_list
 from server.analysis.analysis_reference import LapContext, resolve_reference
 from server.analysis.comparison import _compute_comparison
 from server.analysis.corners import CORNER_KEYS
@@ -398,7 +399,8 @@ def compare_laps(db: Session, viewer: Driver, lap_a: int, *, lap_b: Optional[int
     series_a = _load(row_a.id, path_a, load_keys)
     series_b = _load(row_b.id, path_b, load_keys)
     lo, hi = common_range(series_a, series_b)
-    result = _compute_comparison(series_a, series_b, row_a, row_b, keys, lo, hi, 5.0, 8000, whole_lap=True)
+    result = _compute_comparison(series_a, series_b, row_a, row_b, keys, lo, hi, 5.0, 8000, whole_lap=True,
+                                 known_corners=corner_list.known(db, row_a.track_name))
 
     grid = result["grid"]
     delta = result.get("delta") or []

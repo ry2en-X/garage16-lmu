@@ -149,10 +149,19 @@ def _layout_corners(db: Session, laps: Iterable) -> Dict[tuple, list]:
     return {best[r.id]: r.corners for r in rows if isinstance(r.corners, list) and r.corners}
 
 
+def _fixed_corners(db: Session, laps: Iterable) -> Dict[str, list]:
+    """V1.2: {track: its fixed corners} (server/analysis/corner_list.py), in the shape corner_at() takes."""
+    from server.analysis.corner_list import known_of
+
+    wanted = {lap.track_name for lap in laps if not (lap.is_valid and lap.review_status in (None, "cleared"))}
+    return {track: [[apex, None] for apex in corners] for track, corners in known_of(db, sorted(wanted)).items()}
+
+
 def marks_for_laps(db: Session, laps: Sequence) -> Dict[int, dict]:
     """{lap id: the five fields} for loaded Lap rows."""
-    layouts = _layout_corners(db, laps)
-    return {lap.id: _marks(lap, layouts.get((lap.track_name, lap.car_model or lap.car_name)) or _own_corners(lap)) for lap in laps}
+    fixed = _fixed_corners(db, laps)
+    layouts = _layout_corners(db, [lap for lap in laps if lap.track_name not in fixed])
+    return {lap.id: _marks(lap, fixed.get(lap.track_name) or layouts.get((lap.track_name, lap.car_model or lap.car_name)) or _own_corners(lap)) for lap in laps}
 
 
 def marks_for_ids(db: Session, ids: Iterable[int]) -> Dict[int, dict]:
