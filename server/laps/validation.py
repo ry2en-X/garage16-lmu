@@ -127,10 +127,10 @@ def validate_telemetry_file(
     try:
         parquet = pq.ParquetFile(path)
         check_limits(parquet)
-        if full_check:
-            parquet.read()                     # every column once: is all of it readable?
         read = read_raw(Path(path), sorted(REQUIRED_COLUMNS), parquet)
         df = pd.DataFrame({name: read[name] for name in REQUIRED_COLUMNS if name in read})
+        if full_check:
+            parquet.read()                     # every column once: is all of it readable?
     except Exception as exc:  # noqa: BLE001 — any parse failure means "not usable"
         return ValidationResult(is_valid=False, reasons=[f"telemetry file could not be parsed: {exc}"])
     return validate_dataframe(df, metadata)

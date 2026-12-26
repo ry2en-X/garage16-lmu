@@ -192,14 +192,14 @@ export function renderCoaching(widget, ctx) {
         return el("li", { class: "coach__item" }, [
           head,
           hints.length || groups.some((g) => g.phase)
-            ? el("ul", { class: "coach__phases" }, groups.map((g) => el("li", { class: "coach__phase", "data-phase": g.phase || "" }, [
+            ? el("ul", { class: "coach__phases" }, groups.filter((g) => g.hints.length || g.phase).map((g) => el("li", { class: "coach__phase", "data-phase": g.phase || "" }, [
               g.phase ? el("span", { class: `coach__phase-head ${g.delta > 0 ? "analysis-diff--loss" : "analysis-diff--gain"}` }, `${labels[g.phase] || g.phase} ${formatDelta(g.delta)} s`) : null,
               g.hints.length
                 ? el("ul", { class: "coach__hints" }, g.hints.map((h) => el("li", { "data-hint": h.kind }, [
                   h.text,
                   h.uncertainty ? el("span", { class: "coach__uncertain", title: t("Measuring accuracy of the two points (distance between recorded samples)") }, ` (±${h.uncertainty.toFixed(1)} m)`) : null,
                 ])))
-                : (g.phase ? el("span", { class: "subtitle" }, ` — ${t("no single measured value differs clearly here")}`) : null),
+                : null,                                      // V1.2: the time alone says it; the sentence stood here up to three times per corner
             ])))
             : el("div", { class: "subtitle" }, t("The time is lost gradually (no single measured value differs clearly) — compare the speed traces.")),
           earlier.length ? el("div", { class: "coach__history" }, earlier.join(" ")) : null,

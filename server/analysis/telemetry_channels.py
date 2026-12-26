@@ -533,10 +533,15 @@ def channel_info(channel: Channel) -> dict:
     }
 
 
+# LMU's third-spring values are exactly the mean of the two wheels (13 of 13 real laps) = "Heave". The keys keep working for
+# saved views, the list offers the channel once.
+SAME_AS_HEAVE = frozenset({"third_spring_front", "third_spring_rear"})
+
+
 def catalog_listing() -> List[dict]:
     """Every channel, grouped in GROUP_ORDER, for GET /telemetry/channels."""
     ordered = sorted(CATALOG.values(), key=lambda c: (GROUP_ORDER.index(c.group),))
-    return [channel_info(c) for c in ordered]
+    return [channel_info(c) for c in ordered if c.key not in SAME_AS_HEAVE]
 
 
 # Default selection when the client does not ask for specific channels.

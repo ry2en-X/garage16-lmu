@@ -477,28 +477,28 @@ export function renderTable(entries, { filtered = false, showCar = false } = {})
   const rows = entries.map((entry, i) => {
     const pos = i + 1;
     return el("tr", {}, [
-      el("td", {}, el("span", { class: `pos-badge ${pos === 1 ? "p1" : ""}` }, String(pos))),
+      el("td", { class: "lb-pos" }, el("span", { class: `pos-badge ${pos === 1 ? "p1" : ""}` }, String(pos))),
       // the car sits in its own column on a wide screen, below the name on a phone (css hides the other)
-      el("td", {}, [el("a", { href: link.driver(entry.driver_id, entry.driver_name) }, entry.driver_name), showCar ? carCell(entry, { inline: true }) : null]),
+      el("td", { class: "lb-driver" }, [el("a", { href: link.driver(entry.driver_id, entry.driver_name) }, entry.driver_name), showCar ? carCell(entry, { inline: true }) : null]),
       showCar ? (carCell(entry) || el("td", { class: "lb-car" }, "—")) : null,
-      el("td", {}, el("span", { class: "lap-time" }, formatLapTime(entry.lap_time))),
+      el("td", { class: "lb-time" }, el("span", { class: "lap-time" }, formatLapTime(entry.lap_time))),
       // The gap to P1, and the sectors in seconds (not "0:29.425")
       el("td", { class: "lap-gap" }, pos === 1 ? "—" : `+${(entry.lap_time - leader).toFixed(3)}`),
       sectorCell(entry, bests),
       theoreticalCell(entry),
       el(
         "td",
-        {},
+        { class: "lb-status" },
         el("span", { class: `tag ${entry.is_valid ? "tag--valid" : "tag--invalid"}` }, entry.is_valid ? t("valid") : t("invalid"))
       ),
       el("td", { class: "col-date" }, formatDate(entry.driven_at || entry.uploaded_at)),
       // Open this exact lap in the analysis as Lap 1, then "Runde vergleichen" picks what to compare it with.
-      el("td", {}, entry.lap_id != null ? el("a", { href: link.analysis({ a: entry.lap_id }) }, t("Analyse")) : ""),
+      el("td", { class: "lb-open" }, entry.lap_id != null ? el("a", { href: link.analysis({ a: entry.lap_id }) }, t("Analyse")) : ""),
     ]);
   });
 
   const heads = ["#", t("Driver"), ...(showCar ? [t("Car")] : []), t("Lap"), t("Gap"), t("Sectors"), t("Theoretical best"), t("Status"), t("Set"), t("Analysis")];
-  const table = el("table", { class: "timing-table" }, [
+  const table = el("table", { class: "timing-table timing-table--cards" }, [
     el("thead", {}, el("tr", {}, heads.map((h) => el("th", { class: h === t("Car") ? "lb-car" : "" }, h)))),
     el("tbody", {}, rows),
   ]);

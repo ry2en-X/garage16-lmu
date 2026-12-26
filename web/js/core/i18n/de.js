@@ -1452,7 +1452,6 @@ export const DE = {
   "no lap yet": "noch keine Runde",
   "no laps yet": "noch keine Runden",
   "no refuelling": "kein Tanken",
-  "no single measured value differs clearly here": "hier unterscheidet sich kein einzelner Messwert deutlich",
   "not a regular file (link?)": "keine normale Datei (Verknüpfung?)",
   "not clean (filtered)": "nicht sauber (gefiltert)",
   "not signed in": "nicht angemeldet",

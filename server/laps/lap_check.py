@@ -41,7 +41,7 @@ from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from server.analysis import lap_insights
+from server.analysis import lap_insights, lock_history
 from server.catalog import car_identity
 from server.catalog.catalog import canonical_class
 from server.core.config import settings
@@ -82,6 +82,7 @@ class LapCheck:
     verdict: track_limits.Verdict
     stats: dict
     inputs: dict = field(default_factory=dict)
+    lock_spots: Optional[list] = None          # only with `spots=True`
 
     @property
     def is_valid(self) -> bool:
@@ -248,7 +249,7 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
               inputs: Optional[dict] = None, promote: Optional[frozenset] = None,
               client_version: Optional[str] = None, reused_by_others: int = 0,
               reference: Optional[float] = None, driver_id: Optional[int] = None, car_model: Optional[str] = None,
-              compare: bool = True) -> LapCheck:
+              compare: bool = True, spots: bool = False) -> LapCheck:
     """`metadata`: LapMetadata (or anything with the same attributes). `inputs`: stored
     check inputs (re-judging); built from `metadata` when not given. V0.9.9: `client_version`
     decides which signals the file must contain; `reused_by_others`: how many OTHER drivers
@@ -256,12 +257,13 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
     scripts/ops/trackcheck_eval.py): the layout's usual distance is then `reference`.
     V1.0.9: `driver_id` and `car_model` (the model identity) are for the comparison with stored laps
     (server/laps/lap_compare.py). `compare=False` leaves it out: a recomputation of the figures needs no
-    verdict. `exclude_lap_id`: a stored lap is judged again, against the laps stored before it."""
+    verdict. `spots` (V1.2): the lock-up spots, too, from the same one reading of the file. `exclude_lap_id`: a stored lap is judged again, against the laps stored before it."""
     if inputs is None:
         inputs = inputs_from_metadata(metadata, client_valid)
     if promote is None:
         promote = promoted_codes()
-    extra = tuple(dict.fromkeys([*track_limits.COLUMNS, *lap_insights.COLUMNS, *lap_trace.COLUMNS]))
+    extra = tuple(dict.fromkeys([*track_limits.COLUMNS, *lap_insights.COLUMNS, *lap_trace.COLUMNS,
+                                *(lock_history.spot_columns() if spots else ())]))
     try:
         validation, columns = validate_and_read(path, metadata, extra)
     except Exception as exc:  # noqa: BLE001 — a crash in a check must never become a 500
@@ -345,7 +347,8 @@ def check_lap(db: Session, path: Path, metadata, *, client_valid: bool, exclude_
         session["track_limits_steps_per_penalty"] = inputs["steps_per_penalty"]
     if session:
         stats["session"] = session
-    return LapCheck(validation=validation, verdict=verdict, stats=stats, inputs=inputs)
+    return LapCheck(validation=validation, verdict=verdict, stats=stats, inputs=inputs,
+                    lock_spots=lock_history.spots_of_columns(columns, Path(path).name) if spots and columns else None)
 
 
 def class_unknown_for_car(db: Session, car_model: Optional[str], car_class: Optional[str], exclude_lap_id: Optional[int]) -> bool:

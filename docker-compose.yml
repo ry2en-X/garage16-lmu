@@ -97,6 +97,8 @@ services:
         condition: service_healthy
     environment:
       GARAGE16_ENV: production
+      # V1.2: fewer memory pools for the threads that read lap files; their memory goes back to the system sooner
+      MALLOC_ARENA_MAX: "2"
       GARAGE16_WEB_DIR: /srv/web
       # DB connection pieces — docker/entrypoint.sh assembles
       # GARAGE16_DB_URL from these INSIDE the container, which is what

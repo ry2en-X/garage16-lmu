@@ -106,6 +106,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'FAIL_REASON="interrupted"; exit 130' INT TERM
 
+# V1.2: the dump holds e-mail addresses and password hashes — for root and the owner only (a disk without Unix rights ignores it)
+umask 077
 mkdir -p "${WORK_DIR}" || fail "the backup folder ${BACKUP_DIR} cannot be written (disk connected?)"
 
 # --- 1. announce maintenance, wait for running writes, hold the lock --------------------------
@@ -173,6 +175,7 @@ fi
 
 log "Copying the new telemetry files into ${STORE} (the others are there already)..."
 mkdir -p "${STORE}"
+chmod 700 "${STORE}" 2>/dev/null || true
 STORE_RESULT=$(docker run --rm -v "${TELEMETRY_VOLUME}:/data:ro" -v "${STORE}:/store" -v "${WORK_DIR}:/backup" \
     -v "$(pwd)/docker:/g16:ro" alpine \
     sh -c '. /g16/telemetry-store.sh && store_add /data /store /backup/telemetry-files.txt') \

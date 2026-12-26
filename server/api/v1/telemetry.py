@@ -61,7 +61,6 @@ from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
 from server.api.upload_gate import UploadRoute
-from server.analysis.lock_history import spots_for_file
 from server.catalog.catalog import canonical_class, track_matches_query
 from server.core.config import settings
 from server.core.crypto import decrypt_secret
@@ -401,7 +400,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
         identity = identity_fields(db, metadata)
         check = check_lap(db, dest_path, metadata, client_valid=metadata.is_valid,
                           client_version=str(client_version), reused_by_others=int(reused),
-                          driver_id=driver.id, car_model=identity["car_model"])
+                          driver_id=driver.id, car_model=identity["car_model"], spots=True)
         is_valid = check.is_valid
 
         lap = Lap(
@@ -430,7 +429,7 @@ def _upload_lap(telemetry: UploadFile, envelope: str, signature: str, driver: Dr
             review_status=check.review_status,
             lap_stats=check.stats or None,
             # V1.0.6: where wheels locked under braking (None: no wheel-slip channels in the file)
-            lock_spots=spots_for_file(dest_path),
+            lock_spots=check.lock_spots,
             started_at=metadata.started_at,
             recorded_at=metadata.recorded_at,
             ambient_temp=metadata.ambient_temp,

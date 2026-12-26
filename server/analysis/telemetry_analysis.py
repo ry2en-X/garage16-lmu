@@ -401,7 +401,11 @@ def _load_lap_uncached(path: Path, wanted: Sequence[str]) -> LapSeries:
     if "lap_dist" not in available or "t" not in available:
         raise AnalysisError("Telemetry file has no distance/time axis.", "telemetry_no_distance")
 
-    raw = read_raw(path, wanted, parquet)
+    return series_of(read_raw(path, wanted, parquet), available)
+
+
+def series_of(raw: Dict[str, np.ndarray], available: set) -> LapSeries:
+    """The lap on its distance axis from columns that are read already (V1.2: the upload reads its file once)."""
     if "lap_dist" not in raw or "t" not in raw or len(raw["t"]) < MIN_POINTS:
         raise AnalysisError("Telemetry file has too few samples.", "telemetry_too_few_samples")
     # Time that jumps BACK (a session restart, a rewind) means the file holds more than one

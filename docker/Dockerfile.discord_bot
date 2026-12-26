@@ -3,12 +3,11 @@ FROM python:3.12-slim
 WORKDIR /app
 
 COPY discord_bot/requirements.txt ./discord_bot/requirements.txt
-# The bot reads the same DB as the server (server/core/models.py) — it needs
-# the same SQLAlchemy + driver stack, not just discord.py.
-COPY server/requirements.txt ./server/requirements.txt
+# It reads the same DB as the server, so SQLAlchemy and the driver are in that file, too. What the bot imports is checked
+# by tests/ops/test_v120_bot_packages.py.
 # The tested versions (constraints.txt)
 COPY constraints.txt ./constraints.txt
-RUN pip install --no-cache-dir -r discord_bot/requirements.txt -r server/requirements.txt -c constraints.txt
+RUN pip install --no-cache-dir -r discord_bot/requirements.txt -c constraints.txt
 
 COPY server ./server
 COPY discord_bot ./discord_bot

@@ -36,15 +36,38 @@ SPOT_M = 60.0       # two lock-ups of one wheel are "the same spot" when their m
 def spots_for_file(path: Path) -> Optional[List[dict]]:
     """The lock-up spots measured from the lap's file, None when they cannot be measured (no wheel-slip
     channels, an unreadable file). Never raises: the spots are a convenience, never a reason to fail an upload."""
-    from server.analysis.distribution import WHEEL_EVENT_CHANNELS, lock_spots
-    from server.analysis.telemetry_analysis import AnalysisError, load_lap
+    from server.analysis.distribution import WHEEL_EVENT_CHANNELS
+    from server.analysis.telemetry_analysis import load_lap
+
+    return _measured(lambda: load_lap(Path(path), list(WHEEL_EVENT_CHANNELS)), Path(path).name)
+
+
+def spot_columns() -> List[str]:
+    """What spots_of_columns() needs of a lap file."""
+    from server.analysis.distribution import WHEEL_EVENT_CHANNELS
+    from server.analysis.telemetry_analysis import CALIBRATION_COLUMNS
+    from server.analysis.telemetry_channels import required_raw_columns
+
+    return [*CALIBRATION_COLUMNS, *required_raw_columns(list(WHEEL_EVENT_CHANNELS))]
+
+
+def spots_of_columns(columns: dict, name: str = "") -> Optional[List[dict]]:
+    """The same from columns the upload has read already."""
+    from server.analysis.telemetry_analysis import series_of
+
+    return _measured(lambda: series_of({key: columns[key] for key in dict.fromkeys(spot_columns()) if key in columns}, set(columns)), name)
+
+
+def _measured(load, name: str) -> Optional[List[dict]]:
+    from server.analysis.distribution import lock_spots
+    from server.analysis.telemetry_analysis import AnalysisError
 
     try:
-        return lock_spots(load_lap(Path(path), list(WHEEL_EVENT_CHANNELS)))
+        return lock_spots(load())
     except AnalysisError:
         return None
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Lock-up spots of %s could not be measured: %s", Path(path).name, exc)
+        logger.warning("Lock-up spots of %s could not be measured: %s", name, exc)
         return None
 
 

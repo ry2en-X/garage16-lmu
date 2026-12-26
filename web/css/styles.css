@@ -1719,3 +1719,40 @@ details[open] > .lap-counts__line--class .lap-counts__name::before { content: "â
   .update__group { grid-template-columns: minmax(0, 1fr); }
   .news { padding: 20px; }
 }
+
+/* ---- V1.2: phones ----
+   A leaderboard row is a small card instead of a table 900 px wide: place, driver and car, time and gap, below them the
+   sectors, the day and the way into the analysis. What is left out (theoretical best, status) is on the wide screen. */
+@media (max-width: 700px) {
+  .timing-table--cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .timing-table--cards, .timing-table--cards tbody { display: block; width: 100%; }
+  .timing-table--cards tr { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px; align-items: baseline;
+    grid-template-areas: "pos driver time" "pos driver gap" ". sectors sectors" ". date open"; padding: 10px 4px; border-bottom: 1px solid var(--hairline); }
+  .timing-table--cards td { display: block; padding: 0; border: 0; }
+  .timing-table--cards .lb-pos { grid-area: pos; }
+  .timing-table--cards .lb-driver { grid-area: driver; overflow-wrap: anywhere; }
+  .timing-table--cards .lb-time { grid-area: time; text-align: right; }
+  .timing-table--cards .lap-gap { grid-area: gap; text-align: right; }
+  .timing-table--cards .sector-cells { grid-area: sectors; }
+  .timing-table--cards .col-date { grid-area: date; color: var(--text-muted); font-size: 13px; align-self: center; }
+  .timing-table--cards .lb-open { grid-area: open; text-align: right; }
+  .timing-table--cards .lap-theory, .timing-table--cards .lb-status { display: none; }
+  .best-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .best-table, .best-table tbody { display: block; width: 100%; }
+  .best-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--hairline); }
+  .best-table td { display: block; padding: 0; border: 0; }
+  .best-table .best-table__car { flex: 1 1 40%; overflow-wrap: anywhere; white-space: normal; }
+  .best-table .best-table__link { margin-left: auto; }
+  .best-table .best-table__group th { border: 0; padding: 6px 0 0; }
+  .driver-records thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .driver-records, .driver-records tbody { display: block; width: 100%; }
+  .driver-records tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+  .driver-records td { display: block; padding: 0; border: 0; }
+  .driver-records td:first-child { flex: 1 0 100%; }
+}
+/* a finger needs more room than a mouse: links and buttons that stand alone, not words inside a sentence */
+@media (pointer: coarse) {
+  .btn, .btn--sm, .seg button, select, .input, button { min-height: 40px; }
+  .help-note__btn { width: 40px; }
+  td > a, li > a, .link-list a, .lb-open a, .session__open, .best-table a { display: inline-block; padding: 8px 0; }
+}

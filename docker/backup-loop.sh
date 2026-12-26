@@ -74,6 +74,7 @@ one_backup() {
     work="${final}.partial"
     FAIL_REASON="the backup folder cannot be written"
     mkdir -p "$work" || return 1
+    chmod 700 "$work" /backups 2>/dev/null || true          # V1.2: e-mail addresses and password hashes are in the dump
     FAIL_REASON="dump or copying the files failed"
 
     log "announcing maintenance, waiting for running uploads..."
