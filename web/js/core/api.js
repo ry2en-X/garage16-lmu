@@ -722,6 +722,10 @@ export const api = {
     return request("/api/v1/admin/review/outline", { adminToken, params: { track_name: trackName } });
   },
 
+  adminSetOwnRules(adminToken, enabled) {
+    return request("/api/v1/admin/review/own-rules", { method: "PUT", adminToken, body: { enabled } });
+  },
+
   adminSetAutoRelease(adminToken, enabled, days) {
     return request("/api/v1/admin/review/auto-release", { method: "PUT", adminToken, body: { enabled, days } });
   },

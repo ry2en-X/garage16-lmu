@@ -16,4 +16,4 @@ for (const bad of ["//evil.test/a", "/\\evil.test", "https://evil.test", "/accou
   assert.equal(targetAfterSignIn(`?next=${encodeURIComponent(bad)}`), null, bad);
 }
 assert.equal(targetAfterSignIn(""), null);
-console.log("V120-AFTER-SIGN-IN-OK");
+console.log("V120_AFTER_SIGN_IN-OK");

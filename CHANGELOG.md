@@ -14,14 +14,18 @@ for the track edge, and learns the corner list of every layout with at least 12 
 - **Saving fuel** is named only when it is realistic (at most 6 % less) and faster in the end: a whole stint less, with the target per lap.
 - **New overlay "Strategy"** (part of the compilation "Race"): how many laps are left in the car, the pit window, the filling, a saving that pays off.
 - The website's calculator is gone; its place says where to find the new one. `GET /stints/averages` is new.
-- **Lap files are 59 % smaller** (13 real laps: 2.5 → 1.0 MB). Position, speed and all fast channels keep every sample; temperatures, pressures, wear, fuel
-  and charge are stored where they leave a straight line (0.5 °C tread, 2 °C brakes, 0.2 kPa, 0.01 l). Channels nothing reads are left out.
+- **Lap files are 81 % smaller** (56 real laps: 2.7 → 0.5 MB). Position, speed and all fast channels keep every sample, rounded to whole steps far below
+  what a page shows (1 mm, 0.001 m/s, 1 N; the file names them); temperatures, pressures, wear, fuel and charge are stored where they leave a straight
+  line (0.5 °C tread, 2 °C brakes, 0.2 kPa, 0.01 l). Channels nothing reads are left out. The track-limits check gives the same verdict for all 56.
   `/health` names `telemetry_format`. Laps uploaded before stay as they are.
 - **Fixed corner numbers** per layout (`server/analysis/corner_list.py`, `scripts/ops/corner_lists.py`): "corner 5" is the same place in every analysis, and a
   spin is no corner.
 - **Exact position:** LMU's lap distance arrives by turns 2.5 and 12.5 ms late; the client takes that to and fro (0.4 m) out.
 - **Laps beyond LMU's approximate track edge count** when that is all there is and LMU itself counted them without a track-limits step. Would such a
   lap be a best, an admin looks first, as before.
+- **Garage16's own track rules can be switched off** (admin, track-limits review; on by default). Off, a lap with all four wheels off or beyond the edge
+  counts, a best too, when LMU's whole verdict is there and clean: time counted, no track-limits step, the seconds after the line watched to the end.
+  LMU's own signals always apply. `GET/PUT /admin/review/own-rules` is new. Checked against 1,549 real laps: LMU's `mLapInvalidated` was never set.
 - **Beside the track** LMU's lap distance jumps back by itself: such a lap is no longer "implausible", and the overlays only rest for a moment.
 - **Corrected figures:** the wheels' "Sliding" was the share that grips. Boost was shown in pascals as bar. "Regeneration" is the battery's whole
   power. Channels LMU leaves at 0 (downforce, drag, tyre forces of GT3 and LMP) are "not measured". Waiting for a race start is no pit stop.

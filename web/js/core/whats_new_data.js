@@ -13,8 +13,8 @@ export const WHATS_NEW = [
     date: "2026-12-26",
     title: { en: "The strategy calculator is in the client", de: "Der Strategierechner ist im Client" },
     summary: {
-      en: "The desktop client plans your stints with energy and fuel, during the race, too. Lap files are less than half as large.",
-      de: "Der Client plant deine Stints mit Energie und Kraftstoff, auch während des Rennens. Rundendateien sind nicht mal halb so groß.",
+      en: "The desktop client plans your stints with energy and fuel, during the race, too. Lap files are only a fifth as large.",
+      de: "Der Client plant deine Stints mit Energie und Kraftstoff, auch während des Rennens. Rundendateien sind nur noch ein Fünftel so groß.",
     },
     points: [
       { kind: "new", window: true,
@@ -33,8 +33,8 @@ export const WHATS_NEW = [
         en: "Laps that only crossed the approximate track edge count when LMU counted them, too.",
         de: "Runden, die nur über dem ungefähren Streckenrand lagen, zählen, wenn LMU sie auch gezählt hat." },
       { kind: "better",
-        en: "Lap files need less than half the space and upload faster.",
-        de: "Rundendateien brauchen weniger als halb so viel Platz und sind schneller hochgeladen." },
+        en: "Lap files need only a fifth of the space and upload faster.",
+        de: "Rundendateien brauchen nur noch ein Fünftel des Platzes und sind schneller hochgeladen." },
       { kind: "better",
         en: "Leaderboard and dashboard fit on a phone.",
         de: "Leaderboard und Dashboard passen aufs Handy." },

@@ -377,6 +377,16 @@ after the line“) — das bestätigt das Nachlauffenster (6 s) des Clients.
 **Diagnose:** Steigt `lap_invalidated` bei jeder Schrittzunahme mit → Schritte brauchen keine
 eigene Regel. Steigen Schritte ohne Ungültigkeit → die Prüfung bleibt richtig bei „nur Prüfung“.
 
+**Stand 26.12.2026 (1.549 Runden mit LMU-Angaben, ein Fahrer: 606 Training, 150 Qualifying, 792 Rennen, 1 abgebrochen; Client 1.1):**
+- `mLapInvalidated` war **nie** gesetzt, auch nicht in den 8 Runden, die LMU nicht gezählt hat. Es taugt nicht als Urteil.
+- `mCountLapFlag` war in genau diesen 8 Runden am Ende 1, `mLastLapTime` in denselben 8 gleich -1. Beide widersprechen sich nie.
+- LMU setzt das Flag schon beim Verlassen der Strecke und nimmt es teils zurück; der Schritt kommt erst Sekunden später. Eine Runde
+  zählte ohne eigenen Schritt nicht (Indianapolis, Runde 4): Der Verstoß lag am Ende der Runde davor, wie in LMUs Anleitung beschrieben.
+- 27 Ausflüge mit Telemetrie nachgerechnet: Der einzige mit klarem Zeitgewinn (Imola, 1,5 s) bekam 13 Schritte und wurde nicht gezählt. Von den
+  24 ohne Schritt war keiner schneller als die beste andere Runde an der Stelle, 1 war 0,1 s schneller als der Median.
+- **Nicht belegt:** Rennen (0 Schritte in 792 Runden, LMU streicht dort laut Anleitung keine Runden), die Profile None und Relaxed, andere Fahrer.
+  Runden, die LMU nicht zählt, speichert der Client erst seit V1.1; ältere fehlen in der Auswertung.
+
 ## (s) V0.9.3.1 — `mLastLapTime` bei ungültigen Runden
 
 **Frage:** Schreibt LMU für eine ungültige Runde `mLastLapTime <= 0`, und wann — sofort an der
@@ -388,6 +398,9 @@ Linie oder erst Sekunden später?
 `game_last_lap_time_withdrawn` trifft genau das; dann kann er auf „ungültig“ hochgestuft werden.
 Bleibt die Zeit positiv, obwohl LMU die Runde als ungültig zeigt → die TinyPedal-Annahme gilt
 für diese LMU-Version nicht.
+
+**Stand 26.12.2026:** `mLastLapTime` ist bei nicht gezählten Runden schon an der Linie -1 (8 von 8). Einmal wurde eine gültige Zeit nach 3,5 s zu -1: Dort
+endete die Aufzeichnung, wahrscheinlich die Rückkehr in die Garage. `<= 0` nach der Linie bleibt deshalb „nur Prüfung“.
 
 ## (t) V0.9.3.1 — gekürzte Modellnamen und Varianten
 

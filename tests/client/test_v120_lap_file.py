@@ -4,6 +4,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import numpy as np
+import pyarrow.parquet as pq
 import pytest
 
 from client.telemetry import compact_file
@@ -11,8 +12,9 @@ from client.telemetry.channels import EXTENDED_COLUMNS
 from client.telemetry.position import USUAL_AGE_S, LapDistance
 from server.analysis import lap_file
 from server.analysis.lap_insights import COLUMNS as FIGURES
-from server.analysis.telemetry_analysis import channel_values, load_lap, logical_columns, read_raw
+from server.analysis.telemetry_analysis import AnalysisError, channel_values, load_lap, logical_columns, read_raw
 from server.analysis.telemetry_channels import CATALOG
+from server.laps import track_limits
 from tests.helpers.v093 import clean_lap
 
 SLOW = ("temp_l_fl", "carcass_temp_fl", "engine_oil_temp", "fuel", "virtual_energy")
@@ -38,14 +40,63 @@ def test_the_server_reads_the_small_file_like_the_large_one(tmp_path):
     df = recorded()
     df.to_parquet(tmp_path / "large.parquet", compression="zstd")
     names = compact_file.write(df, tmp_path / "small.parquet")
-    assert (tmp_path / "small.parquet").stat().st_size < 0.6 * (tmp_path / "large.parquet").stat().st_size
+    assert (tmp_path / "small.parquet").stat().st_size < 0.35 * (tmp_path / "large.parquet").stat().st_size
     assert not any(compact_file.NOT_WRITTEN.match(name) for name in names) and "tire_temps_outer" not in names
     large, small = (read_raw(tmp_path / f"{name}.parquet", sorted(logical_columns(tmp_path / f"{name}.parquet"))) for name in ("large", "small"))
     for name, values in small.items():
-        limit = compact_file.tolerance_of(name) or (0.5 if name.startswith("tire_temp_mean") else 0.0)
+        limit = (compact_file.tolerance_of(name) or (0.5 if name.startswith("tire_temp_mean") else 0.0)) + compact_file.step_of(name) / 2
         assert np.allclose(values, large[name], atol=limit * 1.001 + 1e-4 * np.nanmax(np.abs(large[name]) + 1), rtol=0, equal_nan=True), name
     at = len(df) // 2
     assert small["temp_l_fl"][at] == pytest.approx(420.0, abs=0.5), "an outlier is in the file"
+
+
+def test_the_fast_channels_are_whole_steps_and_none_is_off_by_more_than_half_a_step(tmp_path):
+    df = recorded()
+    compact_file.write(df, tmp_path / "x.parquet")
+    file = pq.ParquetFile(tmp_path / "x.parquet")
+    steps = lap_file.steps_of(file)
+    assert {"speed", "steering", "pos_x", "pos_z", "tire_load_fl", "susp_deflection_rr"} <= set(steps) and not {"t", "lap_dist", "gear"} & set(steps)
+    assert file.metadata.num_rows == len(df), "every sample stays"
+    read = read_raw(tmp_path / "x.parquet", list(steps))
+    for name, step in steps.items():
+        if name in df.columns and not compact_file.tolerance_of(name):
+            assert np.max(np.abs(read[name] - df[name].to_numpy(dtype=float))) <= step * 0.5001, name
+    assert max(step for name, step in steps.items() if name.startswith("pos_")) == 0.001, "a millimetre"
+
+
+def test_values_no_integer_can_hold_stay_as_they_are(tmp_path):
+    df = recorded()
+    df.loc[5, "speed"] = np.nan
+    df.loc[7, "pos_x"] = 1e12
+    compact_file.write(df, tmp_path / "x.parquet")
+    assert not {"speed", "pos_x"} & set(lap_file.steps_of(pq.ParquetFile(tmp_path / "x.parquet")))
+    read = read_raw(tmp_path / "x.parquet", ["speed", "pos_x"])
+    assert np.isnan(read["speed"][5]) and read["pos_x"][7] == pytest.approx(1e12, rel=1e-6)
+
+
+@pytest.mark.parametrize("steps", [b"[]", b"{", b'{"speed": 0}', b'{"speed": -1}', b'{"speed": "1"}', b'{"speed": NaN}', b'{"speed": Infinity}', b'{"speed": true}',
+                                   b'{"speed": 1e9}', b"\xff", b"[" * 100_000])
+def test_a_file_with_senseless_steps_is_refused(tmp_path, steps):
+    compact_file.write(recorded(), tmp_path / "x.parquet")
+    table = pq.read_table(tmp_path / "x.parquet")
+    pq.write_table(table.replace_schema_metadata({**table.schema.metadata, lap_file.STEPS_KEY: steps}), tmp_path / "bad.parquet")
+    with pytest.raises(AnalysisError):
+        read_raw(tmp_path / "bad.parquet", ["speed"])
+
+
+def test_the_verdict_of_a_lap_is_the_same_from_both_files(tmp_path):
+    """As with 56 real laps (V1.2): off the track, beyond the edge, at the same metre."""
+    df = recorded()
+    for wheel in compact_file.WHEELS:
+        surface = np.zeros(len(df), dtype=np.int8)
+        surface[1000:1030] = 2
+        df[f"surface_type_{wheel}"] = surface
+    df["path_lateral"] = np.where((np.arange(len(df)) > 2000) & (np.arange(len(df)) < 2100), 8.5004, 1.0)
+    df["track_edge"] = 6.0
+    df.to_parquet(tmp_path / "large.parquet")
+    compact_file.write(df, tmp_path / "small.parquet")
+    large, small = (track_limits.assess(read_raw(tmp_path / f"{name}.parquet", track_limits.COLUMNS)).as_dict() for name in ("large", "small"))
+    assert large == small and {"four_wheels_off", "edge_exceeded"} <= {f["code"] for f in small["findings"]}
 
 
 def test_nothing_the_server_uses_is_left_out():

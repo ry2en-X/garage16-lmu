@@ -63,6 +63,34 @@ function settingsCard(token, state, reload) {
   ]);
 }
 
+// V1.2: Garage16's own measurements (four wheels off, beyond the edge) on or off; LMU's own signals always apply
+export function ownRulesCard(token, state, done) {
+  const out = el("div");
+  const on = !!state.enabled;
+  const change = el("button", { class: on ? "btn btn--ghost" : "btn", "data-own-rules": on ? "off" : "on" }, on ? t("Switch off") : t("Switch on"));
+  change.addEventListener("click", async () => {
+    change.disabled = true;
+    out.replaceChildren();
+    try {
+      const res = await api.adminSetOwnRules(token, !on);
+      await done(tp("{0} lap was judged again.", "{0} laps were judged again.", res.changed));
+    } catch (err) {
+      change.disabled = false;
+      out.appendChild(el("div", { class: "notice notice--error" }, err.message));
+    }
+  });
+  return el("div", { class: "card", "data-own-rules-card": on ? "on" : "off" }, [
+    el("h2", {}, t("Garage16's own track rules")),
+    el("p", { class: "subtitle" }, t("Two measurements of our own: all four wheels off the track, and more than 2 m beyond the track edge. Switched off, a lap counts when LMU counted it and gave no track-limits points. What LMU itself reports always applies.")),
+    el("div", { class: "inline-form" }, [
+      el("span", { class: "tag" }, on ? t("Switched on") : t("Switched off")),
+      el("span", {}, on ? tp("{0} lap would count in addition.", "{0} laps would count in addition.", state.laps) : tp("{0} lap would no longer count or wait for you.", "{0} laps would no longer count or wait for you.", state.laps)),
+      change,
+    ]),
+    out,
+  ]);
+}
+
 // V1.1.2: the time comes from the client; one that is no date must not stop the whole page
 function startText(seconds) {
   const at = new Date((seconds || 0) * 1000);
@@ -201,6 +229,13 @@ export async function renderReviewGroups(token, onCleanup = () => {}) {
     } catch (err) {
       wrap.appendChild(el("div", { class: "notice notice--error" }, err.message));
       return;
+    }
+    if (data.own_rules) {
+      wrap.appendChild(ownRulesCard(token, data.own_rules, async (message) => {
+        await reload();
+        wrap.prepend(el("div", { class: "notice", "data-own-rules-done": "" }, message));
+        await onCleanup();
+      }));
     }
     wrap.appendChild(settingsCard(token, data.auto_release, reload));
     if (data.auto_released && data.auto_released.length) {

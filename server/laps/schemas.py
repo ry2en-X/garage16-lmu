@@ -512,6 +512,12 @@ class AdminAutoRelease(BaseModel):
     days: int = Field(ge=1, le=90)
 
 
+class AdminOwnRules(BaseModel):
+    """PUT /admin/review/own-rules (V1.2): Garage16's own track-limits measurements on or off (server/laps/scoring.py)."""
+
+    enabled: StrictBool
+
+
 class RaceRules(BaseModel):
     """What a race prescribes. Everything optional except what makes the calculator work at
     all; values the admin does not know stay empty and the calculator says so instead of

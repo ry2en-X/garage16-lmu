@@ -126,7 +126,7 @@ class Rule:
 RULES: Dict[str, Rule] = {
     # --- LMU's own verdict
     "game_invalidated": Rule(TIER_LMU, INVALID, False,
-                             "LMU's mLapInvalidated. LMU's own flag; its exact timing around the line is still to be confirmed (protocol r)."),
+                             "LMU's mLapInvalidated. Never set in 1,549 real laps, not even in the 8 whose time LMU did not count (protocol r): count_lap_flag is the one that works."),
     "game_time_not_counted": Rule(TIER_LMU, INVALID, True,
                                   "LMU's mCountLapFlag = 1 (count the lap, not its time). Meaning confirmed in LMU verification (c)."),
     "game_lap_not_counted": Rule(TIER_LMU, INVALID, True,

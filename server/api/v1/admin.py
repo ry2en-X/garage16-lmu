@@ -45,6 +45,7 @@ from server.laps.schemas import (
     AdminLapReportOut,
     AdminLapSummary,
     AdminAutoRelease,
+    AdminOwnRules,
     AdminLockRequest,
     AdminReviewBatch,
     AdminReviewCleanup,
@@ -257,7 +258,27 @@ def review_groups(db: Session = Depends(get_db)) -> dict:
     auto = review.auto_release(db, max_blocks=1)
     return {**review.review_groups(db), "auto_release": {"enabled": auto["enabled"], "days": auto["days"],
                                                          "default_days": review.AUTO_DEFAULT_DAYS},
-            "auto_released": auto["released"], "data_hints": review.whole_second_laps(db)}
+            "auto_released": auto["released"], "data_hints": review.whole_second_laps(db), "own_rules": _own_rules(db)}
+
+
+def _own_rules(db: Session) -> dict:
+    on = scoring.own_rules_on(db)
+    return {"enabled": on, "laps": len(scoring.own_rules_laps(db, not on))}
+
+
+@router.get("/review/own-rules", dependencies=[Depends(require_admin)])
+def review_own_rules_get(db: Session = Depends(get_db)) -> dict:
+    """V1.2: are Garage16's own track-limits measurements (four wheels off, beyond the edge) on, and how many laps would the
+    switch change (`laps`)? LMU's own signals always apply."""
+    return _own_rules(db)
+
+
+@router.put("/review/own-rules", dependencies=[Depends(require_admin)])
+def review_own_rules_set(body: AdminOwnRules, db: Session = Depends(get_db)) -> dict:
+    """Switches them and judges the laps concerned again, at once. `changed`: how many."""
+    changed = scoring.set_own_rules(db, body.enabled) if body.enabled != scoring.own_rules_on(db) else []
+    db.commit()
+    return {**_own_rules(db), "changed": len(changed)}
 
 
 @router.post("/review/batch", dependencies=[Depends(require_admin)])

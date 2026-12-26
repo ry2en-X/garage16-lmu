@@ -43,6 +43,7 @@ class FakeClient:
 def bot(monkeypatch):
     import discord_bot.bot as bot_module
 
+    monkeypatch.setattr(bot_module, "client", bot_module.client)      # _run() replaces it: put the real one back
     # V1.0.3: the digest delay is switched off here; the digest tests below set it themselves
     monkeypatch.setenv("GARAGE16_DISCORD_DIGEST_S", "0")
     bot_module._delivered.clear()

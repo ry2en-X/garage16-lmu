@@ -1,17 +1,20 @@
 """server/analysis/lap_file.py — reading the client's lap file, format 2 (client/telemetry/compact_file.py, V1.2).
 
-Two things a reader of format 1 did not have to do: draw the line between the written values of the slow channels (null = "on
+Three things a reader of format 1 did not have to do: multiply the columns stored as whole steps (STEPS_KEY), draw the line between the written values of the slow channels (null = "on
 the line between its neighbours", never "missing"), and work out what the client leaves out because it follows from others.
 Files of format 1 are read exactly as before."""
 
 from __future__ import annotations
 
+import json
+import math
 from typing import Dict, Optional, Tuple
 
 import numpy as np
 
 NEWEST = 2                                   # said in /health: what clients may send
 FORMAT_KEY = b"garage16.format"
+STEPS_KEY = b"garage16.steps"                # {column: step}: the column holds value / step as an integer
 WHEELS = ("fl", "fr", "rl", "rr")
 # name -> (the columns it is the mean of)
 WORKED_OUT: Dict[str, Tuple[str, ...]] = {
@@ -27,6 +30,18 @@ def format_of(parquet) -> int:
         return int(value) if value is not None else 1
     except ValueError:
         return 1
+
+
+def steps_of(parquet) -> Dict[str, float]:
+    """Raises ValueError when the file says something else than {column: positive number}: guessing a step would show wrong values."""
+    text = (parquet.schema_arrow.metadata or {}).get(STEPS_KEY)
+    if text is None or format_of(parquet) < 2:
+        return {}
+    steps = json.loads(text)
+    if not isinstance(steps, dict) or not all(
+            isinstance(step, (int, float)) and not isinstance(step, bool) and math.isfinite(step) and 0 < step <= 1000 for step in steps.values()):
+        raise ValueError("the steps of the columns are not readable")
+    return steps
 
 
 def worked_out(names: set) -> set:

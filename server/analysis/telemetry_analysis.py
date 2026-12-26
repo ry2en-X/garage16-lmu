@@ -213,6 +213,10 @@ def read_raw(path: Path, wanted: Sequence[str], parquet: "Optional[pq.ParquetFil
     pf = parquet if parquet is not None else _open(path)
     schema_names = set(pf.schema_arrow.names)
     compact = lap_file.format_of(pf) >= 2
+    try:
+        steps = lap_file.steps_of(pf)
+    except (ValueError, RecursionError) as exc:
+        raise AnalysisError("Telemetry file could not be read: the steps of its columns are not readable.") from exc
     asked = list(dict.fromkeys(wanted))
     offered = _logical_from_names(schema_names)
     derived = {name: needs for name, needs in lap_file.WORKED_OUT.items() if name in asked and name in offered and name not in _nested_names(schema_names)}
@@ -245,6 +249,8 @@ def read_raw(path: Path, wanted: Sequence[str], parquet: "Optional[pq.ParquetFil
         try:
             stored = table.column(column)
             out[column] = np.asarray(stored.to_numpy(zero_copy_only=False), dtype=float)
+            if column in steps:
+                out[column] *= steps[column]
             if compact and stored.null_count and column != "t":
                 between[column] = np.asarray(stored.is_null().to_numpy(zero_copy_only=False), dtype=bool)
         except (TypeError, ValueError) as exc:        # V1.1: text where numbers belong was a 500

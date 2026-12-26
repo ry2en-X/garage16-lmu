@@ -99,7 +99,10 @@ def validate_telemetry(telemetry_bytes: bytes, metadata: LapMetadata) -> Validat
     endpoint uses validate_telemetry_file() instead, which never loads the
     whole file into memory."""
     try:
-        df = pd.read_parquet(io.BytesIO(telemetry_bytes))
+        from server.analysis.telemetry_analysis import read_raw
+
+        parquet = pq.ParquetFile(io.BytesIO(telemetry_bytes))
+        df = pd.DataFrame(read_raw(Path("upload"), sorted(REQUIRED_COLUMNS), parquet))
     except Exception as exc:  # noqa: BLE001 — any parse failure means "not usable"
         return ValidationResult(is_valid=False, reasons=[f"telemetry file could not be parsed: {exc}"])
     return validate_dataframe(df, metadata)

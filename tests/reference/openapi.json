@@ -604,6 +604,20 @@
     "title": "AdminLockRequest",
     "type": "object"
    },
+   "AdminOwnRules": {
+    "description": "PUT /admin/review/own-rules (V1.2): Garage16's own track-limits measurements on or off (server/laps/scoring.py).",
+    "properties": {
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "enabled"
+    ],
+    "title": "AdminOwnRules",
+    "type": "object"
+   },
    "AdminReviewBatch": {
     "description": "POST /admin/review/batch: one decision for several laps (V1.0.5).",
     "properties": {
@@ -743,6 +757,7 @@
      },
      "telemetry": {
       "contentMediaType": "application/octet-stream",
+      "format": "binary",
       "title": "Telemetry",
       "type": "string"
      }
@@ -8397,6 +8412,118 @@
      }
     },
     "summary": "Review Outline",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/review/own-rules": {
+   "get": {
+    "description": "V1.2: are Garage16's own track-limits measurements (four wheels off, beyond the edge) on, and how many laps would the\nswitch change (`laps`)? LMU's own signals always apply.",
+    "operationId": "review_own_rules_get_api_v1_admin_review_own_rules_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Review Own Rules Get Api V1 Admin Review Own Rules Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Own Rules Get",
+    "tags": [
+     "admin"
+    ]
+   },
+   "put": {
+    "description": "Switches them and judges the laps concerned again, at once. `changed`: how many.",
+    "operationId": "review_own_rules_set_api_v1_admin_review_own_rules_put",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminOwnRules"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Review Own Rules Set Api V1 Admin Review Own Rules Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Own Rules Set",
     "tags": [
      "admin"
     ]
