@@ -122,7 +122,7 @@ await open(sessionOf(lapsOf(20), { type: 1, extra: INCLUDED }));
 // (the track names of the whole site — /public/catalog/venues — are not the page's own data)
 const stintCalls = () => calls.filter((c) => c.includes("/stints/"));
 assert.deepEqual(stintCalls().length, 1, `one request for the whole page: ${stintCalls().join(", ")}`);
-assert.match(stintCalls()[0], /include=rule_sets%2Ccompare%2Cteam/);
+assert.match(stintCalls()[0], /include=compare%2Cteam/);
 const summary = root.querySelector("#stint-summary");
 assert.ok(summary, "the head");
 assert.ok(root.querySelector("#stint-summary").compareDocumentPosition(root.querySelector(".stint-filters")) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "the head is above the filters");
@@ -130,10 +130,10 @@ assert.equal(summary.querySelectorAll(".sess__stat").length, 5);
 const nav = root.querySelector(".stint-nav");
 assert.deepEqual([...nav.querySelectorAll("a")].map((a) => a.textContent), ["Overview", "Pace", "Tyres", "Fuel", "Strategy", "Compare", "Laps"]);
 assert.equal(nav.querySelector("a").getAttribute("href"), "#stint-summary");
-// practice (type 1): pit stops, forecast, strategy folded — not removed
+// practice (type 1): pit stops and forecast folded — not removed
 assert.equal(isRace(1), false);
 assert.equal(isRace(10), true);
-for (const id of ["stint-pits", "stint-forecast", "stint-strategy"]) {
+for (const id of ["stint-pits", "stint-forecast"]) {
   assert.ok(root.querySelector(`#${id}`), `${id} is still there`);
   assert.ok(folded(id), `${id} folded in practice`);
   assert.equal(root.querySelector(`#${id} .stint-card__body`).hidden, true);
@@ -142,21 +142,21 @@ assert.ok(folded("stint-traffic"), "no traffic lap: folded");
 assert.match(text(root.querySelector("#stint-traffic .stint-card__title")), /Traffic · no traffic/);
 assert.match(text(root.querySelector("#stint-pits .stint-card__title")), /no pit stop/);
 assert.ok(!folded("stint-pace") && !folded("stint-fuel"));
-// the strategy calculator uses the included rule sets (no request)
-assert.equal(root.querySelector("#stint-strategy select").options.length, 2);
 // a click opens a folded section, a filter change keeps it open
-const toggle = root.querySelector("#stint-strategy .stint-card__toggle");
+const toggle = root.querySelector("#stint-pits .stint-card__toggle");
 assert.equal(toggle.getAttribute("aria-expanded"), "false");
 toggle.click();
-assert.ok(!folded("stint-strategy"));
+assert.ok(!folded("stint-pits"));
 const trafficBox = [...root.querySelectorAll(".stint-filter")].find((l) => /traffic/.test(l.textContent)).querySelector("input");
 trafficBox.checked = false;
 trafficBox.dispatchEvent(new Event("change"));
-assert.ok(!folded("stint-strategy"), "the user's choice survives a re-render");
+assert.ok(!folded("stint-pits"), "the user's choice survives a re-render");
 assert.ok(folded("stint-forecast"));
 // the section bar opens a folded section
 const strategyLink = [...root.querySelectorAll(".stint-nav a")].find((a) => a.textContent === "Strategy");
 assert.equal(strategyLink.getAttribute("href"), "#stint-pits");
+root.querySelector("#stint-pits .stint-card__toggle").click();
+assert.ok(folded("stint-pits"));
 strategyLink.click();
 assert.ok(!folded("stint-pits"), "the bar opened the pit stops");
 assert.equal(stintCalls().length, 1, "filters and folding load nothing");
@@ -174,7 +174,6 @@ assert.equal(selSession.options.length, 2, "this session left out, the other one
 
 // ================================================================ race: open
 await open(sessionOf(lapsOf(20), { type: 10, extra: INCLUDED }));
-assert.ok(!folded("stint-strategy"), "race: the strategy calculator is open");
 assert.ok(folded("stint-pits"), "but a race without a pit stop has nothing to say there");
 assert.equal(isOpen(root.querySelector("#stint-pace"), SESSION, { open: {} }), true);
 

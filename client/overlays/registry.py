@@ -11,6 +11,7 @@ from client.overlays.inputs import InputsOverlay
 from client.overlays.next_corner import NextCornerOverlay
 from client.overlays.racing_line import RacingLineOverlay
 from client.overlays.stint import StintOverlay
+from client.overlays.strategy import StrategyOverlay
 from client.overlays.target import TargetOverlay
 from client.overlays.track_limits import TrackLimitsOverlay
 
@@ -22,6 +23,7 @@ OVERLAYS: Tuple[Type[Overlay], ...] = (
     TrackLimitsOverlay,
     TargetOverlay,
     StintOverlay,
+    StrategyOverlay,
     RacingLineOverlay,
 )
 BY_KEY: Dict[str, Type[Overlay]] = {overlay.key: overlay for overlay in OVERLAYS}

@@ -502,7 +502,7 @@ def test_the_program_puts_the_icon_up_and_takes_it_away_after_an_error(monkeypat
         main.main()
     app = seen[0]
     assert app.options["start_minimized"] is True and seen[1:] == ["tray", "no tray"]
-    reader = dict(threads)[main.telemetry_loop][-1]
+    reader = dict(threads)[main.telemetry_loop][-2]
     reader.reads, reader.torn_reads = 400, 1
     written = {}
     monkeypatch.setattr("client.diagnostics.write_export", lambda folder, info, logs, words: written.update(info))

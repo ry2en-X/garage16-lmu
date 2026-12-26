@@ -1,0 +1,194 @@
+"""texts.py — the calculator's answers in words, for the window and the overlay. No tkinter here, so that all of it is tested."""
+
+from __future__ import annotations
+
+import math
+from typing import List, Optional, Tuple
+
+from client.gui.status import format_time
+from client.i18n import N_, language, t, tp
+from client.strategy import calc
+
+LIMITS = {"energy": N_("energy"), "fuel": N_("fuel"), "time": N_("driving time"), "tyres": N_("tyres")}
+PROBLEMS = {
+    "lap_time": N_("A lap time is missing. Drive two clean laps here or type one in."),
+    "use": N_("The consumption is missing. Drive two clean laps here or type in energy or fuel per lap."),
+    "energy": N_("This car uses virtual energy, and how much a lap needs is missing. Drive two clean laps here or type it in."),
+    "length": N_("Type in how long the race is."),
+    "short": N_("With these figures not a single lap is possible. Check consumption, tank and driving time."),
+    "no_fuel": N_("No plan is possible: without refuelling the energy or the fuel does not last."),
+    "tyres": N_("No plan is possible with this number of tyre sets and this tyre life."),
+}
+
+
+def decimal(value: float, digits: int = 1) -> str:
+    text = f"{value:.{digits}f}"
+    return text.replace(".", ",") if language() == "de" else text
+
+
+def duration(seconds: float) -> str:
+    whole = int(round(seconds))
+    return f"{whole // 3600}:{whole % 3600 // 60:02d}:{whole % 60:02d}"
+
+
+def laps(count: int) -> str:
+    return tp("{0} lap", "{0} laps", count)
+
+
+def up(value: float) -> int:
+    """A level to fill up to is rounded up to what the pit menu knows: whole per cent and litres."""
+    return math.ceil(value - 1e-6)
+
+
+def fill(energy: Optional[float], fuel: Optional[float]) -> str:
+    parts = [f"{up(energy)} %"] if energy is not None else []
+    if fuel is not None:
+        parts.append(f"{up(fuel)} l")
+    return " · ".join(parts)
+
+
+def used(use_energy: Optional[float], use_fuel: Optional[float]) -> str:
+    return f"{decimal(use_energy, 2)} %" if use_energy is not None else f"{decimal(use_fuel, 2)} l" if use_fuel is not None else ""
+
+
+def stint_list(stints: Tuple[int, ...]) -> str:
+    """12 · 12 · 11, and for a long race 22 × 12 · 7 × 11."""
+    groups: List[List[int]] = []
+    for count in stints:
+        if groups and groups[-1][0] == count:
+            groups[-1][1] += 1
+        else:
+            groups.append([count, 1])
+    if len(stints) <= 5:
+        return " · ".join(str(count) for count in stints)
+    return " · ".join(f"{times} × {count}" if times > 1 else str(count) for count, times in groups)
+
+
+def plan_row(plan: calc.Plan) -> Tuple[str, ...]:
+    """Stops, laps, stints, at the stops, seconds behind."""
+    if not plan.services:
+        what = "–"
+    else:
+        levels = [service.energy if service.energy is not None else service.fuel for service in plan.services]
+        unit = "%" if plan.services[0].energy is not None else "l"
+        numbers = [up(level) for level in levels if level is not None]
+        what = "–" if not numbers else f"{numbers[0]} {unit}" if len(set(numbers)) == 1 else \
+            " · ".join(map(str, numbers)) + f" {unit}" if len(numbers) <= 4 else f"{min(numbers)}–{max(numbers)} {unit}"
+    return (str(plan.stops), str(plan.laps), stint_list(plan.stints), what, t("fastest") if plan.best else f"+{plan.behind:.0f} s")
+
+
+def service_line(service: calc.Service, number: int) -> str:
+    """One stop of the chosen plan, in a sentence."""
+    window = t("lap {0}", service.lap) if service.first == service.last else t("lap {0} (possible: {1} to {2})", service.lap, service.first, service.last)
+    parts = [t("Stop {0}: {1}", number, window)]
+    level = fill(service.energy, service.fuel)
+    if level:
+        parts.append(t("fill up to {0}", level))
+    parts.append(t("new tyres") if service.change else t("keep the tyres"))
+    parts.append(t("{0} s standing, {1} s in total", f"{service.standing:.0f}", f"{service.total:.0f}"))
+    return " · ".join(parts)
+
+
+def saving_line(saving: calc.Saving) -> str:
+    text = t("One stop less with at most {0} per lap ({1} % less).", used(saving.energy, saving.fuel), decimal(saving.share * 100))
+    if saving.worth is not None:
+        text += " " + t("Pays off as long as it costs less than {0} s per lap.", decimal(saving.worth, 2))
+    return text
+
+
+def stint_line(result: calc.Result) -> str:
+    return t("Longest stint: {0}, limited by {1}.", laps(result.stint), t(LIMITS[result.limit])) if result.stint and result.limit else ""
+
+
+# ---------------------------------------------------------------------- while driving
+
+def advice_lines(advice: calc.Advice, figures) -> Tuple[Tuple[str, str], ...]:
+    """Four lines of the overlay: (text, colour: "", "good", "warn", "bad")."""
+    use = figures.use
+    reach = t("Enough for {0} laps", decimal(max(math.floor(advice.range * 10) / 10, 0.0)))
+    if advice.empty:
+        return ((reach, "bad"), (t("Pit now: not enough for this lap"), "bad"), ("", ""), (_per_lap(use), ""))
+    left = t("{0} to go", laps(advice.lines))
+    if advice.stops == 0:
+        enough = advice.spare >= 0
+        end = t("Enough to the finish, {0} laps spare", decimal(advice.spare)) if enough else t("{0} laps short of the finish", decimal(-advice.spare))
+        most = t("at most {0}", used(advice.may_use, None) if advice.limit == "energy" else used(None, advice.may_use)) if advice.may_use else ""
+        return ((f"{reach} · {left}", ""), (end, "good" if enough else "bad"), ("", ""), (" · ".join(filter(None, (_per_lap(use), most))), ""))
+    if advice.last == 1:
+        when, color = t("Pit at the end of this lap"), "bad"
+    elif advice.first == 1:
+        when, color = t("Pit window open, at the latest in {0}", laps(advice.last)), "warn"
+    else:
+        when, color = t("Pit in {0} to {1} laps", advice.first, advice.last), ""
+    filling = fill(advice.energy, advice.fuel)
+    filling = (t("Now: fill up to {0}", filling) if advice.at == 1 else t("Then: fill up to {0}", filling)) if filling else ""
+    if advice.stops > 1:
+        filling = " · ".join(filter(None, (filling, t("{0} stops to go", advice.stops))))
+    save = t("{0} saves a stop", used(advice.saving.energy, advice.saving.fuel)) if advice.saving is not None else ""
+    return ((f"{reach} · {left}", ""), (when, color), (filling, ""), (" · ".join(filter(None, (_per_lap(use), save))), ""))
+
+
+def _per_lap(use: calc.Use) -> str:
+    return t("{0} per lap", used(use.energy, use.fuel)) if use.energy or use.fuel else ""
+
+
+def ratio_line(use: calc.Use) -> str:
+    ratio = calc.ratio(use)
+    return "" if ratio is None else t("Fuel ratio in the pit menu: at least {0}", decimal(ratio, 2))
+
+
+def lap_time(value: Optional[float]) -> str:
+    return format_time(value) if value else "–"
+
+
+# ---------------------------------------------------------------------- the window
+
+STOPS_SHOWN = 8
+
+
+def service_lines(plan: calc.Plan) -> List[str]:
+    """The stops of a plan; of a long race the first ones and the last one."""
+    services = plan.services
+    if len(services) <= STOPS_SHOWN:
+        return [service_line(service, number) for number, service in enumerate(services, 1)]
+    head = STOPS_SHOWN - 2
+    return [service_line(service, number) for number, service in enumerate(services[:head], 1)] + [
+        t("… {0} more stops of the same kind …", len(services) - head - 1), service_line(services[-1], len(services))]
+
+
+def shown(value: Optional[float], digits: int) -> str:
+    """A figure for an input field: without needless zeros."""
+    if value is None:
+        return ""
+    text = decimal(value, digits)
+    mark = "," if language() == "de" else "."
+    return text.rstrip("0").rstrip(mark) if mark in text else text
+
+
+def parse(text: str) -> Optional[float]:
+    """What the driver typed: "4,75", "4.75", "1:48.9" (a lap time or hours:minutes, see parse_minutes). None: nothing usable."""
+    text = text.strip().replace(",", ".")
+    minutes, colon, rest = text.rpartition(":")
+    try:
+        value = float(rest) + (60 * int(minutes) if colon else 0)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def parse_minutes(text: str) -> Optional[float]:
+    """The length of a race: "90" minutes, "1:30" and "24:00" hours, "6h"."""
+    text = text.strip().lower()
+    if text.endswith("h"):
+        hours = parse(text[:-1])
+        return None if hours is None else hours * 60
+    return parse(text)
+
+
+def share_of_race(plan: calc.Plan) -> List[Tuple[float, float, int]]:
+    """(from, to, laps) per stint as shares of the race, for the bar."""
+    out, driven = [], 0
+    for count in plan.stints:
+        out.append((driven / plan.laps, (driven + count) / plan.laps, count))
+        driven += count
+    return out

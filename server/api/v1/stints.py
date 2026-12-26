@@ -11,6 +11,7 @@ Who sees what (same rule as the LapTime Analyzer)
   * another driver's sessions: their VALID laps only — a session of a team mate therefore has
     gaps where a lap was invalid, and says so ("partial": true)
   * the team comparison: you and the drivers who share a team with you, valid laps only
+  * averages (V1.2): medians over official laps of all drivers, without names; your own laps go first
   * rule sets: readable for every signed-in driver, changed by an admin (routers/admin.py)
 
 V1.0.5 (A4) — read only what is needed
@@ -35,8 +36,10 @@ from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
 from server.analysis.lap_insights import consistency, group_sessions
+from server.analysis.pit_lane import pit_lane_losses
 from server.analysis.session_cut import car_of, lap_dicts, read_cut, read_session
 from server.analysis.stints import analyse_session, session_trend
+from server.catalog import car_identity
 from server.catalog.catalog import canonical_class
 from server.core.database import get_db
 from server.core.models import Driver, Lap, RaceRuleSet, TeamMembership
@@ -55,6 +58,7 @@ from server.laps.official import (
 router = APIRouter(prefix="/stints", tags=["stints"])
 
 MAX_LAPS_READ = 1500
+AVERAGE_LAPS = 200             # /averages: so many of the newest laps
 TEAM_COMPARISON_MAX_DRIVERS = 30
 COMPARE_SESSIONS = 30          # the sessions offered for the comparison (include=compare)
 INCLUDES = ("rule_sets", "compare", "team", "note")
@@ -289,6 +293,52 @@ def _page_args(kind, before_id, facets):
     return (kind if isinstance(kind, str) else None,
             before_id if isinstance(before_id, int) else None,
             facets is True)
+
+
+def _figure(rows, key: str) -> Optional[float]:
+    """The median of a lap figure (server/analysis/lap_insights.py) over laps, None when no lap has it."""
+    values = [row.lap_stats.get(key) for row in rows if isinstance(row.lap_stats, dict)]
+    values = [value for value in values if isinstance(value, (int, float)) and value > 0]
+    return round(statistics.median(values), 3) if values else None
+
+
+@router.get("/averages")
+def stint_averages(
+    track_name: str = Query(min_length=1, max_length=200),
+    car_name: str = Query(default="", max_length=120, description="LMU's vehicle name"),
+    veh_file: Optional[str] = Query(default=None, max_length=100, description="LMU's veh_filename, as in the upload's car_model"),
+    vehicle_model: Optional[str] = Query(default=None, max_length=100, description="LMU's model name, as in the upload"),
+    viewer: Driver = Depends(get_current_driver),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(rate_limit("analysis", per_driver=True)),
+) -> dict:
+    """V1.2, for the client's stint and energy calculator on a track that was not driven on that PC yet: the median lap time
+    and fuel per lap of your own official laps with this car (without any: of all drivers), the tank, what the pit lane costs
+    (stops in races of all drivers, without the standing), and the rule sets of the track. No virtual energy: per lap it
+    differs by a third between races on the same track; `has_energy` only says that this car uses it."""
+    car = car_identity.resolve(vehicle_model, veh_file, lambda key: car_identity.lookup_alias(db, key)).key or car_name
+    rows = db.execute(
+        select(Lap.id, Lap.driver_id, Lap.lap_time, Lap.lap_stats, Lap.lap_context)
+        .where(Lap.track_name == track_name, car_of(Lap.car_model, Lap.car_name) == car, official_filter(), Lap.lap_time > 0)
+        .order_by((Lap.driver_id == viewer.id).desc(), Lap.id.desc()).limit(AVERAGE_LAPS)).all()
+    own = [row for row in rows if row.driver_id == viewer.id]
+    used = own or rows
+    times = [row.lap_time for row in used]
+    if times:                                             # as everywhere: laps slower than 107 % of the median are no pace
+        limit = statistics.median(times) * 1.07
+        times = [lap_time for lap_time in times if lap_time <= limit]
+    tanks = [row.lap_context.get("fuel_capacity_l") for row in rows if isinstance(row.lap_context, dict)]
+    tanks = [tank for tank in tanks if isinstance(tank, (int, float)) and tank > 0]
+    losses = pit_lane_losses(db, track_name)
+    return {
+        "track_name": track_name, "car_model": car or None, "laps": len(used), "own": bool(own),
+        "lap_time": round(statistics.median(times), 3) if times else None,
+        "fuel_per_lap_l": _figure(used, "fuel_used_l"),
+        "fuel_capacity_l": round(max(tanks), 1) if tanks else None,
+        "has_energy": _figure(rows, "energy_used_pct") is not None,
+        "pit_lane_s": round(statistics.median(losses), 1) if losses else None, "pit_stops": len(losses),
+        "rule_sets": _rule_sets_payload(db, track_name),
+    }
 
 
 @router.get("/sessions")

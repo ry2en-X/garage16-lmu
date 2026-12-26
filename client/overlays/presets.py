@@ -26,7 +26,7 @@ class Preset:
 
 PRESETS = (
     Preset(QUALIFYING, N_("Qualifying"), ("delta", "next_corner", "track_limits")),
-    Preset(RACE, N_("Race"), ("stint", "target", "track_limits")),
+    Preset(RACE, N_("Race"), ("strategy", "stint", "target", "track_limits")),
     Preset(TRAINING, N_("Training"), ("delta", "inputs", "biggest_loss")),
 )
 

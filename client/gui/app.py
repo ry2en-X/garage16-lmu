@@ -107,7 +107,7 @@ class GarageApp:
     threads and push StatusUpdate objects through a thread-safe queue."""
 
     def __init__(self, on_reconnect=None, on_open_analysis=None, analysis_choice=None, start_minimized=False, on_try_now: Optional[Callable[[], None]] = None,
-                 setup_url: Optional[Callable[[], Optional[str]]] = None, debug_recording=None, make_diagnostics=None, overlays=None):
+                 setup_url: Optional[Callable[[], Optional[str]]] = None, debug_recording=None, make_diagnostics=None, overlays=None, strategy=None):
         """on_open_analysis(lap_id or None): opens the analysis (V0.9.2, see
         client/main.py open_analysis). analysis_choice: None in the standard
         edition; in the "Client + analysis app" edition a pair
@@ -116,12 +116,14 @@ class GarageApp:
         autostart): the window starts as a button in the taskbar instead of opening.
         setup_url() -> the website's setup page (the hint while LMU is not found links to it); debug_recording: the
         client/telemetry/debug_recording.py switch that the settings window shows (V1.0.6); make_diagnostics() -> path of a new
-        diagnostics file (client/diagnostics.py, V1.0.7); overlays: client/overlays/manager.py, with a tab in the settings (V1.1)."""
+        diagnostics file (client/diagnostics.py, V1.0.7); overlays: client/overlays/manager.py, with a tab in the settings (V1.1);
+        strategy: client/strategy/service.py, the stint and energy calculator with a window of its own (V1.2)."""
         self.browser_var = None             # the analysis choice (Client + analysis app); its checkbox is in the settings
         self._setup_url = setup_url
         self.debug_recording = debug_recording
         self.make_diagnostics = make_diagnostics
         self.overlays = overlays
+        self.strategy, self._strategy_window = strategy, None
         self._on_reconnect = on_reconnect
         self._on_try_now = on_try_now       # V1.1: the button beside the waiting laps (client/main.py wakes the uploader)
         self._on_open_analysis = on_open_analysis
@@ -271,6 +273,10 @@ class GarageApp:
             compact = icon_button(bar, "", self.enter_compact, "compact", kind="link", size=20)
             compact.grid(row=0, column=5, padx=(px(4), 0))
             Tooltip(compact, lambda: t("Compact view"))
+            if self.strategy is not None:
+                strategy = icon_button(bar, "", self.open_strategy, "bars", kind="link", size=20)
+                strategy.grid(row=0, column=6, padx=(px(4), 0))
+                Tooltip(strategy, lambda: t("Strategy"))
         ttk.Frame(header, style="Outline.TFrame", height=1).pack(fill="x")
         return header
 
@@ -366,6 +372,8 @@ class GarageApp:
         icon_button(footer, t("Compact view"), self.enter_compact, "compact", kind="link").pack(side="left")
         if self.overlays is not None:
             button(footer, t("Overlays (Beta)"), lambda: self.open_settings("overlays"), kind="link").pack(side="left", padx=(self.theme.px(16), 0))
+        if self.strategy is not None:
+            button(footer, t("Strategy"), self.open_strategy, kind="link").pack(side="left", padx=(self.theme.px(16), 0))
         if self._on_reconnect is not None:
             button(footer, t("Reconnect account…"), self._on_reconnect, kind="link").pack(side="right")
         return footer
@@ -463,6 +471,9 @@ class GarageApp:
         self.content.destroy()
         self._build_widgets()
         self.compact.rebuild()
+        if self._strategy_window is not None and self._strategy_window.alive():
+            self._strategy_window.dialog.close()
+            self.open_strategy()
 
     # ------------------------------------------------------------------ remembered size and place
 
@@ -597,6 +608,15 @@ class GarageApp:
         from client.gui.settings_dialog import open_settings
 
         open_settings(self, tab)
+
+    def open_strategy(self) -> None:
+        """One window, not modal: it may stay open beside the game."""
+        from client.gui.strategy_window import open_strategy
+
+        if self._strategy_window is not None and self._strategy_window.alive():
+            self._strategy_window.window.lift()
+        else:
+            self._strategy_window = open_strategy(self, self.strategy)
 
     def enter_compact(self) -> None:
         self._save_window()

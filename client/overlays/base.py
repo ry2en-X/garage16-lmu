@@ -43,6 +43,7 @@ class Overlay:
     about = ""                               # N_("…"), one line for the settings
     size: Tuple[int, int] = (220, 90)        # design pixels at first
     least: Tuple[int, int] = (120, 50)
+    in_pits = False                          # True: has something real to say in the pit lane, too (else an example is shown there)
     spot: Tuple[float, float] = (0.5, 0.1)   # its middle on the main screen at first, as shares of width and height
 
     def __init__(self, canvas: tk.Canvas, look: Look):

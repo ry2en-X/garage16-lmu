@@ -106,7 +106,7 @@ export function sessionTrendStat(cardNode, session) {
 
 // ------------------------------------------------------------------ one session
 
-export const SESSION_INCLUDE = "rule_sets,compare,team,note";
+export const SESSION_INCLUDE = "compare,team,note";
 
 const DEFAULT_STATE = () => ({ exclude: [...S.NOT_CLEAN_DEFAULT], outlierPct: S.DEFAULT_OUTLIER_PCT, window: 5, stint: null,
   paceMode: "time", wheelValue: "temp", wearLimit: 50, fuelMargin: 1, compare: null, open: {} });
@@ -226,7 +226,7 @@ async function renderSession(container, lapId, compareLap) {
 // LMU's session types: 10–13 race; 1–4 practice, 5–8 qualifying (0 test day, 9 warm-up).
 export const isRace = (type) => Number.isInteger(type) && type >= 10 && type <= 13;
 // what only matters in a race: folded in practice and qualifying (one click opens it)
-export const RACE_ONLY = ["stint-pits", "stint-forecast", "stint-strategy"];
+export const RACE_ONLY = ["stint-pits", "stint-forecast"];
 // V1.1: all a phone shows open below the overview: pace and the laps
 export const OPEN_ON_PHONE = ["stint-pace", "stint-laps"];
 

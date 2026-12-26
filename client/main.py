@@ -114,7 +114,7 @@ def _submit_at_exit(parser: LapParser, saver) -> None:
 
 
 def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests: Optional[OwnBests] = None,
-                   overlays=None, reader: Optional[LMUSharedMemoryReader] = None) -> None:
+                   overlays=None, reader: Optional[LMUSharedMemoryReader] = None, strategy=None) -> None:
     reader = reader or LMUSharedMemoryReader()                  # given by main(): the diagnostics file reads its counters
     parser = LapParser()
     live = LiveStatus()
@@ -241,6 +241,8 @@ def telemetry_loop(app: GarageApp, recorder: LapRecorder, debug=None, own_bests:
                 tell_gaps()
                 if overlays is not None:
                     overlays.frame(frame)     # last, and it never raises: some numbers into memory (client/overlays/)
+                if strategy is not None:
+                    strategy.frame(frame)     # the same: it only counts (client/strategy/service.py)
         except (SharedMemoryNotFound, _GameClosed):
             reader.close()
             _submit_held(parser, saver)
@@ -707,27 +709,31 @@ def main() -> None:
     reader = LMUSharedMemoryReader()
     wake_uploader = threading.Event()
     from client.overlays.manager import OverlayManager
+    from client.strategy.service import StrategyService
 
+    strategy = StrategyService(read_config=lambda: _from_file() or config)
     overlays = OverlayManager(on_problem=lambda text: holder["app"].push(StatusUpdate(log_only=True, log_line=text, log_kind="warn")))
     app = holder["app"] = GarageApp(on_reconnect=on_reconnect, on_open_analysis=launcher.open, on_try_now=wake_uploader.set,
                                     analysis_choice=analysis_choice, start_minimized=args.minimized,
                                     setup_url=lambda: website_link((_from_file() or config).api_url, "setup"), debug_recording=debug,
                                     make_diagnostics=lambda: make_export(recorder.data_dir, CLIENT_VERSION, _from_file() or config, recorder.free_bytes(),
                                                                          {"shared_memory": reader.read_stats()}),
-                                    overlays=overlays)
+                                    overlays=overlays, strategy=strategy)
 
     listen(app.request_show)
     app.start_tray()
 
     own_bests = OwnBests(recorder.data_dir)
-    run_in_background(telemetry_loop, app, recorder, debug, own_bests, overlays, reader)
+    run_in_background(telemetry_loop, app, recorder, debug, own_bests, overlays, reader, strategy)
     run_in_background(uploader_loop, app, recorder, config, reconfig_queue, own_bests, wake_uploader)
 
     try:
         overlays.start()
+        strategy.start()
         app.run()
     finally:
         overlays.close()
+        strategy.close()
         app.stop_tray()                  # after an error in the window, too: no icon without a program behind it
         launcher.close()
         debug.close()

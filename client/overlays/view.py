@@ -7,6 +7,7 @@
     view.trace        the last metres driven: (travelled, throttle, brake, steering)
     view.corners      what the corners of this lap cost (corners.CornerTracker)
     view.stint        the clean laps of the running stint (stint.StintTracker)
+    view.strategy_advice()   what is left of the race: (calc.Advice, figures.Figures), None outside a race
     view.extra        what the server said besides the laps (reference.EXTRA)
     view.lap_steps    LMU's track-limits steps when this lap began
     view.reference_dist(ahead)   the reference's distance `ahead` metres from here
@@ -22,6 +23,7 @@ from client.overlays.corners import CornerTracker
 from client.overlays.reference import LOADING, READY, Reference
 from client.overlays.shared import MENU, NOT_FROM_LINE, PITS, REVERSED
 from client.overlays.stint import StintTracker
+from client.strategy.live import LiveStrategy
 
 STALE_AFTER_S = 1.0           # LMU's clock stands still this long (menu, pause, closed): the windows go away
 TRACE_M = 400.0
@@ -39,10 +41,12 @@ class View:
         self.trace: Deque[Tuple[float, float, float, float]] = deque()
         self.corners = CornerTracker()
         self.stint = StintTracker()
+        self.strategy = LiveStrategy()
         self.extra: dict = {}
         self.lap_steps = 0
         self._moved_at = -math.inf
         self._due: Dict[str, float] = {}
+        self._advice: Optional[tuple] = None
 
     # ------------------------------------------------------------------ the drawing loop feeds it
 
@@ -54,6 +58,7 @@ class View:
         self._moved_at = now
         self.corners.feed(state, self.reference, now)
         self.stint.feed(state)
+        self.strategy.feed(state)
         if before is None or state.lap_serial != before.lap_serial or state.context_serial != before.context_serial:
             self.lap_steps = state.steps
         if before is None or state.context_serial != before.context_serial:
@@ -110,6 +115,12 @@ class View:
         if reference is None or not self.comparable:
             return None
         return self.state.lap_time - reference.time_at(self.state.dist)
+
+    def strategy_advice(self) -> Optional[tuple]:
+        """Worked out at most twice a second."""
+        if self.every("strategy advice", 0.5):
+            self._advice = self.strategy.advice()
+        return self._advice
 
     def reference_dist(self, ahead: float = 0.0) -> Optional[float]:
         """None: the position is not known, or no reference."""

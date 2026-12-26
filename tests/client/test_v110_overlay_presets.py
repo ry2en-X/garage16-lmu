@@ -1,4 +1,4 @@
-"""V1.1, overlays: the three compilations (all eight overlays exist), their places, and the tab with them."""
+"""V1.1, overlays: the three compilations (all their overlays exist), their places, and the tab with them."""
 from __future__ import annotations
 
 import pytest
@@ -8,11 +8,11 @@ from client.overlays.settings import OverlaySettings
 
 
 def test_all_three_compilations_are_offered():
-    assert registry.KEYS == ("delta", "inputs", "next_corner", "biggest_loss", "track_limits", "target", "stint", "racing_line")
+    assert registry.KEYS == ("delta", "inputs", "next_corner", "biggest_loss", "track_limits", "target", "stint", "strategy", "racing_line")
     assert [p.key for p in presets.offered(registry.KEYS)] == ["qualifying", "race", "training"]
     auto = OverlaySettings(by_session=True)
     assert presets.shown_keys(auto, 6, registry.KEYS) == ("delta", "next_corner", "track_limits")
-    assert presets.shown_keys(auto, 11, registry.KEYS) == ("track_limits", "target", "stint")
+    assert presets.shown_keys(auto, 11, registry.KEYS) == ("track_limits", "target", "stint", "strategy")
     assert presets.shown_keys(auto, 1, registry.KEYS) == ("delta", "inputs", "biggest_loss")
     assert presets.shown_keys(auto, None, registry.KEYS, editing=True) == registry.KEYS[:-1], "all of them can be arranged"
     assert presets.shown_keys(OverlaySettings(shown=("stint",)), 6, registry.KEYS, editing=True) == ("stint",)
@@ -38,15 +38,15 @@ def test_the_windows_follow_the_session(tmp_path):
 
     run_window(tmp_path, PROCESS + """
         step(); save(OverlaySettings(by_session=True, source="my_best")); tell(settings_serial=1); step()
-        assert list(overlays.windows) == ["track_limits", "target", "stint"], "the made-up moment is a race"
+        assert list(overlays.windows) == ["track_limits", "target", "stint", "strategy"], "the made-up moment is a race"
         step(session=0, context_serial=4); assert list(overlays.windows) == ["delta", "inputs", "biggest_loss"]
         step(session=6, context_serial=2); assert list(overlays.windows) == ["delta", "next_corner", "track_limits"]
-        step(session=11, context_serial=3); assert list(overlays.windows) == ["track_limits", "target", "stint"]
+        step(session=11, context_serial=3); assert list(overlays.windows) == ["track_limits", "target", "stint", "strategy"]
         tell(edit=1, edit_serial=1); step(drive=False)
-        assert len(overlays.windows) == 7 and all(w.editing for w in overlays.windows.values())
+        assert len(overlays.windows) == 8 and all(w.editing for w in overlays.windows.values())
         assert all(float(w.window.attributes("-alpha")) == 1.0 for w in overlays.windows.values())
         tell(edit=0, edit_serial=2); step()
-        assert list(overlays.windows) == ["track_limits", "target", "stint"]
+        assert list(overlays.windows) == ["track_limits", "target", "stint", "strategy"]
         print("WINDOW-OK")
     """)
 

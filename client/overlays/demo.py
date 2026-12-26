@@ -11,6 +11,7 @@ from client.overlays.settings import SOURCES
 from client.overlays.shared import STATE_FIELDS, Block
 from client.overlays.stint import Lap
 from client.overlays.view import View
+from client.strategy.live import example
 
 LENGTH, STEP = 2400.0, 2.0
 CORNERS = ((420.0, 90.0, 3, 0.55), (900.0, 150.0, 5, -0.30), (1500.0, 75.0, 2, 0.75), (2050.0, 170.0, 5, 0.25))   # apex, km/h, gear, steering
@@ -69,6 +70,9 @@ class DemoView(View):
         self.stint.laps = [Lap(seconds, 3.1, 2.4) for seconds in (109.4, 108.9, 109.2, 108.8, 109.1)]
         self.corners.latest = Result(2, 0.12, -8.0, 0.0)
         self.corners.worst = Result(3, 0.31, -12.0, 0.0)
+
+    def strategy_advice(self) -> tuple:
+        return example()
 
     def every(self, name: str, seconds: float) -> bool:
         return True

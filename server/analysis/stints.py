@@ -260,8 +260,8 @@ def _pit_visits(rows: List[dict]) -> List[List[int]]:
         pit = row["pit"]
         if not pit or pit["lane_s"] <= 0:
             continue
-        if i == 0 and pit["starts_in_pits"] and not pit["ends_in_pits"] and pit["stationary_s"] < STATIONARY_STOP_S:
-            continue   # the session's first lap out of the garage: not a stop
+        if i == 0 and pit["starts_in_pits"] and not pit["ends_in_pits"]:
+            continue   # out of the garage or waiting for the start, however long (V1.2: a race start counted as a stop)
         if visits and visits[-1][-1] == i - 1 and rows[i - 1]["pit"]["ends_in_pits"] and pit["starts_in_pits"]:
             visits[-1].append(i)
         else:

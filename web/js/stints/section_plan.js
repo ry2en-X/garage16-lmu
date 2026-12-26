@@ -1,8 +1,7 @@
-// stints/section_plan.js — the forecast of the last stint and the strategy calculator.
+// stints/section_plan.js — the forecast of the last stint, and where the strategy calculator is.
 // (V1.0.3: split out of pages/stints.js.)
 
 import { ink } from "../core/theme.js";
-import { api } from "../core/api.js";
 import { el, formatLapTime } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import * as S from "./stats.js";
@@ -76,100 +75,10 @@ export function forecastSection({ data, clean }) {
   return card(t("Forecast"), parts, { id: "stint-forecast" });
 }
 
-export function strategySection({ data, clean }) {
-  const s = data.summary;
-  const box = el("div");
-  const measured = {
-    lapTime: S.median(data.laps.filter((l) => clean.has(l.id)).map((l) => l.lap_time)),
-    fuelPerLap: S.median(data.laps.filter((l) => clean.has(l.id)).map((l) => l.fuel_used_l)),
-    tank: s.fuel_capacity_l,
-    pitLaneLoss: S.measuredPitLoss(data.pit_stops),
-  };
-  const fields = [
-    ["raceLaps", t("Race length (laps)"), null, 1],
-    ["raceMinutes", t("or race length (minutes)"), null, 1],
-    ["lapTime", t("Lap time (s)"), measured.lapTime, 0.1],
-    ["fuelPerLap", t("Fuel per lap (L)"), measured.fuelPerLap, 0.01],
-    ["tank", t("Tank (L)"), measured.tank, 1],
-    ["minStops", t("Minimum pit stops"), 0, 1],
-    ["maxStintLaps", t("Max. stint (laps)"), null, 1],
-    ["maxStintMinutes", t("Max. stint (minutes)"), null, 1],
-    ["refuelRate", t("Refuelling (L/s)"), null, 0.1],
-    ["tyreChange", t("Tyre change (s)"), null, 0.5],
-    ["minStop", t("Minimum stop (s)"), null, 0.5],
-    ["pitLaneLoss", t("Pit lane loss (s)"), measured.pitLaneLoss, 0.5],
-    ["marginLaps", t("Fuel margin (laps)"), 1, 0.5],
-  ];
-  const inputs = {};
-  const grid = el("div", { class: "stint-form" });
-  for (const [key, label, value, step] of fields) {
-    const input = el("input", { type: "number", class: "input", step: String(step), min: "0", value: fin(value) ? String(Math.round(value * 1000) / 1000) : "", "aria-label": label });
-    inputs[key] = input;
-    // the pit lane loss comes from in-/out-lap times: an estimate, not a measurement
-    const tag = !fin(value) ? null : (["lapTime", "fuelPerLap", "tank"].includes(key) ? measuredTag() : key === "pitLaneLoss" ? estimateTag() : null);
-    grid.appendChild(el("label", { class: "stint-form__field" }, [el("span", {}, [label, tag ? " " : null, tag]), input]));
-  }
-  const refuel = el("input", { type: "checkbox", checked: "checked" });
-  const tyres = el("input", { type: "checkbox" });
-  grid.appendChild(el("label", { class: "stint-form__check" }, [refuel, ` ${t("Refuelling allowed")}`]));
-  grid.appendChild(el("label", { class: "stint-form__check" }, [tyres, ` ${t("Tyre change mandatory")}`]));
-  const ruleSelect = el("select", { class: "input", "aria-label": t("Rule set") }, [el("option", { value: "" }, t("— own values —"))]);
-  const result = el("div", { class: "stint-strategy" });
-  let ruleSets = [];
-  const apply = (rules) => {
-    const map = { race_laps: "raceLaps", race_minutes: "raceMinutes", min_pit_stops: "minStops", max_stint_laps: "maxStintLaps", max_stint_minutes: "maxStintMinutes",
-      refuel_l_per_s: "refuelRate", tyre_change_s: "tyreChange", min_stop_s: "minStop", pit_lane_loss_s: "pitLaneLoss", fuel_margin_laps: "marginLaps" };
-    for (const [k, field] of Object.entries(map)) if (rules[k] !== undefined && rules[k] !== null) inputs[field].value = String(rules[k]);
-    if (rules.race_laps === undefined) inputs.raceLaps.value = "";
-    if (rules.race_minutes === undefined) inputs.raceMinutes.value = "";
-    refuel.checked = rules.refuelling !== false;
-    tyres.checked = !!rules.mandatory_tyre_change;
-  };
-  ruleSelect.addEventListener("change", () => {
-    const rs = ruleSets.find((r) => String(r.id) === ruleSelect.value);
-    if (rs) apply(rs.rules);
-    calc();
-  });
-  const value = (k) => (inputs[k].value === "" ? null : Number(inputs[k].value));
-  function calc() {
-    result.innerHTML = "";
-    const res = S.strategyPlans({
-      raceLaps: value("raceLaps"), raceMinutes: value("raceMinutes"), lapTime: value("lapTime"), fuelPerLap: value("fuelPerLap"), tank: value("tank"),
-      minStops: value("minStops"), maxStintLaps: value("maxStintLaps"), maxStintMinutes: value("maxStintMinutes"), refuelling: refuel.checked,
-      refuelRate: value("refuelRate"), tyreChange: value("tyreChange"), mandatoryTyreChange: tyres.checked, minStop: value("minStop"),
-      pitLaneLoss: value("pitLaneLoss"), marginLaps: value("marginLaps"),
-    });
-    if (!res.ok) {
-      result.appendChild(note({ lap_time: t("Enter a lap time."), fuel: t("Enter the fuel per lap."), length: t("Enter the race length in laps or minutes.") }[res.reason]));
-      return;
-    }
-    result.appendChild(table([t("Stops"), t("Laps"), t("Stint lengths"), t("Fuel per stop"), t("Stop time"), t("Race time"), ""], res.plans.map((p) => ({
-      cls: p.stops === res.best ? "stint-row--best" : (p.feasible ? null : "stint-row--impossible"),
-      cells: [
-        String(p.stops), String(p.laps), p.stint_laps.join(" · "),
-        p.stops_detail.length ? p.stops_detail.map((d) => f(d.fuel_added, 1)).join(" · ") + " L" : dash,
-        p.stops_detail.length ? p.stops_detail.map((d) => f(d.total_s, 0)).join(" · ") + " s" : dash,
-        `${Math.floor(p.race_time_s / 3600)}:${String(Math.floor((p.race_time_s % 3600) / 60)).padStart(2, "0")}:${String(Math.floor(p.race_time_s % 60)).padStart(2, "0")}`,
-        p.stops === res.best ? t("fastest") : (p.feasible ? "" : ({ stint_too_long: t("stint too long"), tank: t("tank too small") })[p.why] || t("not possible")),
-      ],
-    }))));
-    result.appendChild(el("p", {}, [estimateTag(), " ", t("A plan from the numbers above: constant lap time and consumption, no safety car, no traffic. Stop time = the longest of refuelling, tyre change and minimum stop, plus the pit lane loss.")]));
-    if (fin(res.max_stint_laps)) result.appendChild(note(t("Longest possible stint: {0} laps.", [res.max_stint_laps])));
-  }
-  Object.values(inputs).forEach((i) => i.addEventListener("change", calc));
-  refuel.addEventListener("change", calc);
-  tyres.addEventListener("change", calc);
-  box.appendChild(el("div", { class: "stint-toolbar" }, [el("label", {}, [t("Rule set"), " ", ruleSelect])]));
-  box.appendChild(grid);
-  box.appendChild(result);
-  calc();
-  const fill = (res) => {
-    ruleSets = res.rule_sets || [];
-    for (const rs of ruleSets) ruleSelect.appendChild(el("option", { value: rs.id }, rs.track_name ? rs.name : `${rs.name} (${t("all tracks")})`));
-  };
-  // V1.0.5: the rule sets come with the session (include=rule_sets); an older server: ask for them
-  if (Array.isArray(data.rule_sets)) fill({ rule_sets: data.rule_sets });
-  else api.stintRuleSets(data.track_name).then(fill).catch(() => {});
-  return card(t("Strategy calculator"), [note(t("Measured values of this session are filled in; change any of them or pick an admin's rule set.")), box],
-    { id: "stint-strategy", summary: Number.isInteger(data.session_type) && (data.session_type < 10 || data.session_type > 13) ? t("practice / qualifying") : null });
+// V1.2: the calculator moved into the desktop client: it knows the running race, the virtual energy and the pit window.
+export function strategySection() {
+  return card(t("Strategy calculator"), [
+    note(t("The calculator is part of the Garage16 client from version 1.2 on (button “Strategy”). There it knows energy and fuel of the running race, works out stops, pit window and filling, and shows them over the game.")),
+    el("p", {}, [el("a", { href: "/download" }, t("Get the client"))]),
+  ], { id: "stint-strategy" });
 }

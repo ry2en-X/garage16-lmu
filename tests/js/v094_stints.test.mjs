@@ -138,27 +138,6 @@ assert.ok(temp.ok && temp.r > 0.5, JSON.stringify(temp));
 assert.equal(corr.find((c) => c.key === "track_temp").ok, false, "no variation, no number");
 assert.equal(S.stateCorrelations(LAPS.slice(0, 5), clean)[0].ok, false);
 
-// strategy calculator
-const strat = S.strategyPlans({ raceLaps: 60, lapTime: 100, fuelPerLap: 3, tank: 90, minStops: 1, refuelling: true,
-  refuelRate: 2, tyreChange: 20, pitLaneLoss: 25, marginLaps: 1 });
-assert.ok(strat.ok);
-assert.equal(strat.max_stint_laps, 29);
-const p1 = strat.plans.find((p) => p.stops === 1);
-assert.equal(p1.feasible, false, "two stints of 30 laps do not fit in 90 L");
-const p2 = strat.plans.find((p) => p.stops === 2);
-assert.ok(p2.feasible);
-assert.deepEqual(p2.stint_laps, [20, 20, 20]);
-close(p2.stops_detail[0].fuel_added, 60);           // 21 laps worth minus the 1-lap margin left
-close(p2.stops_detail[0].stationary_s, 30);          // 60 L at 2 L/s > 20 s tyres
-close(p2.stops_detail[0].total_s, 55);
-assert.equal(strat.best, 2);
-assert.ok(strat.plans.every((p) => p.estimated));
-const timed = S.strategyPlans({ raceMinutes: 60, lapTime: 100, fuelPerLap: 3, tank: 200, minStops: 0, pitLaneLoss: 30, marginLaps: 1 });
-assert.equal(timed.plans[0].laps, 36);
-assert.equal(timed.best, 0, "a timed race: no stop, most laps");
-assert.equal(S.strategyPlans({ lapTime: 100, fuelPerLap: 3 }).reason, "length");
-close(S.measuredPitLoss([{ kind: "stop", loss_s: 30 }, { kind: "stop", loss_s: 34 }, { kind: "drive_through", loss_s: 20 }]), 32);
-
 // chart helpers
 assert.deepEqual(ticks(0, 10, 5), [0, 2, 4, 6, 8, 10]);
 const svgNode = chart([{ kind: "dots", points: [[1, 90], [2, 91]] }, { kind: "line", points: [[1, 90], [2, null], [3, 92]], color: "#fff" }]);
@@ -250,16 +229,11 @@ trafficBox.dispatchEvent(new dom.window.Event("change"));
 assert.equal(root.querySelector("#stint-laps").querySelectorAll(".stint-row--filtered").length, 2, "only in- and out-lap remain filtered");
 await sleep(20);
 
-// strategy calculator: measured values are filled in, a rule set fills the rest
+// V1.2: the calculator is in the client, the page says so
 const strategy = root.querySelector("#stint-strategy");
-const lapInput = [...strategy.querySelectorAll("label")].find((l) => /Lap time \(s\)/.test(l.textContent)).querySelector("input");
-assert.ok(Math.abs(Number(lapInput.value) - 90.25) < 0.2, lapInput.value);
-const ruleSelect = strategy.querySelector("select");
-assert.equal(ruleSelect.options.length, 2);
-ruleSelect.value = "9";
-ruleSelect.dispatchEvent(new dom.window.Event("change"));
-assert.match(text(strategy), /fastest/);
-assert.ok(strategy.querySelector(".stint-tag--estimate"));
+assert.match(text(strategy), /client from version 1\.2/);
+assert.equal(strategy.querySelector("a").getAttribute("href"), "/download");
+assert.equal(strategy.querySelector("input"), null);
 
 // admin: the rule-set form leaves empty values out and sends numbers as numbers
 const { ruleSetBody } = await import("../../web/js/pages/admin_rules.js");

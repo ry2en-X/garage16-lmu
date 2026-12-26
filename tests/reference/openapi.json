@@ -16128,6 +16128,136 @@
     ]
    }
   },
+  "/api/v1/stints/averages": {
+   "get": {
+    "description": "V1.2, for the client's stint and energy calculator on a track that was not driven on that PC yet: the median lap time\nand fuel per lap of your own official laps with this car (without any: of all drivers), the tank, what the pit lane costs\n(stops in races of all drivers, without the standing), and the rule sets of the track. No virtual energy: per lap it\ndiffers by a third between races on the same track; `has_energy` only says that this car uses it.",
+    "operationId": "stint_averages_api_v1_stints_averages_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "track_name",
+      "required": true,
+      "schema": {
+       "maxLength": 200,
+       "minLength": 1,
+       "title": "Track Name",
+       "type": "string"
+      }
+     },
+     {
+      "description": "LMU's vehicle name",
+      "in": "query",
+      "name": "car_name",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "LMU's vehicle name",
+       "maxLength": 120,
+       "title": "Car Name",
+       "type": "string"
+      }
+     },
+     {
+      "description": "LMU's veh_filename, as in the upload's car_model",
+      "in": "query",
+      "name": "veh_file",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 100,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "LMU's veh_filename, as in the upload's car_model",
+       "title": "Veh File"
+      }
+     },
+     {
+      "description": "LMU's model name, as in the upload",
+      "in": "query",
+      "name": "vehicle_model",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 100,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "LMU's model name, as in the upload",
+       "title": "Vehicle Model"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Stint Averages Api V1 Stints Averages Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Stint Averages",
+    "tags": [
+     "stints"
+    ]
+   }
+  },
   "/api/v1/stints/drivers": {
    "get": {
     "description": "You and your team mates on one track (and car model): valid laps only, robust figures\n(median of the clean laps, spread, best), consumption and wear per lap (medians).",

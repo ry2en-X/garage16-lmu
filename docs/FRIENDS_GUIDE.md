@@ -231,7 +231,7 @@ Ein Auto ist sein **Modell**: Lackierung, Team und Startnummer spielen keine Rol
 - **Ansicht anpassen:** Die Seite wird zu einem **Raster**. Kacheln am Griff (⠿) verschieben, an der Ecke (◢) vergrößern, neue links aus der Auswahl holen
   (z. B. „Wirkende Kräfte“) oder auf leeren Feldern einen Kasten aufziehen. Das gilt nur in diesem Browser; **Standardlayout wiederherstellen** macht alles rückgängig.
 
-**Stint-Analyse** (Stint Analyzer): ganze Sessions mit Pace, Konstanz, Reifenabbau, Kraftstoff und Energie, Boxenstopps und Strategierechner. Was
+**Stint-Analyse** (Stint Analyzer): ganze Sessions mit Pace, Konstanz, Reifenabbau, Kraftstoff und Energie, Boxenstopps. Der Strategierechner ist ab Version 1.2 im Client (Knopf „Strategie“). Was
 berechnet und nicht gemessen ist, steht als **Schätzung** dabei. Eine Prognose gibt es erst ab etwa 8 sauberen Runden.
 
 **Theoretische Bestzeit:** Summe deiner schnellsten Abschnitte, pro Automodell und getrennt nach trocken und nass.

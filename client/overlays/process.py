@@ -154,6 +154,8 @@ class OverlayProcess:
                 self._arrange()                          # another kind of session, another compilation
             if self._context is None or self._context.serial != state.context_serial:
                 self._context = self.area.context.read()
+                if self._context is not None and self._context.serial == state.context_serial:
+                    view.strategy.know(self._context)
             if self._context is not None and self._context.serial == state.context_serial:
                 self.loader.load(self._context, in_the_pits=bool(state.hidden & PITS) and state.speed < 1.0)
         loaded = self.loader.loaded
@@ -169,7 +171,8 @@ class OverlayProcess:
                 if self.hidden or not view.in_car:
                     window.show(False)
                 else:
-                    window.draw(view if view.on_track else self._example, example=not view.on_track)
+                    real = view.on_track or (window.kind.in_pits and view.strategy_advice() is not None)
+                    window.draw(view if real else self._example, example=not real)
         self.notice.look(now)
         self.root.update()
         done = time.perf_counter()
