@@ -459,8 +459,9 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                         uploader.try_now()
                     uploader.unreachable = False
                     uploader.set_server_version(getattr(result, "server_version", None))
-                    if not result.migrated and recorder.compact != (result.telemetry_format >= COMPACT_FORMAT):
-                        recorder.compact = not recorder.compact
+                    compact = getattr(result, "telemetry_format", 1) >= COMPACT_FORMAT
+                    if not result.migrated and getattr(recorder, "compact", False) != compact:
+                        recorder.compact = compact
                         write_setting(COMPACT_SETTING, recorder.compact)      # known before the first lap of the next start
                 checked = SERVER_OFFLINE if not result.reachable else SERVER_UPDATE if result.update_required else SERVER_ONLINE
                 report(state=checked, latency_ms=result.latency_ms, checked_at=time.strftime("%H:%M"))

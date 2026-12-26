@@ -92,6 +92,16 @@ def test_the_leaderboard_shows_and_filters_the_day_it_was_driven(client):
     assert entry["driven_at"] == entry["uploaded_at"][:len(entry["driven_at"])] or entry["driven_at"] <= entry["uploaded_at"]
 
 
+def test_a_lap_without_a_clock_shows_its_upload(client):
+    me = register(client, "Clockless")
+    lap = _row(me, 90.0, track="Spa")
+    with SessionLocal() as db:
+        db.get(Lap, lap).recorded_at = 0
+        db.commit()
+    (entry,) = client.get("/api/v1/public/leaderboards/class/Spa/GT3").json()
+    assert entry["driven_at"] == entry["uploaded_at"]
+
+
 def test_a_channel_of_zeros_is_not_measured(tmp_path):
     from server.analysis.telemetry_analysis import channel_values, load_lap
 
