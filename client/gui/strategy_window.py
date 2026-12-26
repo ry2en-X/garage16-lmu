@@ -1,7 +1,7 @@
 """strategy_window.py — the window "Strategy": the stint and energy calculator (V1.2, client/strategy/).
 
-From top to bottom: what is left of the race that is being driven (only in a race), the race's rules, the figures of car and
-track with where each one comes from, and the plans. Everything takes effect at once and is saved. The window is not modal:
+On the left the race's rules and the figures of car and track with where each one comes from, on the right what is left of the
+race that is being driven (only in a race), the plans and whether saving fuel pays off. Everything takes effect at once and is saved. The window is not modal:
 it may stay open on a second screen while driving and follows by itself. No arithmetic and no wording here."""
 
 from __future__ import annotations
@@ -21,16 +21,18 @@ if TYPE_CHECKING:  # pragma: no cover
     from client.gui.app import GarageApp
 
 REFRESH_MS, TYPING_MS = 1000, 400
-BAR_WIDTH, BAR_HEIGHT = 640, 34
+BAR_WIDTH, BAR_HEIGHT = 600, 34
+NEEDED_WIDTH = 1240            # design pixels of the screen for two columns
 MINUTES, LAPS = "minutes", "laps"
 # (name in store.OWN, label, digits)
 FIGURES = (("lap_time", N_("Lap time (s)"), 1), ("energy", N_("Energy per lap (%)"), 2), ("fuel", N_("Fuel per lap (l)"), 2), ("tank", N_("Tank (l)"), 0),
-           ("lane", N_("Pit lane loss (s)"), 1), ("tyres", N_("Tyre change (s)"), 1), ("loss", N_("Slower per lap on the tyres (s)"), 2))
+           ("lane", N_("Pit lane loss (s)"), 1), ("tyre", N_("Tyre change, per tyre (s)"), 1), ("loss", N_("Slower per lap on the tyres (s)"), 2),
+           ("price", N_("Saving 1 % costs per lap (s)"), 2))
 # (name in store.Rules, label)
 RULES = (("min_stops", N_("Pit stops prescribed")), ("max_stint_minutes", N_("Longest driving time (min)")), ("least_stop", N_("Shortest stop (s)")),
-         ("tyre_sets", N_("Tyre sets")), ("tyre_life", N_("Laps per tyre set")), ("reserve", N_("Reserve per stint (laps)")))
-WHOLE = ("min_stops", "tyre_sets", "tyre_life")
-SWITCHES = (("refuelling", N_("Refuelling allowed")), ("together", N_("Tyres are changed while refuelling")), ("tyre_change", N_("A tyre change is prescribed")))
+         ("tyre_sets", N_("Tyre sets")), ("tyre_life", N_("Laps per tyre set")), ("tyres_changed", N_("Tyres per change")), ("reserve", N_("Reserve per stint (laps)")))
+WHOLE = ("min_stops", "tyre_sets", "tyre_life", "tyres_changed")
+SWITCHES = (("refuelling", N_("Refuelling allowed")), ("tyre_change", N_("A tyre change is prescribed")))
 
 
 class StrategyWindow:
@@ -56,57 +58,68 @@ class StrategyWindow:
     # ------------------------------------------------------------------ building
 
     def _build(self) -> None:
-        px = self.px
-        page = self.page = _Page(self.dialog.body, px)
-        page.frame.configure(padding=0)
-        page.frame.pack(fill="both", expand=True)
-        self.where = page.note("", "Value")
+        """What goes in on the left, what comes out on the right; on a narrow screen the results first and the fields below."""
+        px, body = self.px, self.dialog.body
+        head = _Page(body, px)
+        head.frame.configure(padding=0)
+        self.where = head.note("", "Value")
         self.combinations = ()
-        self.pick_row = page.row(t("Track and car"))
-        self.pick = ttk.Combobox(self.pick_row, state="readonly", width=56)
+        self.pick = ttk.Combobox(head.row(t("Track and car")), state="readonly", width=56)
         self.pick.bind("<<ComboboxSelected>>", lambda _e: self._picked(), add="+")
         self.pick.pack(anchor="w")
+        fields, results = _Page(body, px), _Page(body, px)
+        self._build_fields(fields)
+        self._build_results(results)
+        body.columnconfigure(1, weight=1)
+        side_by_side = self.window.winfo_screenwidth() >= px(NEEDED_WIDTH)
+        head.frame.grid(row=0, column=0, columnspan=2, sticky="ew")
+        results.frame.grid(row=1, column=1 if side_by_side else 0, sticky="new")
+        fields.frame.grid(row=1 if side_by_side else 2, column=0, sticky="nw", padx=(0, px(32) if side_by_side else 0))
 
-        self.live = ttk.Frame(page.frame)
-        self.live.grid(row=page.next_row, column=0, columnspan=2, sticky="ew", pady=(px(8), 0))
-        page.next_row += 1
-        self.live_lines = [ttk.Label(self.live, style=style) for style in ("TLabel", "Value.TLabel", "TLabel", "Muted.TLabel")]
-        for label in self.live_lines:
-            label.pack(anchor="w")
-
+    def _build_fields(self, page: _Page) -> None:
+        px, rules = self.px, self.service.rules
         page.heading(t("Race"))
-        self.rule_row = page.row(t("Rule set"))
-        self.rule_sets = ttk.Combobox(self.rule_row, state="readonly", width=40)
+        self.rule_sets = ttk.Combobox(page.row(t("Rule set")), state="readonly", width=32)
         self.rule_sets.bind("<<ComboboxSelected>>", lambda _e: self._rule_set(), add="+")
         self.rule_sets.pack(anchor="w")
         holder = page.row(t("Length"))
-        rules = self.service.rules
-        self._entry(holder, "length", 10).pack(side="left")
-        self.unit = _choice(holder, ((MINUTES, N_("minutes or hours:minutes")), (LAPS, N_("laps"))), LAPS if rules.laps else MINUTES, lambda _value: self._typed(), width=26)
+        self._entry(holder, "length", 7).pack(side="left")
+        self.unit = _choice(holder, ((MINUTES, N_("minutes or hours:minutes")), (LAPS, N_("laps"))), LAPS if rules.laps else MINUTES, lambda _value: self._typed(), width=23)
         self.unit.pack(side="left", padx=(px(8), 0))
         self._grid(page, RULES, None)
         self.switches = {}
         for name, label in SWITCHES:
             value = self.switches[name] = tk.BooleanVar(self.window, value=getattr(rules, name))
-            ttk.Checkbutton(page.row(""), text=t(label), variable=value, command=self._typed).pack(anchor="w")
-
+            box = ttk.Checkbutton(page.frame, text=t(label), variable=value, command=self._typed)
+            box.grid(row=page.next_row, column=0, columnspan=2, sticky="w", pady=px(2))
+            page.next_row += 1
         page.heading(t("Car and track"))
         self._grid(page, tuple((name, label) for name, label, _ in FIGURES), self._sources)
-        holder = page.row("")
-        self.back = button(holder, t("Back to the measured figures"), self._measured, kind="link")
-        self.back.pack(anchor="w")
-        self.ratio = page.note("")
+        self.back = button(page.frame, t("Back to the measured figures"), self._measured, kind="link")
+        self.back.grid(row=page.next_row, column=0, columnspan=2, sticky="w", pady=(px(4), 0))
+        page.next_row += 1
 
+    def _build_results(self, page: _Page) -> None:
+        px = self.px
+        self.live = ttk.Frame(page.frame)
+        self.live.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, px(12)))
+        page.next_row = 1
+        ttk.Label(self.live, text=t("Right now"), style="Heading.TLabel").pack(anchor="w")
+        ttk.Separator(self.live).pack(fill="x", pady=(0, px(4)))
+        self.live_lines = [ttk.Label(self.live, style=style) for style in ("TLabel", "Value.TLabel", "TLabel", "Muted.TLabel", "Valid.TLabel")]
+        for label in self.live_lines:
+            label.pack(anchor="w")
         page.heading(t("Plans"))
         self.problem = page.note("", "Error")
         self.bar = tk.Canvas(page.frame, width=px(BAR_WIDTH), height=px(BAR_HEIGHT), highlightthickness=0, borderwidth=0, takefocus=0,
                              background=self.theme.palette.bg)
-        self.bar.grid(row=page.next_row, column=0, columnspan=2, sticky="w", pady=(px(4), px(8)))
-        self.table = ttk.Frame(page.frame)
-        self.table.grid(row=page.next_row + 1, column=0, columnspan=2, sticky="ew")
-        page.next_row += 2
-        self.details = page.note("", "")
-        self.saving = page.note("", "Valid")
+        self.table, self.details = ttk.Frame(page.frame), ttk.Frame(page.frame)
+        for widget, gap in ((self.bar, 8), (self.table, 12), (self.details, 12)):
+            widget.grid(row=page.next_row, column=0, columnspan=2, sticky="w", pady=(0, px(gap)))
+            page.next_row += 1
+        self.saving_head = page.note("", "Valid")
+        self.saving = page.note("", "")
+        self.ratio = page.note("")
         self.about = page.note("")
 
     def _entry(self, parent, name: str, width: int) -> ttk.Entry:
@@ -216,7 +229,7 @@ class StrategyWindow:
         for name, _ in RULES:
             self._fill(name, texts.shown(getattr(rules, name), 0 if name in WHOLE else 2), everything, focus)
         values = {"lap_time": found.use.lap_time or None, "energy": found.use.energy, "fuel": found.use.fuel, "tank": found.tank, "lane": found.stop.lane,
-                  "tyres": found.stop.tyres, "loss": found.tyres.loss}
+                  "tyre": found.stop.tyre, "loss": found.tyres.loss, "price": found.price}
         for name, _, digits in FIGURES:
             self._fill(name, texts.shown(values[name], digits), everything, focus)
             self._sources[name].configure(text=t(figures_module.SOURCES[found.sources[name]]))
@@ -269,7 +282,7 @@ class StrategyWindow:
 
     def _draw_plans(self, found, result: calc.Result) -> None:
         px, palette = self.px, self.theme.palette
-        for widget in self.table.winfo_children():
+        for widget in (*self.table.winfo_children(), *self.details.winfo_children()):
             widget.destroy()
         self.bar.delete("all")
         practice = t("Energy per lap was measured in practice. In a race it may be clearly more: check it in the first laps.") \
@@ -277,27 +290,38 @@ class StrategyWindow:
         self.ratio.configure(text="\n".join(filter(None, (texts.ratio_line(found.use), practice))))
         self.problem.configure(text=t(texts.PROBLEMS[result.problem]) if result.problem else "")
         plan = next((plan for plan in result.plans if plan.stops == self._chosen), None) or next((plan for plan in result.plans if plan.best), None)
-        self.details.configure(text="\n".join(texts.service_lines(plan)) if plan is not None else "")
-        self.saving.configure(text=texts.saving_line(result.saving) if result.saving is not None else "")
+        best = next((plan for plan in result.plans if plan.best), None)
+        head, saving = texts.saving_lines(result.saving, found.use, best.stops) if result.saving is not None else ("", "")
+        self.saving_head.configure(text=head, style="Valid.TLabel" if result.saving is not None and result.saving.pays else "Muted.TLabel")
+        self.saving.configure(text=saving)
         self.about.configure(text="" if plan is None else " ".join(filter(None, (
             texts.stint_line(result), t("Calculated with even lap times, without safety car, traffic and repairs. The last filling holds one lap more, in case the leader is just ahead of the clock.")
             if found.race.timed else t("Calculated with even lap times, without safety car, traffic and repairs.")))))
         if plan is None:
             return
-        for column, title in enumerate((N_("Stops"), N_("Laps"), N_("Stints (laps)"), N_("Fill up to"), N_("Difference"))):
-            ttk.Label(self.table, text=t(title), style="Small.TLabel").grid(row=0, column=column, sticky="w", padx=(0, px(20)))
+        self._header(self.table, (N_("Stops"), N_("Laps"), N_("Stints (laps)"), N_("Fill up to"), N_("Difference")))
         for row, other in enumerate(result.plans, 1):
             cells = texts.plan_row(other)
             button(self.table, cells[0], lambda stops=other.stops: self._show(stops), kind="link").grid(row=row, column=0, sticky="w", padx=(0, px(20)))
             for column, text in enumerate(cells[1:], 1):
                 ttk.Label(self.table, text=text, style="Valid.TLabel" if other.best and column == 4 else "TLabel" if other is plan else "Muted.TLabel").grid(
                     row=row, column=column, sticky="w", padx=(0, px(20)))
+        rows = texts.service_rows(plan)
+        if rows:
+            self._header(self.details, (N_("Stop"), N_("Lap"), N_("Window"), N_("Fill up to"), N_("Tyres"), N_("Standing"), N_("In total")))
+        for row, cells in enumerate(rows, 1):
+            for column, text in enumerate(cells):
+                ttk.Label(self.details, text=text).grid(row=row, column=column, sticky="w", padx=(0, px(20)), pady=px(1))
         width, height = px(BAR_WIDTH), px(BAR_HEIGHT)
         for index, (begin, end, count) in enumerate(texts.share_of_race(plan)):
             left, right = begin * width, end * width
             self.bar.create_rectangle(left, 0, max(right - px(2), left + 1), height, width=0, fill=palette.valid_fill if index % 2 == 0 else palette.off)
             if right - left > px(26):
                 self.bar.create_text((left + right) / 2, height / 2, text=str(count), fill=palette.on_signal, font="G16BodyBold")
+
+    def _header(self, parent, titles) -> None:
+        for column, title in enumerate(titles):
+            ttk.Label(parent, text=t(title), style="Small.TLabel").grid(row=0, column=column, sticky="w", padx=(0, self.px(20)))
 
     def _show(self, stops: int) -> None:
         self._chosen = stops

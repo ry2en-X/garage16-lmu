@@ -68,13 +68,13 @@ def test_the_tab_with_compilations(tmp_path, language, theme):
             tabs = [w for w in walk(window) if isinstance(w, ttk.Notebook)][0]
             page = tabs.nametowidget(tabs.select())
             boxes = [w for w in walk(page) if isinstance(w, ttk.Checkbutton)]
-            assert len(boxes) == 8 + 2
+            assert len(boxes) == 9 + 2
             buttons = {{w["text"]: w for w in walk(page) if isinstance(w, ttk.Button)}}
             race = "Rennen" if {language!r} == "de" else "Race"
-            buttons[race].invoke(); assert overlays.settings.shown == ("stint", "target", "track_limits")
-            assert [bool(b.instate(["selected"])) for b in boxes[:8]] == [False] * 4 + [True, True, True, False]
-            boxes[8].invoke(); assert overlays.settings.by_session and all(b.instate(["disabled"]) for b in boxes[:8])
-            boxes[8].invoke(); assert not overlays.settings.by_session and not boxes[0].instate(["disabled"])
+            buttons[race].invoke(); assert overlays.settings.shown == ("strategy", "stint", "target", "track_limits")
+            assert [bool(b.instate(["selected"])) for b in boxes[:9]] == [False] * 4 + [True] * 4 + [False]
+            boxes[9].invoke(); assert overlays.settings.by_session and all(b.instate(["disabled"]) for b in boxes[:9])
+            boxes[9].invoke(); assert not overlays.settings.by_session and not boxes[0].instate(["disabled"])
             assert any(str(w["text"]).startswith(race + ": ") for w in walk(page) if isinstance(w, ttk.Label))
             app.root.update()
             for w in walk(page):

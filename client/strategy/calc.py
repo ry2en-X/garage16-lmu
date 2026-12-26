@@ -15,7 +15,9 @@ from typing import List, Optional, Tuple
 FULL = 100.0                    # % virtual energy
 EPS = 1e-6
 MORE_STOPS = 2                  # plans shown beyond the fewest stops possible
-SAVING_MAX = 0.12               # nobody saves more than this without giving up the race
+REALISTIC = 0.06                # lifting earlier saves this much over a stint; more is driving another race
+SAVING_MAX = 0.15               # above this it is not even mentioned
+SAVING_COST = 0.0015            # part of the lap time that 1 % less costs. Three real races: 0.06, 0.16 and 0.23 % (± 0.1), so on the safe side
 ENERGY_PER_S = 2.4              # %/s, only where the fuel in litres is not known
 MAX_STOPS = 200
 
@@ -34,15 +36,14 @@ class Stop:
     lane: float = 25.0                   # lost by driving through the pit lane, without standing
     base: float = 8.0                    # standing: the part that does not depend on the amount …
     rate: float = 2.2                    # … and litres per second (measured: 8 s + 22.5 l in 18.3 s … 71.8 l in 41.7 s)
-    tyres: float = 12.0                  # four tyres
-    together: bool = True                # tyres are changed while the car is refuelled
+    tyre: float = 3.0                    # per tyre, on top of the refuelling (LMU does one after the other)
+    count: int = 4                       # tyres per change
     least: float = 0.0                   # shortest stop the rules allow
 
     def standing(self, litres: float, energy: float, change: bool) -> float:
         filling = litres / self.rate if litres > EPS else energy / ENERGY_PER_S if energy > EPS else 0.0
         filling += self.base if filling > 0 else 0.0
-        tyres = self.tyres if change else 0.0
-        return max(self.least, max(filling, tyres) if self.together else filling + tyres)
+        return max(self.least, filling + (self.tyre * self.count if change else 0.0))
 
 
 @dataclass(frozen=True)
@@ -100,12 +101,29 @@ class Plan:
 
 @dataclass(frozen=True)
 class Saving:
-    """One stop less, if a lap needs no more than this."""
+    """One stop and with it a whole stint less, if a lap needs no more than this."""
     stops: int
     energy: Optional[float]
     fuel: Optional[float]
-    share: float
-    worth: Optional[float]               # seconds per lap it may cost and still pay off
+    share: float                         # so much less than now, 0..1
+    gain: float = 0.0                    # seconds the stop costs that is not made
+    price: float = 0.0                   # seconds the saving costs, all laps together (an estimate: SAVING_COST)
+    laps: int = 0                        # laps that have to be driven that way: the stints that get longer, not the whole race
+
+    bare: Optional[float] = None         # it works without saving, too: with only this much of a lap left in the car
+
+    @property
+    def realistic(self) -> bool:
+        return self.share <= REALISTIC
+
+    @property
+    def net(self) -> float:
+        """Seconds won in the end."""
+        return self.gain - self.price
+
+    @property
+    def pays(self) -> bool:
+        return self.realistic and self.net > 0
 
 
 @dataclass(frozen=True)
@@ -245,7 +263,9 @@ def _fillings(race: Race, use: Use, tank: Optional[float], stints: List[int]):
     return list(zip(energies, fuels, fuel_added, energy_added)), (start_energy, start_fuel)
 
 
-def plans(race: Race, use: Use, stop: Stop = Stop(), tank: Optional[float] = None, tyres: Tyres = Tyres()) -> Result:
+def plans(race: Race, use: Use, stop: Stop = Stop(), tank: Optional[float] = None, tyres: Tyres = Tyres(),
+          price: Optional[float] = None) -> Result:
+    """`price`: seconds per lap that 1 % less costs; None = SAVING_COST."""
     if not use.lap_time or use.lap_time <= 0:
         return Result(problem="lap_time")
     if not race.laps and not race.minutes:
@@ -271,10 +291,11 @@ def plans(race: Race, use: Use, stop: Stop = Stop(), tank: Optional[float] = Non
     least = min(found, key=lambda plan: (plan.cost, plan.stops))
     shown = tuple(Plan(**{**plan.__dict__, "behind": plan.cost - least.cost, "best": plan is least}) for plan in found)
     best = next(plan for plan in shown if plan.best)
-    return Result(shown, _saving(race, use, stop, tank, tyres, best), int(longest) if math.isfinite(longest) else 0, limit)
+    return Result(shown, _saving(race, use, stop, tank, tyres, best, price), int(longest) if math.isfinite(longest) else 0, limit)
 
 
-def _saving(race: Race, use: Use, stop: Stop, tank: Optional[float], tyres: Tyres, best: Plan) -> Optional[Saving]:
+def _saving(race: Race, use: Use, stop: Stop, tank: Optional[float], tyres: Tyres, best: Plan,
+            price: Optional[float]) -> Optional[Saving]:
     """The best plan with one stop less than the energy allows today."""
     stops = best.stops - 1
     if stops < race.min_stops or stops < 0 or not race.refuelling or (race.tyre_change and not stops):
@@ -291,8 +312,18 @@ def _saving(race: Race, use: Use, stop: Stop, tank: Optional[float], tyres: Tyre
         return None
     less = Use(use.lap_time, min(energy, use.energy) if energy else None, min(fuel, use.fuel) if fuel else use.fuel)
     plan = _plan(race, less, stop, tank, tyres, stops, stint)
-    worth = (best.cost - plan.cost) / laps if plan is not None and plan.cost < best.cost else None
-    return Saving(stops, less.energy, less.fuel, share, worth)
+    if plan is None:
+        return None
+    # only the stints that get longer than a filling lasts today have to be driven that way, the others as always
+    normal, _ = longest_stint(race, use, tank)
+    longer = [count for count in plan.stints if count > normal]
+    lasts = tank_laps(use, tank)[0]
+    price = sum(_price(use, max(1 - lasts / (count + race.reserve), 0.0), count, price) for count in longer)
+    return Saving(stops, less.energy, less.fuel, share, best.cost - plan.cost, price, sum(longer), lasts - max(longer) if longer and lasts + EPS >= max(longer) else None)
+
+
+def _price(use: Use, share: float, laps: float, price: Optional[float]) -> float:
+    return share * 100 * laps * (use.lap_time * SAVING_COST if price is None else price)
 
 
 # ---------------------------------------------------------------------- from this moment on
@@ -335,7 +366,8 @@ def _range(use: Use, energy: Optional[float], fuel: Optional[float]) -> Tuple[fl
     return min(ends) if ends else (math.inf, "")
 
 
-def advise(race: Race, use: Use, now: Now, stop: Stop = Stop(), tank: Optional[float] = None, tyres: Tyres = Tyres()) -> Optional[Advice]:
+def advise(race: Race, use: Use, now: Now, stop: Stop = Stop(), tank: Optional[float] = None, tyres: Tyres = Tyres(),
+           price: Optional[float] = None) -> Optional[Advice]:
     """What is left of the race. None when that cannot be said (no lap time, no consumption, no length)."""
     if not use.lap_time or use.lap_time <= 0 or (now.left_s is None and now.lines is None):
         return None
@@ -401,6 +433,6 @@ def advise(race: Race, use: Use, now: Now, stop: Stop = Stop(), tank: Optional[f
         less_fuel = min(now.fuel / per_lap, use.fuel) if use.fuel and now.fuel is not None else None
         share = max(1 - less_energy / use.energy if less_energy else 0.0, 1 - less_fuel / use.fuel if less_fuel else 0.0)
         if 0 < share <= SAVING_MAX:
-            gain = stop.lane + stop.base
-            saving = Saving(stops - 1, less_energy, less_fuel, share, gain / max(needed, 1))
+            way_there = to_line + needed - 1
+            saving = Saving(stops - 1, less_energy, less_fuel, share, stop.lane + stop.base, _price(use, share, way_there, price), math.ceil(way_there))
     return Advice(lines, reach_laps, limit, stops, first, last, at, energy, fuel, litres, saving=saving, empty=reach == 0)

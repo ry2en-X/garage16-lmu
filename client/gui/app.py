@@ -362,9 +362,14 @@ class GarageApp:
         self.stint_button = icon_button(row, t("Stint Analyzer"), lambda: self._on_open_analysis(None, view="stints"), "bars")
         self.last_lap_button = icon_button(row, t("Analyse last lap"), self._open_last_lap, "flag", state="disabled")
         Tooltip(self.last_lap_button, lambda: t("Available as soon as the lap is uploaded.") if self._last_lap_target() is None else "")
-        for column, widget in enumerate((self.laptime_button, self.stint_button, self.last_lap_button)):
-            row.columnconfigure(column, weight=1, uniform="actions")
-            widget.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else px(8), 0))
+        buttons = [self.laptime_button, self.stint_button, self.last_lap_button]
+        if self.strategy is not None and not self._tight:         # V1.2: two rows of two (a low screen has it in the header)
+            buttons.insert(2, icon_button(row, t("Strategy"), self.open_strategy, "page"))
+        columns = 2 if len(buttons) == 4 else 3
+        for index, widget in enumerate(buttons):
+            row.columnconfigure(index % columns, weight=1, uniform="actions")
+            widget.grid(row=index // columns, column=index % columns, sticky="ew", padx=(px(8) if index % columns else 0, 0),
+                        pady=(px(8) if index >= columns else 0, 0))
         return row
 
     def _build_footer(self, page) -> ttk.Frame:
@@ -372,8 +377,6 @@ class GarageApp:
         icon_button(footer, t("Compact view"), self.enter_compact, "compact", kind="link").pack(side="left")
         if self.overlays is not None:
             button(footer, t("Overlays (Beta)"), lambda: self.open_settings("overlays"), kind="link").pack(side="left", padx=(self.theme.px(16), 0))
-        if self.strategy is not None:
-            button(footer, t("Strategy"), self.open_strategy, kind="link").pack(side="left", padx=(self.theme.px(16), 0))
         if self._on_reconnect is not None:
             button(footer, t("Reconnect account…"), self._on_reconnect, kind="link").pack(side="right")
         return footer

@@ -44,12 +44,13 @@ def fetch(config, context: dict, get: Optional[Callable] = None) -> Optional[Web
 def apply_rule_set(rules: Rules, entry: dict) -> Rules:
     """An admin's rule set (server/laps/schemas.py RaceRules) as the driver's rules; his own figures for the car stay."""
     given, own = entry["rules"], dict(rules.own)
-    for theirs, ours in (("tyre_change_s", "tyres"), ("pit_lane_loss_s", "lane")):
-        value = number(given.get(theirs), *OWN[ours])
-        if value is not None:
-            own[ours] = value
+    lane, tyres = number(given.get("pit_lane_loss_s"), *OWN["lane"]), number(given.get("tyre_change_s"), 0, 600)
+    if lane is not None:
+        own["lane"] = lane
+    if tyres is not None:                                # the rule set says it for the whole change
+        own["tyre"] = min(tyres / rules.tyres_changed, OWN["tyre"][1])
     return rules_of({
         "minutes": given.get("race_minutes"), "laps": given.get("race_laps"), "min_stops": given.get("min_pit_stops"),
         "max_stint_minutes": given.get("max_stint_minutes"), "tyre_change": given.get("mandatory_tyre_change"), "tyre_sets": given.get("tyre_sets"),
-        "refuelling": given.get("refuelling"), "least_stop": given.get("min_stop_s"), "reserve": rules.reserve, "together": rules.together,
+        "refuelling": given.get("refuelling"), "least_stop": given.get("min_stop_s"), "reserve": rules.reserve, "tyres_changed": rules.tyres_changed,
         "tyre_life": rules.tyre_life, "own": own, "own_for": rules.own_for})

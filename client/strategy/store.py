@@ -32,7 +32,7 @@ class Rules:
     tyre_sets: Optional[int] = None
     refuelling: bool = True
     reserve: float = 0.3
-    together: bool = True
+    tyres_changed: int = 4
     least_stop: Optional[float] = None
     tyre_life: Optional[int] = None
     # the figures of figures.py, overwritten for the car and track in `own_for`
@@ -41,8 +41,9 @@ class Rules:
 
 
 LIMITS = {"minutes": (1, 2880), "laps": (1, 5000), "min_stops": (0, 100), "max_stint_minutes": (1, 2880), "tyre_sets": (1, 100), "reserve": (0, 10),
-          "least_stop": (0, 3600), "tyre_life": (1, 1000)}
-OWN = {"lap_time": (10, 1200), "energy": (0.05, 100), "fuel": (0.05, 100), "tank": (1, 500), "lane": (0, 600), "tyres": (0, 600), "loss": (0, 10)}
+          "least_stop": (0, 3600), "tyre_life": (1, 1000), "tyres_changed": (1, 4)}
+OWN = {"lap_time": (10, 1200), "energy": (0.05, 100), "fuel": (0.05, 100), "tank": (1, 500), "lane": (0, 600), "tyre": (0, 60), "loss": (0, 10),
+       "price": (0, 10)}
 
 
 def number(value, low: float, high: float) -> Optional[float]:
@@ -56,10 +57,10 @@ def rules_of(data: dict) -> Rules:
     for name, (low, high) in LIMITS.items():
         value = number(data.get(name), low, high)
         if value is not None:
-            out[name] = int(value) if name in ("laps", "min_stops", "tyre_sets", "tyre_life") else float(value)
+            out[name] = int(value) if name in ("laps", "min_stops", "tyre_sets", "tyre_life", "tyres_changed") else float(value)
         elif name in data and getattr(standard, name) is not None and data[name] is None and name == "minutes":
             out[name] = None
-    for name in ("tyre_change", "refuelling", "together"):
+    for name in ("tyre_change", "refuelling"):
         if isinstance(data.get(name), bool):
             out[name] = data[name]
     own = data.get("own")

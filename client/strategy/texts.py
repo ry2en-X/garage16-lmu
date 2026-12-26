@@ -77,23 +77,27 @@ def plan_row(plan: calc.Plan) -> Tuple[str, ...]:
     return (str(plan.stops), str(plan.laps), stint_list(plan.stints), what, t("fastest") if plan.best else f"+{plan.behind:.0f} s")
 
 
-def service_line(service: calc.Service, number: int) -> str:
-    """One stop of the chosen plan, in a sentence."""
-    window = t("lap {0}", service.lap) if service.first == service.last else t("lap {0} (possible: {1} to {2})", service.lap, service.first, service.last)
-    parts = [t("Stop {0}: {1}", number, window)]
-    level = fill(service.energy, service.fuel)
-    if level:
-        parts.append(t("fill up to {0}", level))
-    parts.append(t("new tyres") if service.change else t("keep the tyres"))
-    parts.append(t("{0} s standing, {1} s in total", f"{service.standing:.0f}", f"{service.total:.0f}"))
-    return " · ".join(parts)
+def service_row(service: calc.Service, number: int) -> Tuple[str, ...]:
+    """One stop: number, lap, window, fill up to, tyres, standing, with the pit lane."""
+    window = f"{service.first}–{service.last}" if service.first != service.last else str(service.lap)
+    return (str(number), str(service.lap), window, fill(service.energy, service.fuel) or "–", t("new") if service.change else t("keep"),
+            f"{service.standing:.0f} s", f"{service.total:.0f} s")
 
 
-def saving_line(saving: calc.Saving) -> str:
-    text = t("One stop less with at most {0} per lap ({1} % less).", used(saving.energy, saving.fuel), decimal(saving.share * 100))
-    if saving.worth is not None:
-        text += " " + t("Pays off as long as it costs less than {0} s per lap.", decimal(saving.worth, 2))
-    return text
+def saving_lines(saving: calc.Saving, use: calc.Use, stops: int) -> Tuple[str, str]:
+    """(headline, explanation) of the box "Saving fuel" under the plans."""
+    now, target = used(use.energy, use.fuel), used(saving.energy, saving.fuel)
+    need = t("Target: at most {0} per lap instead of {1} ({2} % less), only in the longer stints: {3}.", target, now, decimal(saving.share * 100), laps(saving.laps))
+    if not saving.realistic:
+        return t("Saving fuel is not realistic here"), t("One stop less would take {0} % less per lap. More than about {1} % is hardly possible over a stint.",
+                                                       decimal(saving.share * 100), f"{calc.REALISTIC * 100:.0f}")
+    sums = t("The stop costs {0} s, saving costs about {1} s.", f"{saving.gain:.0f}", f"{saving.price:.0f}")
+    if saving.bare is not None:
+        sums += " " + t("It also works without saving, but then only {0} laps are left as a reserve.", decimal(saving.bare, 2))
+    if saving.pays:
+        return t("Saving fuel pays off: one whole stint less, {0} instead of {1} stops", saving.stops, stops), \
+            " ".join((need, sums, t("In the end about {0} s faster.", f"{saving.net:.0f}")))
+    return t("One stop less is possible, but saving fuel does not pay off"), " ".join((need, sums))
 
 
 def stint_line(result: calc.Result) -> str:
@@ -103,17 +107,18 @@ def stint_line(result: calc.Result) -> str:
 # ---------------------------------------------------------------------- while driving
 
 def advice_lines(advice: calc.Advice, figures) -> Tuple[Tuple[str, str], ...]:
-    """Four lines of the overlay: (text, colour: "", "good", "warn", "bad")."""
+    """Five lines of the overlay: (text, colour: "", "good", "warn", "bad"). The last one only speaks when saving fuel pays off."""
     use = figures.use
     reach = t("Enough for {0} laps", decimal(max(math.floor(advice.range * 10) / 10, 0.0)))
     if advice.empty:
-        return ((reach, "bad"), (t("Pit now: not enough for this lap"), "bad"), ("", ""), (_per_lap(use), ""))
+        return ((reach, "bad"), (t("Pit now: not enough for this lap"), "bad"), ("", ""), (_per_lap(use), ""), ("", ""))
     left = t("{0} to go", laps(advice.lines))
     if advice.stops == 0:
         enough = advice.spare >= 0
-        end = t("Enough to the finish, {0} laps spare", decimal(advice.spare)) if enough else t("{0} laps short of the finish", decimal(-advice.spare))
+        end = t("Enough to the finish") if enough else t("Not enough to the finish")
+        rest = t("{0} laps spare", decimal(advice.spare)) if enough else t("{0} laps short", decimal(-advice.spare))
         most = t("at most {0}", used(advice.may_use, None) if advice.limit == "energy" else used(None, advice.may_use)) if advice.may_use else ""
-        return ((f"{reach} · {left}", ""), (end, "good" if enough else "bad"), ("", ""), (" · ".join(filter(None, (_per_lap(use), most))), ""))
+        return ((f"{reach} · {left}", ""), (end, "good" if enough else "bad"), (rest, ""), (" · ".join(filter(None, (_per_lap(use, advice.limit), most))), ""), ("", ""))
     if advice.last == 1:
         when, color = t("Pit at the end of this lap"), "bad"
     elif advice.first == 1:
@@ -124,12 +129,16 @@ def advice_lines(advice: calc.Advice, figures) -> Tuple[Tuple[str, str], ...]:
     filling = (t("Now: fill up to {0}", filling) if advice.at == 1 else t("Then: fill up to {0}", filling)) if filling else ""
     if advice.stops > 1:
         filling = " · ".join(filter(None, (filling, t("{0} stops to go", advice.stops))))
-    save = t("{0} saves a stop", used(advice.saving.energy, advice.saving.fuel)) if advice.saving is not None else ""
-    return ((f"{reach} · {left}", ""), (when, color), (filling, ""), (" · ".join(filter(None, (_per_lap(use), save))), ""))
+    save = ""
+    if advice.saving is not None and advice.saving.pays:
+        save = t("Save fuel: at most {0} per lap = 1 stop less, about {1} s", used(advice.saving.energy, advice.saving.fuel), f"{advice.saving.net:.0f}")
+    return ((f"{reach} · {left}", ""), (when, color), (filling, ""), (_per_lap(use), ""), (save, "good"))
 
 
-def _per_lap(use: calc.Use) -> str:
-    return t("{0} per lap", used(use.energy, use.fuel)) if use.energy or use.fuel else ""
+def _per_lap(use: calc.Use, limit: str = "energy") -> str:
+    """The consumption, in the unit of what runs out first."""
+    text = used(use.energy, use.fuel) if limit == "energy" or use.fuel is None else used(None, use.fuel)
+    return t("{0} per lap", text) if text else ""
 
 
 def ratio_line(use: calc.Use) -> str:
@@ -146,14 +155,11 @@ def lap_time(value: Optional[float]) -> str:
 STOPS_SHOWN = 8
 
 
-def service_lines(plan: calc.Plan) -> List[str]:
-    """The stops of a plan; of a long race the first ones and the last one."""
+def service_rows(plan: calc.Plan) -> List[Tuple[str, ...]]:
+    """The stops of a plan; of a long race the first ones and the last one, with a line of dots between."""
     services = plan.services
-    if len(services) <= STOPS_SHOWN:
-        return [service_line(service, number) for number, service in enumerate(services, 1)]
-    head = STOPS_SHOWN - 2
-    return [service_line(service, number) for number, service in enumerate(services[:head], 1)] + [
-        t("… {0} more stops of the same kind …", len(services) - head - 1), service_line(services[-1], len(services))]
+    rows = [service_row(service, number) for number, service in enumerate(services, 1)]
+    return rows if len(rows) <= STOPS_SHOWN else [*rows[:STOPS_SHOWN - 2], ("…",) * 7, rows[-1]]
 
 
 def shown(value: Optional[float], digits: int) -> str:

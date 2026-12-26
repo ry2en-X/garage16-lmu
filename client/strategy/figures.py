@@ -4,7 +4,8 @@
     virtual energy     the same without the website: per lap it differs too much from one race to the next
     pit lane           typed in > this race > an earlier one > the website (stops of all drivers) > a standard value
     standing           8 s + litres / 2.2, the 8 s learned from the car's own stops
-    tyres              typed in > a standard value"""
+    tyres              typed in > 3 s per tyre, added to the refuelling
+    saving             typed in > calc.SAVING_COST"""
 
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ class Figures:
     tank: Optional[float] = None
     tyres: calc.Tyres = field(default_factory=calc.Tyres)
     race: calc.Race = field(default_factory=calc.Race)
+    price: Optional[float] = None           # seconds per lap that 1 % less costs
     sources: Dict[str, str] = field(default_factory=dict)          # store.OWN's names -> SOURCES
     energy_missing: bool = False            # the car has virtual energy, but nobody knows how much a lap needs: no plan by fuel alone
 
@@ -86,20 +88,22 @@ def choose(rules: Rules, kept: Kept, tracker: Optional[SessionTracker] = None, t
     stops = list(kept.stops) + ([(stop.litres, stop.standing) for stop in tracker.stops] if tracker is not None else [])
     stop = calc.Stop(
         lane=first("lane", (median(lanes) if lanes else None, SESSION), (kept.lane, LAST_RACE), (website.lane, WEBSITE), (calc.Stop.lane, STANDARD)),
-        base=refuel_base(stops), tyres=first("tyres", (calc.Stop.tyres, STANDARD)), together=rules.together, least=rules.least_stop or 0.0)
+        base=refuel_base(stops), tyre=first("tyre", (calc.Stop.tyre, STANDARD)), count=rules.tyres_changed, least=rules.least_stop or 0.0)
     tyres = calc.Tyres(own.get("loss", 0.0), rules.tyre_life)
     found["loss"] = (tyres.loss, OWN if "loss" in own else STANDARD)
+    price = own.get("price", use.lap_time * calc.SAVING_COST if use.lap_time else None)
+    found["price"] = (price, OWN if "price" in own else STANDARD)
     size = first("tank", (tank, SESSION), (kept.tank, LAST_RACE if kept.race else LAST_PRACTICE), (website.tank, WEBSITE))
     state = tracker.state if tracker is not None else None
     has_energy = website.has_energy or any(use is not None and use.energy for use in (kept.race, kept.practice)) or \
         (state is not None and 0 < state.virtual_energy <= 1.5)
-    return Figures(use, stop, size, tyres, race_of(rules), {name: source for name, (_, source) in found.items()}, has_energy and not use.energy)
+    return Figures(use, stop, size, tyres, race_of(rules), price, {name: source for name, (_, source) in found.items()}, has_energy and not use.energy)
 
 
 def plans(figures: Figures) -> calc.Result:
     if figures.energy_missing and figures.use.lap_time:
         return calc.Result(problem="energy")
-    return calc.plans(figures.race, figures.use, figures.stop, figures.tank, figures.tyres)
+    return calc.plans(figures.race, figures.use, figures.stop, figures.tank, figures.tyres, figures.price)
 
 
 def energy_from_practice(figures: Figures, tracker: Optional[SessionTracker]) -> bool:
@@ -111,7 +115,7 @@ def energy_from_practice(figures: Figures, tracker: Optional[SessionTracker]) ->
 def advice(figures: Figures, tracker: SessionTracker) -> Optional[calc.Advice]:
     """What is left of the race that is being driven."""
     now = tracker.now(figures.use.lap_time) if tracker.race and not figures.energy_missing else None
-    return calc.advise(figures.race, figures.use, now, figures.stop, figures.tank, figures.tyres) if now is not None else None
+    return calc.advise(figures.race, figures.use, now, figures.stop, figures.tank, figures.tyres, figures.price) if now is not None else None
 
 
 def without_own(rules: Rules) -> Rules:
