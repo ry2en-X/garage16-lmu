@@ -1,24 +1,34 @@
 # Changelog
 
-## Unreleased — stint and energy calculator in the client, wrong figures corrected
+## V1.2.0 — stint and energy calculator in the client, small lap files, fixed corner numbers
 
-Not released yet, the version numbers are unchanged. No migration, no `.env` line needed.
+Server and desktop client `1.2.0` (`LATEST_CLIENT_VERSION` 1.2.0). No migration, no `.env` line needed. Update the server first: a client 1.2.0 writes the
+small lap files only for a server that says it reads them. Clients 1.1 keep working. After the start the server looks once at the laps that were put aside
+for the track edge, and learns the corner list of every layout with at least 12 official laps.
 
 - **Stint and energy calculator, new and in the desktop client** (button "Strategy"): it knows the virtual energy. Before, the calculator of the
   website went by the fuel alone and said "no stop" for one-hour races that need one, and found nothing for 6 and 24 hours. Now it works out stops,
-  pit windows, how much to fill up, when new tyres pay off and what one stop less would take. Lap time, energy, fuel, pit lane and standing time are
-  measured while driving; each figure says where it comes from and can be overwritten. Without own laps the website's averages fill in, but never the
-  energy: it differs by a third from race to race.
-- **New overlay "Strategy"** (part of the compilation "Race"): how many laps are left in the car, the pit window, the filling, what saves a stop.
+  pit windows, how much to fill up and when new tyres pay off. A tyre takes 3 s, on top of the refuelling. Lap time, energy, fuel, pit lane and standing
+  time are measured while driving; each figure says where it comes from and can be overwritten. Without own laps the website's averages fill in, but
+  never the energy: it differs by a third from race to race.
+- **Saving fuel** is named only when it is realistic (at most 6 % less) and faster in the end: a whole stint less, with the target per lap.
+- **New overlay "Strategy"** (part of the compilation "Race"): how many laps are left in the car, the pit window, the filling, a saving that pays off.
 - The website's calculator is gone; its place says where to find the new one. `GET /stints/averages` is new.
+- **Lap files are 59 % smaller** (13 real laps: 2.5 → 1.0 MB). Position, speed and all fast channels keep every sample; temperatures, pressures, wear, fuel
+  and charge are stored where they leave a straight line (0.5 °C tread, 2 °C brakes, 0.2 kPa, 0.01 l). Channels nothing reads are left out.
+  `/health` names `telemetry_format`. Laps uploaded before stay as they are.
+- **Fixed corner numbers** per layout (`server/analysis/corner_list.py`, `scripts/ops/corner_lists.py`): "corner 5" is the same place in every analysis, and a
+  spin is no corner.
+- **Exact position:** LMU's lap distance arrives by turns 2.5 and 12.5 ms late; the client takes that to and fro (0.4 m) out.
 - **Laps beyond LMU's approximate track edge count** when that is all there is and LMU itself counted them without a track-limits step. Would such a
-  lap be a best, an admin looks first, as before. Laps put aside earlier are counted once after the server has started.
+  lap be a best, an admin looks first, as before.
 - **Beside the track** LMU's lap distance jumps back by itself: such a lap is no longer "implausible", and the overlays only rest for a moment.
 - **Corrected figures:** the wheels' "Sliding" was the share that grips. Boost was shown in pascals as bar. "Regeneration" is the battery's whole
   power. Channels LMU leaves at 0 (downforce, drag, tyre forces of GT3 and LMP) are "not measured". Waiting for a race start is no pit stop.
-- **Leaderboard:** date and period go by the day a lap was driven, not uploaded (`driven_at`).
+- **Leaderboard:** date and period go by the day a lap was driven, not uploaded (`driven_at`). On a phone it is a list of cards; buttons have room for a finger.
 - After signing in with a password a shared link opens what it points to. Record messages in Discord link to the lap.
-- The client opens the files of uploaded laps once instead of every 15 seconds.
+- **Server and NAS:** an upload reads its file once, the bot's image is about 270 MB smaller, `MALLOC_ARENA_MAX=2`, backup folders are for their owner only.
+  The client opens the files of uploaded laps once instead of every 15 seconds.
 
 ## V1.1.2 — security review, deciding on waiting laps inside the analysis, new clients without a server update
 

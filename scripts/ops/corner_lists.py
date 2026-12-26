@@ -1,7 +1,10 @@
 """scripts/ops/corner_lists.py — the fixed corner numbers of the track layouts (server/analysis/corner_list.py).
 
-    docker compose exec server python -m scripts.ops.corner_lists                        what there is
-    docker compose exec server python -m scripts.ops.corner_lists --forget "<track>"     learn this one anew (the track as LMU names it)
+    python -m scripts.ops.corner_lists                        what there is
+    python -m scripts.ops.corner_lists --forget "<track>"     learn this one anew (the track as LMU names it)
+
+On the NAS inside the server container, with GARAGE16_DB_URL as in docs/ADMIN_GUIDE.md chapter 8 (without it the command
+sees an empty stand-in database).
 
 New lists are learned by the server itself once an hour."""
 

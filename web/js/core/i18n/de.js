@@ -905,7 +905,7 @@ export const DE = {
   "RPM, torque, fuel, battery, temperatures": "Drehzahl, Drehmoment, Kraftstoff, Batterie, Temperaturen",
   "Race length (laps)": "Renndauer (Runden)",
   "Race rules": "Rennregeln",
-  "Race rules for the strategy calculator in the Stint Analyzer. Drivers pick a rule set there; their measured lap time, consumption and pit loss are combined with it. Leave a value empty if the race does not prescribe it.": "Rennregeln für den Strategierechner in der Stint-Analyse. Fahrer wählen dort ein Regelwerk; ihre gemessene Rundenzeit, ihr Verbrauch und ihr Boxenverlust werden damit kombiniert. Lass einen Wert leer, wenn das Rennen ihn nicht vorschreibt.",
+  "Race rules for the strategy calculator in the desktop client. Drivers pick a rule set there; their measured lap time, consumption and pit loss are combined with it. Leave a value empty if the race does not prescribe it.": "Rennregeln für den Strategierechner im Client. Fahrer wählen dort ein Regelwerk; ihre gemessene Rundenzeit, ihr Verbrauch und ihr Boxenverlust werden damit kombiniert. Lass einen Wert leer, wenn das Rennen ihn nicht vorschreibt.",
   "Racing": "Rennen",
   "Racing lines": "Ideallinien",
   "Range": "Bereich",

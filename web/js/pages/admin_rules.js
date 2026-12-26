@@ -39,7 +39,7 @@ export function ruleSetBody(values) {
 
 export async function renderRulesTab(token) {
   const wrap = el("div");
-  wrap.appendChild(el("p", { class: "subtitle", style: "margin-top:16px;" }, t("Race rules for the strategy calculator in the Stint Analyzer. Drivers pick a rule set there; their measured lap time, consumption and pit loss are combined with it. Leave a value empty if the race does not prescribe it.")));
+  wrap.appendChild(el("p", { class: "subtitle", style: "margin-top:16px;" }, t("Race rules for the strategy calculator in the desktop client. Drivers pick a rule set there; their measured lap time, consumption and pit loss are combined with it. Leave a value empty if the race does not prescribe it.")));
   const list = el("div");
   const formSlot = el("div");
   wrap.appendChild(list);

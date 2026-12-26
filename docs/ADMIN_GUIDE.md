@@ -331,7 +331,7 @@ Browser den neuen Server. Umgekehrt laden Clients ab 1.0.6 am neuen Server norma
    sudo docker compose exec -T server sh -c 'GARAGE16_DB_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" alembic current'
    ```
    Erwartet: `"status":"ready"`, `"version":"1.1.0"` und `0031 (head)`. Ohne den Teil `GARAGE16_DB_URL=…` sieht `alembic` eine leere Ersatz-Datenbank und
-   zeigt keine Nummer. **Ab V1.1.2:** `"version":"1.1.2"` und `0032 (head)`, die Migration läuft beim Umschalten von selbst.
+   zeigt keine Nummer. **Ab V1.1.2:** `"version":"1.1.2"` und `0032 (head)`, die Migration läuft beim Umschalten von selbst. **V1.2.0:** `"version":"1.2.0"`, weiter `0032 (head)`, keine neue `.env`-Zeile; erst die NAS, dann den Client-Tag.
 6. **Backup-Aufgabe** im DSM-Aufgabenplaner auf den neuen Ordner umstellen und einmal ausführen.
 7. **Referenzzeiten:** etwa 2 Minuten nach dem Start:
    ```
