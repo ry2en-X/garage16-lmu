@@ -30,6 +30,8 @@ for the track edge, and learns the corner list of every layout with at least 12 
 - **Corrected figures:** the wheels' "Sliding" was the share that grips. Boost was shown in pascals as bar. "Regeneration" is the battery's whole
   power. Channels LMU leaves at 0 (downforce, drag, tyre forces of GT3 and LMP) are "not measured". Waiting for a race start is no pit stop.
 - **Leaderboard:** date and period go by the day a lap was driven, not uploaded (`driven_at`). On a phone it is a list of cards; buttons have room for a finger.
+- **LLM interface:** `lap_telemetry` also gives the car's world position (`pos_x`, `pos_y` = height, `pos_z`, in metres) and says whether a map drawn from
+  it is mirrored. Rows can be as close as 1 m.
 - After signing in with a password a shared link opens what it points to. Record messages in Discord link to the lap.
 - **Server and NAS:** an upload reads its file once, the bot's image is about 270 MB smaller, `MALLOC_ARENA_MAX=2`, backup folders are for their owner only.
   The client opens the files of uploaded laps once instead of every 15 seconds.

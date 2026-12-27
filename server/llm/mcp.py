@@ -70,7 +70,9 @@ def _tools() -> Dict[str, dict]:
     p_tel = dict(p_lap)
     p_tel.update({
         "channels": {"type": "array", "items": {"type": "string"},
-                     "description": "Channel keys (list_channels). Default: speed, throttle, brake, steering, gear, rpm, lat_g, long_g."},
+                     "description": "Channel keys (list_channels). Default: speed, throttle, brake, steering, gear, rpm, lat_g, long_g. "
+                                    "pos_x, pos_y (height), pos_z: the car's world position in metres, for lines and maps. "
+                                    "The answer's position.mirrored says whether to negate pos_x when drawing (x right, z up)."},
         "step_m": {"type": "number", "minimum": 1, "maximum": 20, "description": "Distance between rows in metres (1–20, default 20)."},
         "start_m": {"type": "number", "minimum": 0, "description": "Only this stretch: first metre."},
         "end_m": {"type": "number", "minimum": 0, "description": "Only this stretch: last metre."},

@@ -372,10 +372,11 @@ def clear_lap_cache() -> None:
         _lap_cache_bytes = 0
 
 
-def load_lap(path: Path, channel_keys: Sequence[str]) -> LapSeries:
-    """Reads and prepares one lap for the given catalog channel keys."""
+def load_lap(path: Path, channel_keys: Sequence[str], extra_columns: Sequence[str] = ()) -> LapSeries:
+    """Reads and prepares one lap for the given catalog channel keys. `extra_columns`: raw columns that
+    are no catalog channel (the car's height `pos_y`, asked for by the LLM interface)."""
     global _lap_cache_bytes
-    wanted = list(CALIBRATION_COLUMNS) + required_raw_columns(list(channel_keys))
+    wanted = list(CALIBRATION_COLUMNS) + required_raw_columns(list(channel_keys)) + list(extra_columns)
     try:
         stat = os.stat(path)
         key = (str(path), stat.st_size, stat.st_mtime_ns, tuple(sorted(set(wanted))))

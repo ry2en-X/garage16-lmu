@@ -26,11 +26,14 @@ from server.analysis.analysis_reference import LapContext, resolve_reference
 from server.analysis.comparison import _compute_comparison
 from server.analysis.corners import CORNER_KEYS
 from server.analysis.lap_access import _available_keys, _open_lap
+from server.analysis.racing_line import map_mirror
 from server.analysis.telemetry_analysis import (
     AnalysisError,
     channel_decimals,
     common_range,
     load_lap,
+    logical_columns,
+    resample,
 )
 from server.analysis.telemetry_channels import CATALOG, DEFAULT_CHANNELS
 from server.core.models import Driver, Lap
@@ -40,6 +43,10 @@ from server.laps.official import is_official, official_filter, validity_filter
 MAX_ROWS = 600
 DEFAULT_STEP_M = 20.0
 MAX_LIST = 100
+# The car's place in LMU's world (V1.2), as recorded: metres, y is up. Not in the catalog, because the
+# website draws them as the track map and not as a graph. Every lap of a track shares one coordinate system.
+POSITION_DECIMALS = 2
+POSITION_KEYS = {"pos_x": "World position x", "pos_y": "World position y (height)", "pos_z": "World position z"}
 REFERENCE_KINDS = {"garage16_best": "wr", "team_best": "team_best", "my_best": "my_best"}
 
 
@@ -228,7 +235,7 @@ def lap_summary(db: Session, viewer: Driver, lap_id: int) -> dict:
         for f in (validation.get("findings") or []) if isinstance(f, dict)
     ][:10]
     try:
-        channels = _available_keys(path)
+        channels = _available_keys(path) + sorted(set(POSITION_KEYS) & logical_columns(path))
     except AnalysisError:
         channels = []
     return {
@@ -242,12 +249,13 @@ def lap_summary(db: Session, viewer: Driver, lap_id: int) -> dict:
 
 
 def _parse_channels(channels) -> List[str]:
+    """The keys asked for, catalog channels and POSITION_KEYS, in their order and without repeats."""
     if channels is None or channels == "" or channels == []:
         return list(DEFAULT_CHANNELS)
     if isinstance(channels, str):
         channels = [c.strip() for c in channels.split(",")]
     keys = [str(c).strip() for c in channels if str(c).strip()]
-    unknown = [k for k in keys if k not in CATALOG]
+    unknown = [k for k in keys if k not in CATALOG and k not in POSITION_KEYS]
     if unknown:
         raise _bad_request(f"Unknown channel(s): {', '.join(unknown[:5])}. list_channels shows the keys.")
     if len(keys) > 16:
@@ -255,9 +263,9 @@ def _parse_channels(channels) -> List[str]:
     return list(dict.fromkeys(keys))
 
 
-def _load(lap_id: int, path, keys: Sequence[str]):
+def _load(lap_id: int, path, keys: Sequence[str], extra_columns: Sequence[str] = ()):
     try:
-        return load_lap(path, keys)
+        return load_lap(path, keys, extra_columns)
     except AnalysisError as exc:
         raise _bad_request(f"Lap {lap_id}: {exc}")
 
@@ -269,7 +277,9 @@ def lap_telemetry(db: Session, viewer: Driver, lap_id: int, *, channels=None, st
     The step widens by itself so the table never exceeds max_rows; ask for a stretch (start_m/end_m) to
     look closer. mode="minmax" (V1.0.4) adds <key>_min and <key>_max per row: the lowest and highest
     RAW sample (50 Hz) in that row's stretch — peaks between grid points (a damper spike, the lowest
-    ride height, a short lock-up) are not lost."""
+    ride height, a short lock-up) are not lost.
+    V1.2: pos_x, pos_y, pos_z are the car's world position. `position` then says whether a map drawn
+    with x to the right and z upwards shows the track mirrored (negate x)."""
     if mode not in ("sample", "minmax"):
         raise _bad_request("mode must be sample or minmax.")
     keys = _parse_channels(channels)
@@ -278,7 +288,9 @@ def lap_telemetry(db: Session, viewer: Driver, lap_id: int, *, channels=None, st
         raise _bad_request("step_m must be between 1 and 20 (the analysis grid's finest and coarsest step).")
     max_rows = max(20, min(int(max_rows or MAX_ROWS), MAX_ROWS))
     lap, path, name = _open_lap(db, int(lap_id), viewer)
-    series = _load(lap.id, path, keys)
+    catalog_keys = [k for k in keys if k in CATALOG]
+    position_keys = [k for k in keys if k in POSITION_KEYS]
+    series = _load(lap.id, path, catalog_keys, position_keys)
     lo, hi = float(series.dist[0]), float(series.dist[-1])
     if start_m is not None:
         lo = max(lo, float(start_m))
@@ -287,7 +299,7 @@ def lap_telemetry(db: Session, viewer: Driver, lap_id: int, *, channels=None, st
     if hi - lo < 10.0:
         raise _bad_request("The requested stretch does not overlap the lap (lap length "
                            f"{float(series.dist[-1]):.0f} m).")
-    result = _compute_comparison(series, None, lap, None, keys, lo, hi, step_m, max_rows, whole_lap=False)
+    result = _compute_comparison(series, None, lap, None, catalog_keys, lo, hi, step_m, max_rows, whole_lap=False)
     grid = result["grid"]
     count = grid["count"]
     columns = ["dist_m", "time_s"]
@@ -295,6 +307,16 @@ def lap_telemetry(db: Session, viewer: Driver, lap_id: int, *, channels=None, st
     units = {"dist_m": "m", "time_s": "s"}
     missing = []
     for key in keys:
+        if key in POSITION_KEYS:
+            values = series.raw.get(key)
+            if values is None:
+                missing.append(key)
+                continue
+            columns.append(key)
+            units[key] = "m"
+            at_grid = resample(series, values, grid["start"] + grid["step"] * np.arange(count), discrete=False)
+            data.append([_r(v, POSITION_DECIMALS) for v in at_grid])
+            continue
         channel = result["channels"].get(key)
         values = channel.get("a") if channel else None
         if values is None:
@@ -320,9 +342,16 @@ def lap_telemetry(db: Session, viewer: Driver, lap_id: int, *, channels=None, st
         "grid": {"start_m": grid["start"], "step_m": grid["step"], "rows": count},
         "units": units,
         "missing_channels": missing,
+        **({"position": _position_note(series)} if any(k in units for k in position_keys) else {}),
         "sector_ends_m": [_r(d, 0) for d in (result.get("sectors", {}).get("a") or [])],
         "csv": buf.getvalue(),
     }
+
+
+def _position_note(series) -> dict:
+    """How to draw pos_x/pos_z: the same mirror decision as the website's track map."""
+    mirrored, decided = map_mirror(series)
+    return {"mirrored": bool(mirrored), "mirror_from_data": bool(decided)}
 
 
 def _cell_extremes(series, key: str, start: float, step: float, count: int):
@@ -544,6 +573,7 @@ def _match_track(db: Session, track: str) -> str:
 def channels() -> dict:
     """Every channel key with label and unit — for lap_telemetry's `channels`."""
     rows = [[key, ch.label, ch.unit, ch.group] for key, ch in CATALOG.items()]
+    rows += [[key, label, "m", "Position"] for key, label in POSITION_KEYS.items()]
     return {"default": list(DEFAULT_CHANNELS), **_table(["key", "label", "unit", "group"], rows)}
 
 

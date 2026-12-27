@@ -12,9 +12,11 @@ from client.telemetry.channels import EXTENDED_COLUMNS
 from client.telemetry.position import USUAL_AGE_S, LapDistance
 from server.analysis import lap_file
 from server.analysis.lap_insights import COLUMNS as FIGURES
+from server.analysis.racing_line import map_mirror
 from server.analysis.telemetry_analysis import AnalysisError, channel_values, load_lap, logical_columns, read_raw
 from server.analysis.telemetry_channels import CATALOG
 from server.laps import track_limits
+from server.llm.digest import POSITION_KEYS
 from tests.helpers.v093 import clean_lap
 
 SLOW = ("temp_l_fl", "carcass_temp_fl", "engine_oil_temp", "fuel", "virtual_energy")
@@ -106,6 +108,19 @@ def test_nothing_the_server_uses_is_left_out():
     assert {name for name in EXTENDED_COLUMNS if compact_file.NOT_WRITTEN.match(name)} - left_out, "some are"
     for name, needs in lap_file.WORKED_OUT.items():
         assert not any(compact_file.NOT_WRITTEN.match(need) for need in needs), name
+
+
+def test_the_cars_place_for_the_llm_interface_is_in_both_files(tmp_path):
+    """pos_y (height) is no channel of the website: nothing but this test would notice it missing from the small file."""
+    df = recorded()
+    df["pos_y"] = 12.0 + 8.0 * np.sin(np.linspace(0, 6, len(df)))
+    df.to_parquet(tmp_path / "a.parquet")
+    compact_file.write(df, tmp_path / "b.parquet")
+    a, b = (load_lap(tmp_path / f"{name}.parquet", [], list(POSITION_KEYS)) for name in "ab")
+    assert set(POSITION_KEYS) <= logical_columns(tmp_path / "b.parquet")
+    for key in POSITION_KEYS:
+        assert np.max(np.abs(a.raw[key] - b.raw[key])) < 0.001, key
+    assert map_mirror(a) == map_mirror(b)
 
 
 def test_every_channel_of_the_analysis_is_there(tmp_path):

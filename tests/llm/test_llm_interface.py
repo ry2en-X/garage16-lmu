@@ -134,6 +134,47 @@ def test_the_data_is_the_drivers_own_and_compact(client):
     assert client.get("/api/v1/llm/tracks", headers=_bearer(key)).json()["rows"]
 
 
+def test_the_cars_position_is_offered_as_channels(client):
+    """V1.2: pos_x/pos_y/pos_z next to catalog channels, in the order asked for."""
+    me = _register(client, "Me")
+    lap = _upload(client, me, lap_time=92.0, seed=31)["lap_id"]
+    _enable(client, me)
+    h = _bearer(_key(client, me))
+    url = f"/api/v1/llm/laps/{lap}/telemetry"
+
+    listed = {r[0]: r for r in client.get("/api/v1/llm/channels", headers=h).json()["rows"]}
+    assert all(listed[k][2] == "m" for k in ("pos_x", "pos_y", "pos_z"))
+    assert {"pos_x", "pos_y", "pos_z"} <= set(client.get(f"/api/v1/llm/laps/{lap}", headers=h).json()["channels_available"])
+
+    tel = client.get(url, params={"channels": "pos_x,speed,pos_y,pos_z", "step_m": 5}, headers=h).json()
+    lines = tel["csv"].strip().splitlines()
+    assert lines[0] == "dist_m,time_s,pos_x,speed,pos_y,pos_z" and tel["missing_channels"] == []
+    assert tel["units"]["pos_y"] == "m" and set(tel["position"]) == {"mirrored", "mirror_from_data"}
+    rows = [[float(v) for v in line.split(",")] for line in lines[1:]]
+    # two neighbouring points are as far apart in the world as on the distance axis
+    steps = [((b[2] - a[2]) ** 2 + (b[5] - a[5]) ** 2) ** 0.5 for a, b in zip(rows, rows[1:])]
+    assert abs(sum(steps) / len(steps) - tel["grid"]["step_m"]) < 0.05 * tel["grid"]["step_m"]
+
+    alone = client.get(url, params={"channels": "pos_x,pos_z", "mode": "minmax"}, headers=h).json()
+    assert alone["csv"].startswith("dist_m,time_s,pos_x,pos_z\n")
+    assert "position" not in client.get(url, params={"channels": "speed"}, headers=h).json()
+
+
+def test_a_lap_without_a_height_column_says_so(client, monkeypatch):
+    me = _register(client, "Me")
+    lap = _upload(client, me, lap_time=92.0, seed=31)["lap_id"]
+    _enable(client, me)
+    from server.analysis import telemetry_analysis
+
+    read = telemetry_analysis.read_raw
+    monkeypatch.setattr(telemetry_analysis, "read_raw",
+                        lambda path, wanted, parquet: {k: v for k, v in read(path, wanted, parquet).items() if k != "pos_y"})
+    telemetry_analysis.clear_lap_cache()
+    tel = client.get(f"/api/v1/llm/laps/{lap}/telemetry", params={"channels": "pos_x,pos_y,pos_z"},
+                     headers=_bearer(_key(client, me))).json()
+    assert tel["missing_channels"] == ["pos_y"] and tel["csv"].startswith("dist_m,time_s,pos_x,pos_z\n")
+
+
 def test_another_drivers_invalid_lap_stays_hidden(client):
     me, rival = _register(client, "Me"), _register(client, "Rival")
     hidden = _upload(client, rival, lap_time=90.0, seed=32)["lap_id"]
