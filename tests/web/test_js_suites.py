@@ -212,3 +212,9 @@ def test_auto_suites(suite):
     result = _run(suite)
     assert result.returncode == 0 and marker in result.stdout, result.stdout + result.stderr
     assert "Error" not in result.stderr, result.stderr
+
+
+@needs_jsdom
+def test_v121_web_in_english():      # in German: test_auto_suites
+    result = _run("v121_web.test.mjs", "en")
+    assert "V121_WEB-OK en" in result.stdout, result.stdout + result.stderr

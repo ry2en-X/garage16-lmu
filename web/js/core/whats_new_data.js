@@ -9,6 +9,38 @@
 //   points   kind "new" | "better" | "fixed"; `window: true` = shown in the window, at most five per version
 export const WHATS_NEW = [
   {
+    version: "1.2.1",
+    date: "2026-12-30",
+    title: { en: "The fastest strategy, and room for new laps", de: "Die schnellste Strategie und Platz für neue Runden" },
+    summary: {
+      en: "The strategy calculator finds the fastest plan with real pit stop times, and you can delete laps you no longer need.",
+      de: "Der Strategierechner findet den schnellsten Plan mit echten Standzeiten, und du kannst Runden löschen, die du nicht mehr brauchst.",
+    },
+    points: [
+      { kind: "better", window: true,
+        en: "Client 1.2.1: the strategy is the fastest one possible, with full stints first and the short one last.",
+        de: "Client 1.2.1: Die Strategie ist die schnellste, die möglich ist, mit vollen Stints zuerst und dem kurzen am Schluss." },
+      { kind: "new", window: true,
+        en: "It works out when new tyres are due and shows how long each stop takes, part by part.",
+        de: "Er berechnet, wann neue Reifen fällig sind, und zeigt für jeden Stopp, woraus sich die Zeit zusammensetzt." },
+      { kind: "new", window: true,
+        en: "Account, Storage: see what your laps take up and delete the ones you no longer need.",
+        de: "Konto, Speicherplatz: Sieh, was deine Runden belegen, und lösche, was du nicht mehr brauchst." },
+      { kind: "better", window: true,
+        en: "The client tells you why laps are not uploaded, and none of them gets lost any more.",
+        de: "Der Client sagt dir, warum Runden nicht hochgeladen werden, und es geht keine mehr verloren." },
+      { kind: "fixed", window: true,
+        en: "Pages no longer mix when you click on while one is loading.",
+        de: "Seiten vermischen sich nicht mehr, wenn du beim Laden weiterklickst." },
+      { kind: "better",
+        en: "When something fails, the page says what happened and lets you try again.",
+        de: "Klappt etwas nicht, sagt die Seite, was los ist, und du kannst es noch einmal versuchen." },
+      { kind: "fixed",
+        en: "The refuelled amount in the stint analysis was too low.",
+        de: "Die getankte Menge in der Stint-Analyse war zu niedrig." },
+    ],
+  },
+  {
     version: "1.2.0",
     date: "2026-12-26",
     title: { en: "The strategy calculator is in the client", de: "Der Strategierechner ist im Client" },

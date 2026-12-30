@@ -22,6 +22,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import DataError, TimeoutError as PoolTimeout
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -38,6 +39,7 @@ from server.api.v1 import (
     legal,
     llm,
     my_laps,
+    my_storage,
     overlays,
     notes_goals,
     page_content,
@@ -57,10 +59,10 @@ from server.api.v1.teams import invitations_router, team_invitations_router
 from server.core import request_context
 from server.core.config import MIN_ADMIN_TOKEN_LENGTH, settings
 from server.core.database import Base, SessionLocal, engine
-from server.core.versioning import is_client_outdated
+from server.core.versioning import LATEST_CLIENT_VERSION, is_client_outdated
 from server.core.env import env
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 
 def _configure_logging() -> None:
@@ -139,6 +141,8 @@ async def _lifespan(_app):
 
     await run_in_threadpool(maybe_prune, True)
     await run_in_threadpool(_prune_unverified_signups)
+    from server.ops import client_releases
+
     problem = settings.frontend_url_problem()
     if problem:
         # V1.0.3.1: the links in every email start with this address
@@ -150,6 +154,11 @@ async def _lifespan(_app):
         logger.warning("GARAGE16_ADMIN_TOKEN IS TOO SHORT (%d characters, at least %d are recommended): it can be guessed. "
                        "Make a new one with  python3 -c \"import secrets; print(secrets.token_urlsafe(32))\"  , "
                        "put it into .env and run  docker compose up -d server  (a plain restart does not read .env again).", len(settings.admin_token), MIN_ADMIN_TOKEN_LENGTH)
+    if client_releases.override_problem():
+        logger.warning("GARAGE16_LATEST_CLIENT_VERSION=%r in .env is %s: this server was built with client %s, so drivers are not told about "
+                       "updates. Remove the line, then the newest release on GitHub counts, and run  docker compose up -d server .",
+                       client_releases.override(), "older than the current client" if client_releases.override_problem() == "old" else "no version",
+                       LATEST_CLIENT_VERSION)
     workers = int(env("WORKERS", "1") or 1)
     if workers > 1:
         logger.warning("GARAGE16_WORKERS=%d: rate limits and the analysis cache are per worker process "
@@ -158,7 +167,6 @@ async def _lifespan(_app):
     # background (server/ops/background.py) — the start does not wait for either
     from server.accounts import identities
     from server.ops import alerts, background
-    from server.ops import client_releases
     from server.references import ohne_speed
 
     tasks = background.BackgroundTasks() if background.enabled() else None
@@ -328,7 +336,7 @@ for _router in (
     telemetry.router, analysis.router, circuits.router, stints.router, leaderboard.router, accounts.router,
     web_sessions.router, account_data.router, teams.router, team_invitations_router, invitations_router, admin.router, drivers.router,
     legal.router, pages.router, page_content.router, llm.router, dashboard.router, notes_goals.router,
-    references.router, my_laps.router, auth_providers.router, overlays.router,
+    references.router, my_laps.router, my_storage.router, auth_providers.router, overlays.router,
 ):
     app.include_router(_router, prefix=API_V1)
 
@@ -471,6 +479,34 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> JS
     errors = [{k: v for k, v in error.items() if k not in ("input", "ctx")} for error in exc.errors()]
     return JSONResponse({"detail": jsonable_encoder(errors), "request_id": rid}, status_code=422,
                         headers={"X-Request-ID": rid} if rid else None)
+
+
+@app.exception_handler(DataError)
+@app.exception_handler(OverflowError)
+async def _value_out_of_range(request: Request, exc: Exception) -> JSONResponse:
+    """V1.2.1: a number that fits into no column (/laps/99999999999) is the caller's mistake, not the server's.
+    PostgreSQL says DataError, SQLite OverflowError."""
+    rid = _rid(request)
+    logger.warning("Value out of range [%s] %s %s: %s", rid, request.method, _path_for_log(request), type(exc).__name__, extra={"request_id": rid})
+    return JSONResponse({"detail": "A value in this request is out of range.", "request_id": rid}, status_code=422,
+                        headers={"X-Request-ID": rid} if rid else None)
+
+
+@app.exception_handler(ValueError)
+async def _null_character(request: Request, exc: ValueError) -> JSONResponse:
+    """The PostgreSQL driver refuses a text with a NUL in it. In an address BodyLimitMiddleware stops it; this is for a body."""
+    if "NUL" not in str(exc):
+        raise exc
+    return await _value_out_of_range(request, exc)
+
+
+@app.exception_handler(PoolTimeout)
+async def _no_connection(request: Request, exc: PoolTimeout) -> JSONResponse:
+    """Every connection was busy for POOL_TIMEOUT_S: overload, not a fault."""
+    rid = _rid(request)
+    logger.warning("No database connection was free [%s] %s %s", rid, request.method, _path_for_log(request), extra={"request_id": rid})
+    return JSONResponse({"detail": {"code": "BUSY", "message": "The server is busy. Please try again in a moment."}, "request_id": rid}, status_code=503,
+                        headers={"Retry-After": "15", **({"X-Request-ID": rid} if rid else {})})
 
 
 @app.exception_handler(Exception)

@@ -11,6 +11,7 @@ What is logged (`kind`):
   lap.backfilled     scripts/ops/integrity_check.py --backfill signed a lap stored before V0.9.9
   lap.resigned       scripts/ops/integrity_check.py --resign re-signed a lap with the current key
   integrity.sweep    a full integrity check ran (counts only)
+  laps.deleted       a driver deleted laps of his own (V1.2.1; the laps' numbers, not the driver)
   driver.deleted     a driver and their laps were deleted (counts only, no name)
   audit.pruned       rows older than the retention were removed (anchor for verification)
 Rejected uploads are in the upload log (server/ops/upload_log.py), not here.

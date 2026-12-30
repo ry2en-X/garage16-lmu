@@ -98,7 +98,7 @@ assert.ok(!text(document.getElementById("devicesCard")).includes("Laptop"), "the
 document.getElementById("devicesCard").querySelector('[data-device="11"]').click();
 await sleep(60);
 const cardText = text(document.getElementById("devicesCard"));
-assert.ok(cardText.includes("A backup is running"), cardText);
+assert.ok((cardText.includes("A backup is running") || cardText.includes("läuft gerade ein Backup")), cardText);
 assert.ok(!cardText.includes("[object"), cardText);
 
 // ---------------------------------------------------------------- titles of other pages

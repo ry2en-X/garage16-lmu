@@ -40,6 +40,6 @@ assert.ok(calls.every((c) => c.includes("/api/v1/circuits/cards?track_name=")));
 
 // a failing request rejects every waiting layout (they can retry when they scroll into view again)
 globalThis.fetch = async () => ({ ok: false, status: 500, statusText: "boom", json: async () => ({ detail: "boom" }) });
-await assert.rejects(createCardLoader(1).load("Track 1"), /boom/);
+await assert.rejects(createCardLoader(1).load("Track 1"), /Something went wrong on the server/);
 
 console.log("V105_CIRCUIT_CARDS-OK");

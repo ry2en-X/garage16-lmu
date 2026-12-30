@@ -148,7 +148,7 @@ function fakeWindow() {
 store.signOut();
 await import("../../web/js/main.js");
 await sleep(150);
-const app = document.getElementById("app");
+const { app } = await import("./live_app.mjs");
 const cards = [...app.querySelectorAll(".download-card")];
 assert.deepEqual(cards.map((c) => c.dataset.edition), ["standard", "analysis"], "two editions, side by side");
 assert.ok(app.querySelector(".download-grid"), "in one grid row (stacks on phones)");

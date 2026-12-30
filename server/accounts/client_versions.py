@@ -25,6 +25,7 @@ from server.core.config import settings
 from server.core.database import SessionLocal
 from server.core.models import DeviceToken, Driver, Lap, UploadEvent
 from server.core.versioning import parse_version
+from server.ops import client_releases
 
 logger = logging.getLogger("garage16.client_versions")
 
@@ -190,6 +191,8 @@ def lockout_summary(db) -> dict:
     known = [min(parse_version(x) for x in found) for found in (known_versions(v) for v in versions.values()) if found]
     return {
         "latest_client_version": latest,
+        "latest_client_source": client_releases.source(),
+        "latest_client_problem": client_releases.override_problem(),
         "min_client_version": minimum,
         "drivers_total": int(total),
         "drivers_known": len(known),

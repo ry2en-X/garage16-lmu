@@ -104,8 +104,8 @@ function go(a, b, extra) {
 
 // For automatic redirects (quick / ref): replace the history entry, so "back" does not
 // land on the redirecting address again and bounce forward.
-function redirect(a, b, extra) {
-  navigate(analysisLink(a, b, extra), { replace: true });
+function redirect(from, a, b, extra) {
+  navigate(analysisLink(a, b, extra), { replace: true, from });
 }
 
 // ----------------------------------------------------------------------------
@@ -266,7 +266,7 @@ function quickStartCard() {
       actions.innerHTML = "";
       try {
         const res = await api.analysisQuick({ mode });
-        if (res.found) return redirect(res.lap_a.id, res.lap_b.id, res.already_best ? { note: `already_best_${mode}` } : {});
+        if (res.found) return redirect(status, res.lap_a.id, res.lap_b.id, res.already_best ? { note: `already_best_${mode}` } : {});
         status.className = "quick__status quick__status--error";
         status.textContent = quickMessage(mode, res);
         // a way on: look at that lap alone (then "Compare lap" offers the other references)
@@ -290,7 +290,7 @@ async function runQuick(container, mode, { track, carModel, scope }) {
   try {
     const res = await api.analysisQuick({ mode, track, carModel, scope: scope || undefined });
     if (res.found) {
-      redirect(res.lap_a.id, res.lap_b.id, res.already_best ? { note: `already_best_${mode}` } : {});
+      redirect(container, res.lap_a.id, res.lap_b.id, res.already_best ? { note: `already_best_${mode}` } : {});
       return;
     }
     status.className = "notice notice--error";
@@ -311,7 +311,7 @@ async function runReference(container, lapId, kind) {
   try {
     const res = await api.analysisReference({ kind, lapId });
     if (res.found && res.lap) {
-      redirect(lapId, res.lap.id, res.already_best ? { note: `already_best_${kind}` } : {});
+      redirect(container, lapId, res.lap.id, res.already_best ? { note: `already_best_${kind}` } : {});
       return;
     }
     status.className = "notice notice--error";
@@ -486,7 +486,7 @@ function renderResult(container, baseData, catalog, ids, env) {
   container.appendChild(referenceControl({ lapA: baseData.laps.a, lapB: baseData.laps.b, onCompare: (id) => go(ids.a, id, keep()) }));   // V1.1
   const adminNote = reviewNote(baseData.laps.a);
   if (adminNote) container.appendChild(adminNote);
-  setTitle(`${trackLabel(baseData.laps.a.track_name)} · ${t("LapTime Analyzer")}`);
+  setTitle(`${trackLabel(baseData.laps.a.track_name)} · ${t("LapTime Analyzer")}`, container);
   // The extra laps, each with its colour, line style and a way to remove it
   if (extraIds.length) {
     container.appendChild(el("div", { class: "analysis-extra-laps" }, (baseData.extra_sides || []).map((side, i) => {

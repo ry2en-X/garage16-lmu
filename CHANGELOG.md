@@ -1,5 +1,32 @@
 # Changelog
 
+## V1.2.1 — the fastest strategy, storage you can manage, a server that stays up under load
+
+Server and desktop client `1.2.1` (`LATEST_CLIENT_VERSION` 1.2.1). No migration, no `.env` line needed. If `.env` still holds
+`GARAGE16_LATEST_CLIENT_VERSION`, remove it: the server looks for new clients by itself. After the start the figures of all laps are computed once more in
+the background (the refuelled amounts were too low). Update the server first, then release the client.
+
+- **Strategy calculator (client):** the plan is now the fastest one the car, the tyres and the rules allow, checked against trying out every plan. A stop is
+  the pit lane, refuelling, tyres and a prescribed minimum, each shown by itself; refuelling goes by the virtual energy (2.4 % per second, measured at eight
+  real stops), or by the driver's own stop in a car without. Full stints first, the short one last. When to change tyres is worked out from the wear of the
+  most worn tyre ("Tread at the end", 20 %); "Laps per tyre set" typed in wins. "Shortest stop" is now called "Rules: stand at least". The overlay uses the
+  same calculation and shows the parts of the next stop. Model, inputs and limits: `docs/STRATEGY.md`.
+- **Storage:** Account → Storage shows what a driver's laps take up, by kind and by track and car, warns from 80 % on, and deletes laps for good after
+  showing exactly how many. Bests, reference laps and laps waiting for review stay. `GET /accounts/me/storage`, `POST …/preview` and `POST …/delete` are new.
+- **Uploads (client):** an answer that is not about the one lap (a locked account, a page of a proxy, a full storage) no longer empties the queue: the laps
+  stay and the window says why nothing is uploaded. Laps an older client gave up for such a reason are sent again by themselves; Settings has a button for the
+  others. After a refused sign-in the client waits instead of asking every 15 seconds.
+- **Server under load:** a request waits for a free database connection before it occupies a worker. 90 people at once: from 3 to 186 requests per second,
+  no more standstill (`GARAGE16_DB_POOL_SIZE` 10, `GARAGE16_DB_MAX_OVERFLOW` 35 are the new defaults). The start and the consistency check read laps in blocks:
+  a few MB instead of some GB of memory with 100,000 laps. Start page, circuits and profile no longer number every lap.
+- **Refuelled amount:** LMU raises the level by about 0.04 l per sample, which used to count as noise. 68.7 of 82 l were counted, in an LMP2 nothing.
+- **Website:** choosing another page while one still loads no longer mixes the two. Errors say what happened in the visitor's language, with a button to try
+  again. A lap that no longer counts leaves the "recent activity" of a public profile.
+- **Client versions:** the server log and Admin → Drivers say where the newest version comes from and warn about an old one in `.env`.
+- **Admin → Operations** shows whether the last fetch of the reference times worked.
+- A number that is too large or a character that is not allowed in an address is answered with 422 instead of 500.
+- The Cloudflare Pages workflow uses `wrangler-action` v4. The translation check reads `core/api.js` again.
+
 ## V1.2.0 — stint and energy calculator in the client, small lap files, fixed corner numbers
 
 Server and desktop client `1.2.0` (`LATEST_CLIENT_VERSION` 1.2.0). No migration, no `.env` line needed. Update the server first: a client 1.2.0 writes the

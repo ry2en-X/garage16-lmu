@@ -1,6 +1,7 @@
 // pages/driver.js — public driver profile. No auth required,
 // linked to from leaderboard rows and team member lists (§5).
 
+import { loadError } from "../core/load_error.js";
 import { api } from "../core/api.js";
 import { renderActivityList } from "../core/activity.js";
 import { el, formatLapTime, formatDate, recordTypeLabel, roleLabel } from "../core/format.js";
@@ -21,7 +22,7 @@ export async function renderDriverProfile(container, driverId) {
     // V1.0.5 WP-E: profile, records and the progress overview in ONE request (before: profile, then progress)
     [profile] = await Promise.all([api.driverProfile(driverId, "progress"), loadTrackNames()]);
   } catch (err) {
-    container.appendChild(el("div", { class: "notice notice--error" }, err.message));
+    container.appendChild(loadError(err));
     return;
   }
 
@@ -30,7 +31,7 @@ export async function renderDriverProfile(container, driverId) {
     copyLinkButton(() => link.driver(profile.driver_id || driverId, profile.display_name)),   // V1.0.2
   ]));
   container.appendChild(el("p", { class: "subtitle" }, t("Garage16 Driver")));
-  setTitle(profile.display_name);
+  setTitle(profile.display_name, container);
 
   // --- Statistics ---
   // V1.0.5 WP-E: "Laps" was the number of OFFICIAL laps — the API shows all uploaded ones. Say which is which.

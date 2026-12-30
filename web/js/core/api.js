@@ -44,6 +44,21 @@ class ApiError extends Error {
   }
 }
 
+// V1.2.1: what went wrong on the server's side, in the visitor's words. The server's own texts for these are English
+// and for its operator, a gateway in between only says "Bad Gateway". null: the server's text says it better.
+function failureText(status, code, requestId) {
+  if (code === "MAINTENANCE") return t("A backup is running on the server. Please try again in a few minutes.");
+  if (code === "BUSY") return t("The server is busy right now. Please try again in a moment.");
+  if (status === 429) return t("Too many requests in a short time. Please wait a moment and try again.");
+  if (code) return null;
+  if (status === 502 || status === 503 || status === 504 || status >= 520) return t("The server is not available right now. Please try again in a few minutes.");
+  if (status >= 500) {
+    return requestId ? t("Something went wrong on the server. Please try again. If it stays like this, tell the admin this number: {0}", [requestId])
+      : t("Something went wrong on the server. Please try again.");
+  }
+  return null;
+}
+
 function queryString(params) {
   const qs = new URLSearchParams();
   for (const [key, value] of Object.entries(params || {})) {
@@ -158,10 +173,8 @@ async function send(path, { method = "GET", params, body, auth = false, adminTok
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
-    throw new ApiError(
-      t("Could not reach the backend at {0}. Is it running, and is CORS enabled? ({1})", [API_BASE_URL, err.message]),
-      0
-    );
+    console.warn(`Garage16: no answer from ${API_BASE_URL || "this site"} (${err.message})`);      // for whoever runs the server
+    throw new ApiError(t("The server cannot be reached. Please check your connection and try again."), 0);
   }
 
   // A wrong password is a 401, too, and ends no session. ownUnauthorized: true = no 401 of this request is about the
@@ -176,12 +189,15 @@ async function send(path, { method = "GET", params, body, auth = false, adminTok
   }
 
   if (!res.ok) {
-    let detail = res.statusText;
+    let detail = "";
     let extra = {};
+    let requestId = (res.headers && res.headers.get && res.headers.get("X-Request-ID")) || "";
     try {
       const data = answer || await res.json();
       detail = data.detail || detail;
-      extra = { code: typeof data.code === "string" ? data.code : null, lapId: data.lap_id };
+      requestId = data.request_id || requestId;
+      if (!data.code && detail && typeof detail.code === "string") extra.code = detail.code;
+      extra = { code: typeof data.code === "string" ? data.code : extra.code || null, lapId: data.lap_id };
       // FastAPI's validation errors are a list of {msg, ...}
       if (Array.isArray(detail)) detail = detail.map((d) => (d && d.msg) || String(d)).join("; ");
       // Some answers are {code, message} (maintenance, desktop sign-in rules)
@@ -189,7 +205,7 @@ async function send(path, { method = "GET", params, body, auth = false, adminTok
     } catch {
       /* body wasn't JSON */
     }
-    throw new ApiError(telemetryErrorText(extra.code) || detail, res.status, extra);
+    throw new ApiError(telemetryErrorText(extra.code) || failureText(res.status, extra.code, requestId) || detail || t("The request failed (error {0}).", [res.status]), res.status, extra);
   }
 
   if (res.status === 204) return null;

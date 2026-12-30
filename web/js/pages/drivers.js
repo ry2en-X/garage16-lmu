@@ -69,7 +69,7 @@ export async function renderDrivers(container) {
   const live = liveSearch(input, (text, isCurrent) => {
     // one letter: not a search yet, the list of the last drivers stays
     const q = text.length >= MIN_LETTERS ? text : "";
-    setAddress(link.page("drivers", { q }));
+    setAddress(link.page("drivers", { q }), container);
     return load(q, 0, isCurrent);
   });
   input.addEventListener("keydown", (event) => {

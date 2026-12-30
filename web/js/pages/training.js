@@ -6,6 +6,7 @@
 // point opens the lap analysis of that session's best lap. One request: GET /training/history.
 //
 // Address: /training/<track>[/<car model>][?driver=<id>] (core/link.js link.training()).
+import { loadError } from "../core/load_error.js";
 import { ink } from "../core/theme.js";
 import { el, formatLapTime } from "../core/format.js";
 import { locale, t, tp } from "../core/i18n.js";
@@ -214,7 +215,7 @@ async function load(container, trackName, carModel, driverId, combosOrPromise) {
     [history, , combos] = await Promise.all([trainingApi.history({ trackName, carModel, driverId }), loadTrackNames().catch(() => null), combosOrPromise]);
   } catch (err) {
     container.innerHTML = "";
-    container.appendChild(el("div", { class: "notice notice--error" }, err.message));
+    container.appendChild(loadError(err));
     return;
   }
   drawHistory(container, history, combos);

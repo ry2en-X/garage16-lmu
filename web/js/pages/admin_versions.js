@@ -47,6 +47,14 @@ export function driverVersionLines(d) {
   return lines;
 }
 
+// V1.2.1: where the newest version comes from, and a line in .env that keeps it old
+function latestSource(s) {
+  if (s.latest_client_problem === "old") return el("div", { class: "notice notice--error" }, t("GARAGE16_LATEST_CLIENT_VERSION in .env names {0}, an older client than this server knows. Drivers are not told about updates. Remove the line and restart the server.", [s.latest_client_version]));
+  if (s.latest_client_problem) return el("div", { class: "notice notice--error" }, t("GARAGE16_LATEST_CLIENT_VERSION in .env is not a version. Remove the line and restart the server."));
+  const from = { setting: t("set in .env"), github: t("newest release on GitHub"), server: t("built into this server") }[s.latest_client_source];
+  return from ? el("div", {}, t("Latest version {0}: {1}.", [s.latest_client_version, from])) : null;      // an older server does not say
+}
+
 // "Who would be locked out?" — counts only drivers with a known version; unknown ones are named apart.
 export function lockoutSummary(s) {
   if (!s) return null;
@@ -54,6 +62,7 @@ export function lockoutSummary(s) {
     el("div", {}, t("Raising the minimum version locks out drivers whose last upload used an older client (only drivers with a known version are counted).")),
     el("div", {}, t("Current minimum {0}: {1} driver(s) locked out.", [s.min_client_version, s.locked_out_by_current_minimum])),
     el("div", {}, t("Latest version {0} as minimum: {1} driver(s) locked out.", [s.latest_client_version, s.locked_out_by_latest_as_minimum])),
+    latestSource(s),
     el("div", {}, t("Version unknown: {0} of {1} driver(s).", [s.drivers_unknown, s.drivers_total])),
   ]);
 }

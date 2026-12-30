@@ -11,7 +11,7 @@ that someone who has never seen the project can run, change and repair it.
  │ Le Mans Ultimate          │                  │  caddy (reverse proxy; web/ only without Pages)      │
  │   shared memory           │                  │     │  X-Forwarded-For rewritten / appended          │
  │        │ 60 Hz            │   HTTPS          │     ▼                                                │
- │ Desktop client (1.2.0)    │ ───────────────▶ │  server (FastAPI, uvicorn, 1 worker)                 │
+ │ Desktop client (1.2.1)    │ ───────────────▶ │  server (FastAPI, uvicorn, 1 worker)                 │
  │  reader → recorder →      │  upload: signed  │     │ SQL                  │ files                   │
  │  lap file (parquet) →     │  envelope + file │     ▼                      ▼                         │
  │  uploader (retries)       │                  │  db (PostgreSQL 16)    telemetry_data volume         │
@@ -29,7 +29,7 @@ that someone who has never seen the project can run, change and repair it.
 | Server (`server/`) | authenticate, verify the upload signature, validate the lap (plausibility, track limits), store file + row atomically, compute records, serve the analysis | trust client-supplied paths, names or headers without checking |
 | Web frontend (`web/`) | the pages; every analysis is computed by the server, the browser only draws and filters | hold data the server does not have |
 | Pages function (`web/functions/_middleware.js`) | on Cloudflare Pages: pass `/api/*` and the old API paths to the NAS with the visitor's address, fill each page's title for link previews | cache anything private |
-| Strategy (`client/strategy/`, V1.2) | the stint and energy calculator: counts in the telemetry loop, files and requests in a thread of its own; window and overlay read it |
+| Strategy (`client/strategy/`, V1.2) | the stint and energy calculator: counts in the telemetry loop, files and requests in a thread of its own; window and overlay read it. What it computes, with which inputs and limits: [`STRATEGY.md`](STRATEGY.md) |
 | Overlays (`client/overlays/`, V1.1, Beta) | a process of their own that draws windows over the game from a shared memory area the recorder writes; loads reference laps at the start of a session and keeps them on the PC | read LMU; hold up or take down the recording |
 | Discord bot (`discord_bot/`) | announce new records, answer slash commands, link accounts and channels | read passwords, tokens or emails (V1.0.9: with its own database role it cannot, `server/ops/bot_role.py`) |
 | Caddy (`docker/Caddyfile`) | TLS, compression, forward the API (and the old API paths), set the forwarding header; static files and page titles only when the NAS serves the website | — |

@@ -76,7 +76,7 @@ globalThis.fetch = async (url) => {
 const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const { store } = await import("../../web/js/core/state.js");
 store.setSession({ driverId: 1, displayName: "Me", viaCookie: true });
-const app = document.getElementById("app");
+const { app } = await import("./live_app.mjs");
 const text = (n) => n.textContent.replace(/\s+/g, " ");
 
 // ---------------------------------------------------------------- record feed: one row per lap
@@ -141,7 +141,7 @@ assert.equal(app.querySelector("#accountAdvanced").open, false, "desktop-client 
 assert.ok(app.querySelector("#accountAdvanced").textContent.includes("Desktop Client Credentials"));
 assert.ok(app.querySelector("#accountData").textContent.includes("Data and privacy"));
 // V1.0.9: five sections in a fixed order; the credentials are folded inside "My PCs"
-assert.deepEqual([...app.querySelectorAll(".account > section")].map((n) => n.id), ["accountProfile", "accountPcs", "accountConnections", "accountSecurity", "accountData"], top.join(","));
+assert.deepEqual([...app.querySelectorAll(".account > section")].map((n) => n.id), ["accountProfile", "accountPcs", "accountConnections", "accountSecurity", "accountStorage", "accountData"], top.join(","));
 assert.ok(app.querySelector("#accountPcs #accountAdvanced"));
 
 // ---------------------------------------------------------------- lap picker: per track, best marked

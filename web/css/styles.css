@@ -805,7 +805,7 @@ button.delta-fact { cursor: pointer; }
    width, tables scroll inside themselves, and rows of a card wrap instead of overflowing. */
 .panel { min-width: 0; }
 @media (max-width: 860px) {
-  .panel table { display: block; max-width: 100%; overflow-x: auto; }
+  .panel table:not(.storage-table) { display: block; max-width: 100%; overflow-x: auto; }
   .card-row { flex-wrap: wrap; gap: 4px 12px; }
   .card-row > * { min-width: 0; overflow-wrap: anywhere; }
   .inline-form { flex-wrap: wrap; }
@@ -1584,6 +1584,17 @@ select.input, .training-pick select, .driver-progress__pick select, .board-filte
 .account-section > details.fold > .card { padding-top: 8px; }
 .account-section, .account-section details.fold, #devicesCard, #llmCard, #verifyBanner { scroll-margin-top: 16px; }
 .account-hint { margin: 0 0 12px; }
+/* V1.2.1: storage */
+.storage-line { margin: 0 0 8px; font-size: 16px; }
+.storage-bar { height: 8px; margin-bottom: 16px; background: var(--hairline); }
+.storage-bar span { display: block; height: 100%; background: var(--text-muted); }
+.storage-table { width: 100%; margin: 8px 0 0; border-collapse: collapse; font-size: 14px; }
+.storage-table th { padding: 8px 0; text-align: left; font-weight: 500; font-size: 13px; color: var(--text-muted); }
+.storage-table td { padding: 8px 0; border-top: 1px solid var(--hairline); vertical-align: top; }
+.storage-table .storage-table__number { padding-left: 16px; text-align: right; white-space: nowrap; }
+.storage-free { margin-top: 28px !important; }
+.storage-form__what { border: 0; margin: 0 0 12px; padding: 0; }
+.storage-form__what legend { padding: 0; font-size: 14px; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .account-setup { display: inline-block; margin-top: 12px; }
 .account-signout-all { margin-top: 16px; }

@@ -31,9 +31,30 @@ _TAG = re.compile(r"client-v(\d{1,4}(?:\.\d{1,4}){1,3})")
 _REPO = re.compile(r"[\w.-]+/[\w.-]+")
 
 
+def override() -> str:
+    return (env("LATEST_CLIENT_VERSION") or "").strip()
+
+
 def enabled() -> bool:
-    return (env("CLIENT_RELEASES", "1").strip() != "0" and not (env("LATEST_CLIENT_VERSION") or "").strip()
-            and bool(_REPO.fullmatch(_github_repo())))
+    return env("CLIENT_RELEASES", "1").strip() != "0" and not override() and bool(_REPO.fullmatch(_github_repo()))
+
+
+def source() -> str:
+    """V1.2.1: where the version the server names comes from: "setting" (.env), "github" or "server" (built in)."""
+    if override():
+        return "setting"
+    return "server" if settings.latest_client_version == LATEST_CLIENT_VERSION else "github"
+
+
+def override_problem() -> Optional[str]:
+    """V1.2.1: "old" when .env names an older client than this server was built with (a line that was forgotten: nobody
+    hears of updates any more), "unreadable" when it is no version. The setting still wins, it is only no longer silent."""
+    value = override()
+    if not value:
+        return None
+    if not _TAG.fullmatch(f"client-v{value}"):
+        return "unreadable"
+    return "old" if parse_version(value) < parse_version(LATEST_CLIENT_VERSION) else None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

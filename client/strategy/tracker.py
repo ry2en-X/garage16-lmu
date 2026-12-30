@@ -11,7 +11,7 @@ What was filled in is the level afterwards minus the lowest one before (V1.2.1).
 whatever is smaller than the noise limit: LMU fills about 0.04 l per frame.
 
 Tyres (V1.2.1): LMU gives the tread left of each tyre. The wear of a lap is the median of the clean laps on the set, per tyre; the
-newest laps count when they wear more. Eleven stints of real races wore evenly from 100 % down to 48 % (docs/LMU_VERIFICATION_PROTOCOL.md (u))."""
+newest laps count when they wear more. Eleven stints of real races wore evenly from 100 % down to 48 % (docs/LMU_VERIFICATION_PROTOCOL.md (y))."""
 
 from __future__ import annotations
 

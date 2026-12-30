@@ -471,9 +471,37 @@ richtigen Runde, „getankt“ und „neue Reifen“ wie gefahren, Verkehrsrunde
 
 ---
 
+## (x) V1.2.1 — Tanken: wie lange das Auto steht
+
+**Gemessen (Runden vom Dezember 2026, Füllstand davor und danach, Zeit mit Tempo 0):**
+
+| Auto, Strecke | Energie nachgefüllt | Kraftstoff | Standzeit | Reifen | Energie je Sekunde Tanken |
+|---|---|---|---|---|---|
+| BMW M Hybrid, Le Mans | 95,7 % | 85,4 l | 40,5 s | 0 | 2,36 %/s |
+| BMW M Hybrid, Le Mans | 99,0 % | 86,1 l | 41,7 s | 0 | 2,37 %/s |
+| BMW M Hybrid, Le Mans | 99,1 % | 86,0 l | 40,4 s | 0 | 2,45 %/s |
+| Porsche 963, Paul Ricard | 43,9 % | 26,9 l | 18,3 s | 0 | 2,40 %/s |
+| Porsche 963, Paul Ricard | 45,0 % | 27,7 l | 18,8 s | 0 | 2,39 %/s |
+| Porsche 963, Paul Ricard | 41,3 % | 24,5 l | 17,3 s | 0 | 2,39 %/s |
+| BMW M Hybrid, Indianapolis | 98,8 % | 81,9 l | 52,4 s | 4 | 2,44 %/s ohne 12 s für die Reifen |
+| BMW M Hybrid, Indianapolis | 99,3 % | 81,0 l | 53,2 s | 4 | 2,41 %/s ohne 12 s für die Reifen |
+
+**Ergebnis:** Bei Autos mit virtueller Energie bestimmt die Energie die Zeit, rund 2,4 % je Sekunde, ohne festen Anteil. Reifen kommen mit 3 s je
+Reifen dazu (nacheinander, nicht gleichzeitig). LMU hebt den Füllstand um etwa 0,04 l je Messpunkt.
+**Offen:** Autos ohne virtuelle Energie (LMP2, LMP3): bisher kein brauchbarer Stopp. Der Client misst ihn beim ersten eigenen Stopp, bis dahin nennt der
+Rechner keine Tankzeit. Weniger als vier Reifen und Reparaturen sind nicht gemessen.
+
+## (y) V1.2.1 — Reifen: nutzen sie sich gleichmäßig ab?
+
+**Gemessen:** elf Stints aus echten Rennen, Restprofil des am stärksten abgenutzten Reifens von 100 % bis 48 %. Der Verschleiß je Runde schwankt über einen
+Stint um weniger als 10 %, eine Gerade passt. Beispiel Indianapolis, Hard, vorn links: rund 0,72 % je Runde.
+**Offen:** Unter 48 % gibt es keine Daten. Dass die Gerade bis 20 % weitergeht, ist eine Annahme. Mischungen werden nicht unterschieden.
+
+---
+
 ## Nach Abschluss aller Punkte
 
-Trage die Ergebnisse hier oder in einem Issue nach: für jeden Punkt (a)–(w)
+Trage die Ergebnisse hier oder in einem Issue nach: für jeden Punkt (a)–(y)
 „bestätigt wie erwartet" / „Abweichung gefunden: ..." mit einem Verweis auf
 die zugehörige CSV/Logdatei. Nur bestätigte Abweichungen rechtfertigen
 Codeänderungen — nicht auf Verdacht ändern.

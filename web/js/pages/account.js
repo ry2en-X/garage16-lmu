@@ -1,6 +1,6 @@
 // pages/account.js — signed-out: registration/restore form (auth.js).
 // signed-in (V1.0.9): a short overview (email confirmed, PCs connected, Discord linked — what is
-// missing leads to its section), then Profile, My PCs, Connections, Security, Data and privacy.
+// missing leads to its section), then Profile, My PCs, Connections, Security, Storage (V1.2.1), Data and privacy.
 // V1.1: unfinished sign-ins with a service and a PC asking to connect come first (account_signin.js), the ways to
 // sign in are part of Security (account_ways.js).
 // Every section loads on its own: a failed request shows its error there and nowhere else.
@@ -18,8 +18,9 @@ import { concealPasswords, passwordField } from "../core/password_field.js";
 import { errorText, problemText, providerName, readArrival, clientAsks } from "../core/sign_in.js";
 import { renderConnect, renderPending } from "./account_signin.js";
 import { createWaysCard, reauthPrompt } from "./account_ways.js";
+import { createStorageCard } from "./account_storage.js";
 // jump marks: /account#<id> opens and shows that part (old links: #accountAdvanced, #accountData)
-const MARKS = ["accountProfile", "accountPcs", "accountConnections", "accountSecurity", "accountData",
+const MARKS = ["accountProfile", "accountPcs", "accountConnections", "accountSecurity", "accountStorage", "accountData",
   "accountAdvanced", "devicesCard", "llmCard", "verifyBanner"];
 
 const notice = (kind, message) => el("div", { class: `notice notice--${kind}` }, message);
@@ -103,14 +104,14 @@ async function arriveSignedIn(container) {
     return;
   }
   store.setSession({ driverId: who.driver_id, displayName: who.display_name, viaCookie: true });
-  if (clientAsks()) return navigate("/account", { replace: true });
+  if (clientAsks()) return navigate("/account", { replace: true, from: container });
   try {
     const pending = await api.authPending();      // signed in with one service to link another one
     if (pending.stage === "existing_account") {
-      return navigate(`/account?auth=pending&provider=${encodeURIComponent(pending.provider)}`, { replace: true });
+      return navigate(`/account?auth=pending&provider=${encodeURIComponent(pending.provider)}`, { replace: true, from: container });
     }
   } catch { /* nothing waiting */ }
-  return navigate(who.email_verified === false ? "/account" : "/dashboard", { replace: true });
+  return navigate(who.email_verified === false ? "/account" : "/dashboard", { replace: true, from: container });
 }
 
 export async function renderAccount(container) {
@@ -151,7 +152,7 @@ export async function renderAccount(container) {
   page.appendChild(verifyBanner);
   page.appendChild(el("nav", { class: "account-nav", "aria-label": t("Account sections") }, [
     ["accountProfile", t("Profile")], ["accountPcs", t("My PCs")], ["accountConnections", t("Connections")],
-    ["accountSecurity", t("Security")], ["accountData", t("Data and privacy")],
+    ["accountSecurity", t("Security")], ["accountStorage", t("Storage")], ["accountData", t("Data and privacy")],
   ].map(([id, label]) => jumpLink(page, id, label))));
 
   overview.signOutBtn.addEventListener("click", async () => {
@@ -535,6 +536,9 @@ export async function renderAccount(container) {
   // with services there are sessions that came in without a password
   ways.onShown = () => { sessionsIntro.textContent = t("Browsers/devices currently signed in to your account."); };
 
+  const storage = createStorageCard();   // V1.2.1
+  page.appendChild(section("accountStorage", t("Storage"), [storage.card]));
+
   // ------------------------------------------------------------------ data and privacy, at the very bottom
   const privacyCard = el("div", { class: "card" });
   privacyCard.appendChild(
@@ -622,6 +626,7 @@ export async function renderAccount(container) {
     renderLlmCard(llmCard),
     loadSessions(),
     ways.load(),
+    storage.load(),
   ];
   await Promise.allSettled(jobs.map((job) => job.finally(keepMark)));
   events.forEach((name) => window.removeEventListener(name, release));

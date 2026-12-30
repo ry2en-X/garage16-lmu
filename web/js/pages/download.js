@@ -8,6 +8,7 @@
 // page never points at a file that is not there. A missing link shows as "not available
 // yet" instead of a broken button. Public page, no sign-in needed.
 
+import { loadError } from "../core/load_error.js";
 import { api } from "../core/api.js";
 import { el } from "../core/format.js";
 import { t } from "../core/i18n.js";
@@ -46,7 +47,7 @@ export async function renderDownload(container) {
       all: safeLink(health.client_release_page_url),   // Every file of the newest release
     };
   } catch (err) {
-    container.appendChild(el("div", { class: "notice notice--error" }, err.message));
+    container.appendChild(loadError(err));
   }
 
   container.appendChild(el("div", { class: "download-grid" }, [

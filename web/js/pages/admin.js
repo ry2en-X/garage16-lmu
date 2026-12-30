@@ -344,6 +344,20 @@ function alarmRow(alerts, row) {
   return [row(t("Discord alarm"), value, tone), ...alerts.open.map((f) => el("div", { class: "subtitle" }, f.text))];
 }
 
+// V1.2.1: the reference times from outside (server/references/ohne_speed.py): did the last fetch work, how old is what is shown
+function referenceTimesRow(state, row) {
+  const at = (value) => formatDate(value);
+  if (!state.enabled) return [row(t("Reference times"), t("off"), "")];
+  if (!state.checked_at) return [row(t("Reference times"), t("not fetched yet"), "")];
+  if (!state.ok) {
+    return [row(t("Reference times"), state.good_at ? t("last fetch failed, {0} rows of {1} stay in use", [state.rows ?? 0, at(state.good_at)]) : t("last fetch failed, there are none yet"), "tag--invalid"),
+      el("div", { class: "subtitle" }, `${at(state.checked_at)}: ${state.error || "—"}`)];
+  }
+  const left = [state.skipped ? t("{0} implausible rows left out", [state.skipped]) : null, state.unassigned ? t("{0} tracks not assigned", [state.unassigned]) : null].filter(Boolean);
+  return [row(t("Reference times"), t("{0} rows, fetched {1}", [state.rows, at(state.good_at)]), "tag--valid"),
+    left.length ? el("div", { class: "subtitle" }, left.join(" · ")) : null].filter(Boolean);
+}
+
 export async function renderOperationsTab(token) {
   const box = el("div");
   const hoursSelect = el("select", { "aria-label": t("Period") }, [
@@ -406,6 +420,7 @@ export async function renderOperationsTab(token) {
         row(t("Duration (median / 95 % / max)"), u.duration_ms.p50 === null ? "—" : `${Math.round(u.duration_ms.p50)} / ${Math.round(u.duration_ms.p95)} / ${Math.round(u.duration_ms.max)} ms`),
         row(t("Server / analysis / figures version"), `${data.server_version} / ${data.analysis_cache_version} / ${data.insights_version}`),
         ...(data.alerts ? alarmRow(data.alerts, row) : []),
+        ...(data.references ? referenceTimesRow(data.references, row) : []),
       );
       // Uploads per hour (red = failed), the shape of a problem at a glance
       if (u.timeline && u.timeline.length > 1) {

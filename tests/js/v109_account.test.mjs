@@ -34,6 +34,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (p === "discord" && method === "DELETE") { back.linked = false; return json({ status: "unlinked" }); }
   if (p === "discord") return json({ linked: back.linked });
   if (p === "llm") return json(back.llm);
+  if (p === "me/storage") return json({ used_bytes: 0, limit_bytes: null, laps: 0, groups: [], tracks: [] });
   if (p === "sessions") return json(back.sessions);
   if (p === "/api/v1/auth/identities") return json({ has_password: true, proven: false, linked: [], can_link: [] });
   if (p === "set-password") return json({ status: "ok" });
@@ -53,12 +54,12 @@ const button = (label, root = app) => [...root.querySelectorAll("button")].find(
 store.setSession({ driverId: 7, displayName: "Mika", viaCookie: true });
 await draw();
 assert.deepEqual([...app.querySelectorAll(".account > section")].map((n) => n.id),
-  ["accountProfile", "accountPcs", "accountConnections", "accountSecurity", "accountData"]);
+  ["accountProfile", "accountPcs", "accountConnections", "accountSecurity", "accountStorage", "accountData"]);
 assert.deepEqual([...app.querySelectorAll(".account > section > h2")].map((h) => h.textContent),
-  ["Profile", "My PCs", "Connections", "Security", "Data and privacy"]);
+  ["Profile", "My PCs", "Connections", "Security", "Storage", "Data and privacy"]);
 for (const s of app.querySelectorAll(".account > section")) assert.equal(s.getAttribute("aria-labelledby"), s.querySelector("h2").id);
 assert.deepEqual([...app.querySelectorAll(".account-nav a")].map((a) => a.getAttribute("href")),
-  ["#accountProfile", "#accountPcs", "#accountConnections", "#accountSecurity", "#accountData"]);
+  ["#accountProfile", "#accountPcs", "#accountConnections", "#accountSecurity", "#accountStorage", "#accountData"]);
 assert.equal(q(".account-profile a.btn").getAttribute("href"), "/driver/mika", "my public profile");
 assert.ok(button("Sign out", q(".account-profile")));
 assert.ok(text(".account-profile").includes("Driver ID 7"));
@@ -75,7 +76,7 @@ assert.equal(q("#llmKeyName"), null);
 assert.equal(q("#accountAdvanced").open, false);
 assert.ok(text("#accountProfile").includes("Your other sign-ins end") || text("#accountProfile").includes("your other sign-ins end"));
 // V1.1: plus the ways to sign in (nothing set up: nothing of them on the page)
-assert.deepEqual([...calls].sort(), ["GET /api/v1/auth/identities", "GET devices", "GET discord", "GET llm", "GET me", "GET sessions"], "one request each");
+assert.deepEqual([...calls].sort(), ["GET /api/v1/auth/identities", "GET devices", "GET discord", "GET llm", "GET me", "GET me/storage", "GET sessions"], "one request each");
 assert.equal(q("#waysCard").hidden, true, "no service set up: Security looks as before");
 
 // ---------------------------------------------------------------- the overview: what is missing
@@ -179,15 +180,15 @@ assert.deepEqual(scrolled, []);
 window.history.replaceState(null, "", "/account");
 
 // ---------------------------------------------------------------- one failed request
-for (const failing of ["me", "devices", "discord", "llm", "sessions"]) {
+for (const failing of ["me", "devices", "discord", "llm", "sessions", "me/storage"]) {
   back.fail = new Set([failing]);
   store.setSession({ ...store.getSession() });
   await draw();
-  assert.equal(app.querySelectorAll(".account > section").length, 5, failing);
+  assert.equal(app.querySelectorAll(".account > section").length, 6, failing);
   assert.equal(app.querySelectorAll(".account-loading").length, 0, `${failing}: nothing keeps loading`);
   assert.ok(button("Delete account") && button("Save name"));
   const errors = [...app.querySelectorAll(".notice--error")].map((n) => n.textContent);
-  assert.deepEqual(errors, failing === "me" ? [] : [`boom ${failing}`], failing);
+  assert.deepEqual(errors, failing === "me" ? [] : ["Something went wrong on the server. Please try again."], failing);
   const key = { me: "email", devices: "pcs", discord: "discord" }[failing];
   if (key) assert.ok(status(key).includes("not checked"), failing);
 }

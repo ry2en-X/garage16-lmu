@@ -21,6 +21,7 @@ import { createDriverSearch } from "./driver_search.js";
 import { link } from "./link.js";
 import { loadTrackNames } from "./tracks.js";
 import { PRELOAD_MAP } from "./preload_map.js";
+import { loadError } from "./load_error.js";
 
 const byId = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
 
@@ -44,8 +45,10 @@ export function currentRoute() {
   return current ? current.route : null;
 }
 
-/** Opens `path` (from core/link.js). `replace`: no new history entry (redirects, a changed filter). */
-export function navigate(path, { replace = false, render: doRender = true } = {}) {
+/** Opens `path` (from core/link.js). `replace`: no new history entry (redirects, a changed filter). `from`: something the page
+ * has drawn, for whoever comes here after waiting for an answer: once another page is shown, nothing happens any more. */
+export function navigate(path, { replace = false, render: doRender = true, from = null } = {}) {
+  if (from && !from.isConnected) return Promise.resolve();
   const target = new URL(path, window.location.origin);
   const same = target.pathname + target.search + target.hash === window.location.pathname + window.location.search + window.location.hash;
   if (replace) window.history.replaceState(null, "", target.pathname + target.search + target.hash);
@@ -54,12 +57,13 @@ export function navigate(path, { replace = false, render: doRender = true } = {}
   return Promise.resolve();
 }
 
-/** Changes the address to `path` without drawing the page again (the page already shows it). */
-export function setAddress(path) {
-  return navigate(path, { replace: true, render: false });
+/** Changes the address to `path` without drawing the page again (the page already shows it). `from`: see navigate(). */
+export function setAddress(path, from = null) {
+  return navigate(path, { replace: true, render: false, from });
 }
 
-export function setTitle(title) {
+export function setTitle(title, from = null) {
+  if (from && !from.isConnected) return;
   document.title = title ? `${title} – Garage16` : SITE_TITLE;
 }
 
@@ -141,9 +145,18 @@ export function preloadPage(name, doc = typeof document !== "undefined" ? docume
   return added;
 }
 
+// V1.2.1: every page gets a fresh, empty #app of its own. A page that is still waiting for its data when another one is chosen
+// goes on drawing into the old one, which nobody sees any more; before, it drew below (or over) the new page.
+function freshApp() {
+  const old = byId("app");
+  const fresh = old.cloneNode(false);
+  fresh.classList.remove("panel--wide"); // the analysis and circuit pages ask for the full width
+  old.replaceWith(fresh);
+  return fresh;
+}
+
 let renderSeq = 0;
 export async function render() {
-  const app = byId("app");
   const pitwall = byId("pitwall");
   const path = window.location.pathname;
   if (MOVED[path]) {
@@ -158,10 +171,8 @@ export async function render() {
   try {
     if (!found) {
       if (seq !== renderSeq) return;
-      app.innerHTML = "";
-      app.classList.remove("panel--wide");
       current = { query: new URLSearchParams(window.location.search), route: null, params: {} };
-      renderNotFound(app);
+      renderNotFound(freshApp());
       return;
     }
     const { route, params } = found;
@@ -171,8 +182,7 @@ export async function render() {
     // instead of leaving the previous page standing as if the click had done nothing.
     const slow = setTimeout(() => {
       if (seq !== renderSeq) return;
-      app.innerHTML = "";
-      app.appendChild(el("div", { class: "notice page-loading", role: "status" }, t("Loading …")));
+      freshApp().appendChild(el("div", { class: "notice page-loading", role: "status" }, t("Loading …")));
     }, 250);
     const [fn, query, resolved] = await Promise.all([
       route.load(),
@@ -181,16 +191,14 @@ export async function render() {
     ]).finally(() => clearTimeout(slow));
     if (seq !== renderSeq) return;   // another page was chosen while this one loaded
     if (resolved === null) {
-      app.innerHTML = "";
       current = { query: new URLSearchParams(search), route: null, params };
-      renderNotFound(app);
+      renderNotFound(freshApp());
       return;
     }
     if (resolved && resolved.canonical) window.history.replaceState(null, "", resolved.canonical + search);
     current = { query, route, params };
     setTitle(route.title ? route.title() : null);
-    app.innerHTML = "";
-    app.classList.remove("panel--wide"); // the analysis and circuit pages ask for the full width
+    const app = freshApp();
     (document.scrollingElement || document.documentElement).scrollTop = 0;
     if (resolved) await fn(app, resolved.arg);
     else if (route.tokenArg) await fn(app, query.get("token") || "");
@@ -198,8 +206,7 @@ export async function render() {
     if (seq === renderSeq) showWhatsNewIfDue();
   } catch (err) {
     if (seq !== renderSeq) return;
-    app.innerHTML = "";
-    app.appendChild(el("div", { class: "notice notice--error" }, err.message || t("Something went wrong rendering this page.")));
+    freshApp().appendChild(loadError(err));
   }
 }
 

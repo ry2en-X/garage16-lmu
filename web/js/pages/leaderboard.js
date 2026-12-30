@@ -344,8 +344,8 @@ export async function renderLeaderboard(container) {
       updateFilterSummary();
       // Keep the choice in the address (a link opens this table); no re-render
       // The readable address of this table (a link opens the same table)
-      setAddress(boardLink);
-      setTitle(`${boardTrackLabel()} · ${key}`);
+      setAddress(boardLink, resultsBox);
+      setTitle(`${boardTrackLabel()} · ${key}`, resultsBox);
     } catch (err) {
       if (seq !== searchSeq) return;
       resultsBox.innerHTML = "";

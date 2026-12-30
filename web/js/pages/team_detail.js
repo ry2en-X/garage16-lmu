@@ -2,6 +2,7 @@
 // list, team-scoped leaderboard, team records, and an activity console.
 // Reuses the same api.js/el() patterns as the rest of the app.
 
+import { loadError } from "../core/load_error.js";
 import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { renderActivityList } from "../core/activity.js";
@@ -25,7 +26,7 @@ export async function renderTeamDetail(container, teamId) {
   try {
     [detail, members] = await Promise.all([api.teamDetail(teamId), api.teamMembers(teamId), loadTrackNames()]);
   } catch (err) {
-    container.appendChild(el("div", { class: "notice notice--error" }, err.message));
+    container.appendChild(loadError(err));
     return;
   }
 
@@ -34,7 +35,7 @@ export async function renderTeamDetail(container, teamId) {
 
   container.appendChild(el("a", { href: "/teams", class: "subtitle" }, t("← All teams")));
   container.appendChild(el("h1", {}, detail.name));
-  setTitle(detail.name);   // The tab says which team
+  setTitle(detail.name, container);   // The tab says which team
   if (detail.description) container.appendChild(el("p", { class: "subtitle" }, detail.description));
 
   // One order for everyone: what the team achieved first (overview, bests, leaderboard,

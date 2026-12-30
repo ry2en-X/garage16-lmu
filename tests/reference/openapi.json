@@ -858,6 +858,66 @@
     "title": "ChangePasswordRequest",
     "type": "object"
    },
+   "Choice": {
+    "properties": {
+     "car_model": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Car Model"
+     },
+     "groups": {
+      "items": {
+       "enum": [
+        "invalid",
+        "not_scored",
+        "counting"
+       ],
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Groups",
+      "type": "array"
+     },
+     "older_than_days": {
+      "anyOf": [
+       {
+        "maximum": 36500.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Older Than Days"
+     },
+     "track_name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Track Name"
+     }
+    },
+    "required": [
+     "groups"
+    ],
+    "title": "Choice",
+    "type": "object"
+   },
    "ClientLookupOut": {
     "properties": {
      "client_version": {
@@ -1046,6 +1106,79 @@
      "code"
     ],
     "title": "CodeRequest",
+    "type": "object"
+   },
+   "Confirmed": {
+    "description": "The choice again with the preview's answer: nobody deletes more than he has seen.",
+    "properties": {
+     "car_model": {
+      "anyOf": [
+       {
+        "maxLength": 120,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Car Model"
+     },
+     "groups": {
+      "items": {
+       "enum": [
+        "invalid",
+        "not_scored",
+        "counting"
+       ],
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Groups",
+      "type": "array"
+     },
+     "laps": {
+      "minimum": 1.0,
+      "title": "Laps",
+      "type": "integer"
+     },
+     "older_than_days": {
+      "anyOf": [
+       {
+        "maximum": 36500.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Older Than Days"
+     },
+     "track_name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Track Name"
+     },
+     "up_to_id": {
+      "minimum": 1.0,
+      "title": "Up To Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "groups",
+     "laps",
+     "up_to_id"
+    ],
+    "title": "Confirmed",
     "type": "object"
    },
    "DesktopLoginRequest": {
@@ -5666,6 +5799,227 @@
     "summary": "Export My Data",
     "tags": [
      "accounts"
+    ]
+   }
+  },
+  "/api/v1/accounts/me/storage": {
+   "get": {
+    "operationId": "my_storage_api_v1_accounts_me_storage_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response My Storage Api V1 Accounts Me Storage Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "My Storage",
+    "tags": [
+     "account"
+    ]
+   }
+  },
+  "/api/v1/accounts/me/storage/delete": {
+   "post": {
+    "operationId": "delete_api_v1_accounts_me_storage_delete_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Confirmed"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Api V1 Accounts Me Storage Delete Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete",
+    "tags": [
+     "account"
+    ]
+   }
+  },
+  "/api/v1/accounts/me/storage/preview": {
+   "post": {
+    "operationId": "preview_api_v1_accounts_me_storage_preview_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Choice"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Preview Api V1 Accounts Me Storage Preview Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview",
+    "tags": [
+     "account"
     ]
    }
   },

@@ -53,7 +53,8 @@ def source_files() -> list:
 
 
 def _strip_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    # "server/api/v1/*" in a // comment opens no block comment (V1.2.1: it hid most of core/api.js from this check)
+    text = re.sub(r"(?<![\w/])/\*.*?\*/", "", text, flags=re.S)
     return re.sub(r"(?<![:\"'`\\])//[^\n]*", "", text)
 
 

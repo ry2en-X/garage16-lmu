@@ -26,7 +26,7 @@ REALISTIC = 0.06                # lifting earlier saves this much over a stint; 
 SAVING_MAX = 0.15               # above this it is not even mentioned
 SAVING_COST = 0.0015            # part of the lap time that 1 % less costs. Three real races: 0.06, 0.16 and 0.23 % (± 0.1), so on the safe side
 # How fast LMU fills virtual energy, %/s. Eight real stops of three hypercars on three tracks, 41 to 99 % added, level before and
-# after against the time standing (the tyres taken off): 2.36 to 2.45, no fixed part. docs/LMU_VERIFICATION_PROTOCOL.md (t)
+# after against the time standing (the tyres taken off): 2.36 to 2.45, no fixed part. docs/LMU_VERIFICATION_PROTOCOL.md (x)
 ENERGY_PER_S = 2.4
 MAX_STOPS = 200
 POLISH_STOPS, POLISH_TRIES = 12, 600     # only with a minimum time for standing, see _polished

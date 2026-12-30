@@ -38,6 +38,7 @@ globalThis.fetch = async (url) => {
   if (p === "/api/v1/accounts/me") return json({ driver_id: 1, display_name: "Mika", email: "m@x.de", email_verified: false, discord_linked: false, has_password: true });
   if (p === "/api/v1/accounts/sessions") return json([]);
   if (p === "/api/v1/accounts/devices") return json([]);
+  if (p === "/api/v1/accounts/me/storage") return json({ used_bytes: 17e9, limit_bytes: 20 * 1024 ** 3, laps: 2, groups: [{ group: "best", laps: 1, bytes: 9e9 }, { group: "invalid", laps: 1, bytes: 8e9 }], tracks: [{ track_name: "Le Mans", car_model: "499P", laps: 2, bytes: 17e9 }] });
   if (p === "/api/v1/accounts/llm") return json({ allowed: false, mode: "selected", message: "not enabled", keys: [], max_keys: 5, tools: [] });   // V1.0.4
   if (p === "/api/v1/public/stats") return json({ laps: 12, drivers: 3, tracks: 2, track_records: [{ lap_id: 9, track_name: "Le Mans", car_class: "Hypercar", car_model: "Ferrari 499P", lap_time: 211.5, driver_id: 1, driver_name: "Nito" }], server_version: "1.0.4", links: { releases: "https://github.com/o/r/releases/latest", discord: null } });   // V1.0.4: start page figures + footer
   if (p === "/api/v1/accounts/discord") return json({ linked: false });

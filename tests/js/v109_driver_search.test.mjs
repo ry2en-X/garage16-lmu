@@ -100,7 +100,7 @@ assert.equal(input.getAttribute("aria-expanded"), "true");
 
 // --- the page "Drivers": recently active, then a search
 const { renderDrivers } = await import("../../web/js/pages/drivers.js");
-const app = document.getElementById("app");
+const { app } = await import("./live_app.mjs");
 await renderDrivers(app);
 await wait();
 assert.ok(app.textContent.includes("Recently active"));

@@ -88,7 +88,7 @@ await import("../../web/js/main.js");
 await settle(250);
 assert.equal(window.location.pathname, "/leaderboard/fuji-speedway/hypercar", "an old #/ link becomes the readable one");
 assert.equal(window.location.hash, "");
-const app = document.getElementById("app");
+const { app } = await import("./live_app.mjs");
 assert.equal(document.getElementById("venueSelect").value, "Fuji Speedway", "the address chose the track");
 assert.equal(document.getElementById("classSelect").value, "Hypercar", "… and the class");
 assert.ok(app.querySelector(".copy-link"), "the leaderboard has a 'Copy link' button");

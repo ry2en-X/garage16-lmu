@@ -122,8 +122,8 @@ def _check_space(db: Session, driver_id: int, size: int, folder: Path) -> None:
     if settings.driver_quota_gb > 0:
         used = db.query(func.coalesce(func.sum(Lap.telemetry_bytes), 0)).filter(Lap.driver_id == driver_id).scalar()
         if int(used) + size > settings.driver_quota_gb * GB:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "3600"}, detail={
-                "code": "DRIVER_QUOTA", "message": "Your laps have used up your storage on the server. Delete old laps or ask the admin."})
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "900"}, detail={
+                "code": "DRIVER_QUOTA", "message": "Your laps have used up your storage on the server. Delete laps on the website under Account, Storage."})
 
 
 GB = 1024 ** 3
