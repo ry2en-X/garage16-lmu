@@ -235,6 +235,10 @@ def open_settings(app: "GarageApp", tab: str = "") -> None:
     laps.note(t("Only after the server has accepted a lap, and only its large telemetry file, is deleted after this time. "
                 "Waiting, rejected and unclear laps are never deleted. Your lap list and your best times stay.") +
               (" " + t("The environment variable GARAGE16_LOCAL_RETENTION_DAYS is set and decides.") if overridden else ""))
+    if app.on_send_refused is not None:
+        again = button(laps.row(t("Refused laps")), t("Send them again"), lambda: (again.configure(state="disabled"), app.on_send_refused()), kind="small")
+        again.pack(anchor="w")
+        laps.note(t("Laps the server did not accept are kept on this PC. After an update of the server or of Garage16 it may take them."))
 
     # ---- account
     laps.heading(t("Account"))

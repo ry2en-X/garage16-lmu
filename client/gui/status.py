@@ -81,8 +81,8 @@ INVALID_REASONS = (
 
 
 # --- hints across the top of the window (banners), most important first. Id = Notice.id.
-NOTICE_ORDER = ("update_required", "login", "save_failed", "disk_low", "moved", "update_available", "offline", "twice", "lmu_help", "best")
-NOTICE_KINDS = {"update_required": "error", "login": "error", "save_failed": "error", "disk_low": "warning", "moved": "warning", "update_available": "info", "offline": "warning",
+NOTICE_ORDER = ("update_required", "login", "blocked", "save_failed", "disk_low", "moved", "update_available", "offline", "twice", "lmu_help", "best")
+NOTICE_KINDS = {"update_required": "error", "login": "error", "blocked": "warning", "save_failed": "error", "disk_low": "warning", "moved": "warning", "update_available": "info", "offline": "warning",
                 "twice": "warning", "lmu_help": "info", "best": "best"}
 MAX_BANNERS = 3
 
@@ -107,7 +107,7 @@ class Record:
 class Notice:
     """One hint for the window. `text` is an English source text (N_) with {0} … placeholders for `args`:
     the window words it at the moment it draws, so a language switch reaches it. `action`: what its button
-    does — "download" (opens `url`), "reconnect", "setup" (opens `url`), "" (no button)."""
+    does — "download" (opens `url`), "reconnect", "setup" and "storage" (open `url`), "" (no button)."""
     id: str
     text: str
     args: Tuple = ()
@@ -202,6 +202,7 @@ class ServerStatus:
     checked_at: Optional[str] = None     # "19:42", when that request was made
     held_back: int = 0                   # V1.1: how many of the waiting laps need a server from 1.1.0 on (measured lap time)
     busy: bool = False                   # V1.1: the server answered "try later"
+    blocked: str = ""                    # V1.2.1: why the server takes no laps at the moment, a BLOCKED_REASONS key
     in_review: int = 0                   # V1.0.7: uploaded laps that wait for an admin's decision
 
     def tooltip(self) -> str:
@@ -228,6 +229,16 @@ WAITING_REASONS = {
 }
 
 
+# V1.2.1: the server answers, but takes no laps from this driver (client/uploader/uploader.py BLOCKED_…): (beside the queue, hint)
+BLOCKED_REASONS = {
+    "quota": (N_("your storage on the server is full"),
+              N_("Your storage on the server is full. New laps wait on this PC. Delete laps on the website under Account, Storage, then they are uploaded.")),
+    "storage": (N_("the server is short of disk space"), N_("The server is short of disk space. Your laps wait on this PC and are uploaded later.")),
+    "locked": (N_("your account is locked"), N_("Your Garage16 account is locked. Your laps stay on this PC. Please ask the admin.")),
+    "refused": (N_("the server refuses uploads"), N_("The server refuses uploads at the moment. Your laps stay on this PC and are uploaded later.")),
+}
+
+
 def queue_line(server: ServerStatus) -> Tuple[str, str, bool]:
     """V1.1: the upload queue as (text, reason, may the driver press "Try now"). The text says how many laps wait."""
     if server.waiting is None:
@@ -236,6 +247,8 @@ def queue_line(server: ServerStatus) -> Tuple[str, str, bool]:
         return t("All laps are uploaded"), "", False
     if server.state in WAITING_REASONS:
         reason = t(WAITING_REASONS[server.state])
+    elif server.blocked in BLOCKED_REASONS:
+        reason = t(BLOCKED_REASONS[server.blocked][0])
     elif server.busy:
         reason = t("server busy, next try soon")
     elif server.held_back >= server.waiting:

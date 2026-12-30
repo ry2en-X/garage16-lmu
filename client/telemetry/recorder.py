@@ -63,6 +63,9 @@ _LAP_NAME = re.compile(r"^lap_(\d+)_(\d+)_")
 PARQUET_ZSTD_LEVEL = 3
 
 
+_HTTP_REASON = re.compile(r"HTTP (\d{3})\b")
+
+
 def _slugify(name: str) -> str:
     name = name.strip().lower()
     name = re.sub(r"[^a-z0-9_-]+", "_", name)
@@ -402,6 +405,28 @@ class LapRecorder:
             except (OSError, ValueError):
                 logger.warning("Local cleanup skipped %s", meta_path.name, exc_info=True)
         return removed
+
+    def release_rejected(self, only=None) -> int:
+        """V1.2.1: puts refused laps back into the queue and says how many. `only`: a check of the HTTP status the server had
+        answered; None = every lap the server refused. Laps with a problem on this PC (the telemetry file is gone) stay out."""
+        released = 0
+        for meta_path, _ in list(self._meta_files()):
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                if not isinstance(meta, dict) or meta.get("rejected") is not True or meta.get("uploaded"):
+                    continue
+                status = _HTTP_REASON.match(str(meta.get("rejected_reason") or ""))
+                if status is None or (only is not None and not only(int(status.group(1)))):
+                    continue
+                if not (meta_path.parent / Path(str(meta.get("telemetry_file"))).name).is_file():
+                    continue
+                del meta["rejected"], meta["rejected_reason"]
+                _atomic_write_text(meta_path, json.dumps(meta, indent=2))
+                self._done.pop(meta_path, None)
+                released += 1
+            except (OSError, ValueError):
+                logger.warning("Could not put %s back into the queue", meta_path.name, exc_info=True)
+        return released
 
     def mark_rejected(self, meta_path: Path, reason: str) -> None:
         """Marks a lap as permanently rejected by the server (a 4xx that

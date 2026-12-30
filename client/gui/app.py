@@ -60,7 +60,7 @@ FEED_HINT_S = 4
 SAVE_WINDOW_MS = 700              # size and place are written this long after the last change
 WINDOW_SETTING = "window"
 
-NOTICE_BUTTONS = {"download": N_("Open download page"), "setup": N_("Open the setup guide"), "reconnect": N_("Reconnect account…"),
+NOTICE_BUTTONS = {"download": N_("Open download page"), "setup": N_("Open the setup guide"), "storage": N_("Manage storage"), "reconnect": N_("Reconnect account…"),
                   "log": N_("Open log file")}
 LMU_HELP_WAITING = N_("Garage16 is still waiting for Le Mans Ultimate. Start the game — nothing else is needed. "
                       "If it is already running, the setup guide shows what to check.")
@@ -107,7 +107,8 @@ class GarageApp:
     threads and push StatusUpdate objects through a thread-safe queue."""
 
     def __init__(self, on_reconnect=None, on_open_analysis=None, analysis_choice=None, start_minimized=False, on_try_now: Optional[Callable[[], None]] = None,
-                 setup_url: Optional[Callable[[], Optional[str]]] = None, debug_recording=None, make_diagnostics=None, overlays=None, strategy=None):
+                 setup_url: Optional[Callable[[], Optional[str]]] = None, debug_recording=None, make_diagnostics=None, overlays=None, strategy=None,
+                 on_send_refused: Optional[Callable[[], None]] = None):
         """on_open_analysis(lap_id or None): opens the analysis (V0.9.2, see
         client/main.py open_analysis). analysis_choice: None in the standard
         edition; in the "Client + analysis app" edition a pair
@@ -117,7 +118,8 @@ class GarageApp:
         setup_url() -> the website's setup page (the hint while LMU is not found links to it); debug_recording: the
         client/telemetry/debug_recording.py switch that the settings window shows (V1.0.6); make_diagnostics() -> path of a new
         diagnostics file (client/diagnostics.py, V1.0.7); overlays: client/overlays/manager.py, with a tab in the settings (V1.1);
-        strategy: client/strategy/service.py, the stint and energy calculator with a window of its own (V1.2)."""
+        strategy: client/strategy/service.py, the stint and energy calculator with a window of its own (V1.2); on_send_refused:
+        the button in the settings that sends the laps again that the server had refused (V1.2.1)."""
         self.browser_var = None             # the analysis choice (Client + analysis app); its checkbox is in the settings
         self._setup_url = setup_url
         self.debug_recording = debug_recording
@@ -126,6 +128,7 @@ class GarageApp:
         self.strategy, self._strategy_window = strategy, None
         self._on_reconnect = on_reconnect
         self._on_try_now = on_try_now       # V1.1: the button beside the waiting laps (client/main.py wakes the uploader)
+        self.on_send_refused = on_send_refused
         self._on_open_analysis = on_open_analysis
         self._analysis_choice = analysis_choice
         self._state = _State()
@@ -954,7 +957,7 @@ class GarageApp:
             return self._on_reconnect
         if notice.action == "log":
             return self._open_log_file
-        if notice.action in ("download", "setup"):
+        if notice.action in ("download", "setup", "storage"):
             # Re-validated at click time, not just when it was received: plain http(s) only
             return lambda: self._open_url(notice.url)
         return None

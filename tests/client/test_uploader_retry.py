@@ -57,6 +57,7 @@ def test_permanent_4xx_is_not_retried():
         fake_lap = _make_fake_lap(tmp_dir)
         uploader = _make_uploader(tmp_dir)
         response = MagicMock(status_code=400, text="bad request")
+        response.json.return_value = {"detail": "envelope is not valid JSON."}       # V1.2.1: Garage16 itself says so
         with patch("client.uploader.uploader.requests.post", return_value=response) as mock_post, \
              patch("client.uploader.uploader.time.sleep") as mock_sleep:
             result = uploader.upload_one(fake_lap)
@@ -161,6 +162,7 @@ def test_permanent_failure_marks_rejected_and_excluded_from_pending():
         fake_lap = _make_fake_lap(tmp_dir)
         uploader = _make_uploader(tmp_dir)
         response = MagicMock(status_code=400, text="bad request")
+        response.json.return_value = {"detail": "envelope is not valid JSON."}       # V1.2.1: Garage16 itself says so
         with patch("client.uploader.uploader.requests.post", return_value=response), \
              patch("client.uploader.uploader.time.sleep"):
             uploader.upload_one(fake_lap)

@@ -50,7 +50,7 @@ from client.api_paths import fall_back, url_for
 
 logger = logging.getLogger("garage16.uploader")
 
-CLIENT_VERSION = "1.2.0"
+CLIENT_VERSION = "1.2.1"
 DEFAULT_BACKEND_URL = "https://api.example-lmu-garage.invalid"  # placeholder, replace with real backend
 UPLOAD_ENDPOINT = "/api/v1/laps/upload"   # V1.0.2; servers before 1.0.2: /telemetry/upload (client/api_paths.py)
 MAX_RETRIES = 5
@@ -61,12 +61,16 @@ MAX_TRIES_NO_ANSWER = 2
 PAUSE_FIRST_S, PAUSE_MAX_S = 15.0, 300.0
 # The gateway in front of the server (Cloudflare 52x, Caddy 502/503/504) or the rate limit speaks: true for every lap
 _SERVER_BUSY = {429, 502, 503, 504, *range(520, 531)}
-# Statuses worth retrying: request timeout, rate limiting, and any server
-# error — all can plausibly succeed on a later attempt. Everything else in
-# the 4xx range (bad request, size limit, ...) means this exact request
-# will never succeed, so retrying is pointless. 401 is handled separately
-# (see _AuthAbort) since it means the token itself is bad, not this request.
+# Statuses worth retrying at once: request timeout, rate limiting, and any server error. 401 and 426 are handled separately.
 _TRANSIENT_STATUS_CODES = {408, 429}
+# V1.2.1: only these say something about the ONE lap: it will never be accepted, so it is given up. Every other 4xx (a locked
+# account, a wrong redirect, a protection page of Cloudflare: 403, 404, 405, 409, 421 …) is true for all laps and passes: the
+# round ends, the laps stay. Until V1.2.0 one such answer emptied the whole queue for good.
+LAP_REFUSED = {400, 413, 422}
+# Why the server takes no laps at the moment (Uploader.blocked); client/gui/status.py has the words
+BLOCKED_QUOTA, BLOCKED_STORAGE, BLOCKED_LOCKED, BLOCKED_OTHER = "quota", "storage", "locked", "refused"
+_BLOCKED_CODES = {"DRIVER_QUOTA": BLOCKED_QUOTA, "STORAGE_FULL": BLOCKED_STORAGE}
+AUTH_PAUSE_S = 900.0             # after "401" the same lap was sent every 15 s; a new sign-in or "Try now" ends the pause
 
 # Allowlist of fields the server's LapMetadata schema actually accepts
 # (server/laps/schemas.py) — NOT a denylist of local-only fields. A denylist
@@ -252,6 +256,31 @@ def _is_transient_status(status_code: int) -> bool:
     return status_code in _TRANSIENT_STATUS_CODES or status_code >= 500
 
 
+def _detail(resp):
+    """What the Garage16 server says about a refusal; None when the answer is not one of its own (a proxy, an error page)."""
+    try:
+        body = resp.json()
+    except (ValueError, AttributeError):
+        return None
+    detail = body.get("detail") if isinstance(body, dict) else None
+    return detail if isinstance(detail, (str, dict, list)) and detail else None
+
+
+def is_about_the_lap(resp) -> bool:
+    """Will this lap never be accepted? A file too large is too large for whoever says so; "bad request" only counts from Garage16."""
+    return resp.status_code == 413 or (resp.status_code in LAP_REFUSED and _detail(resp) is not None)
+
+
+def blocked_reason(resp) -> Optional[str]:
+    """Why no lap is taken, when the answer says so: a BLOCKED_… word."""
+    detail = _detail(resp)
+    if isinstance(detail, dict) and detail.get("code") in _BLOCKED_CODES:
+        return _BLOCKED_CODES[detail["code"]]
+    if 400 <= resp.status_code < 500 and not _is_transient_status(resp.status_code):
+        return BLOCKED_LOCKED if resp.status_code == 403 and "locked" in str(detail or "") else BLOCKED_OTHER
+    return None
+
+
 def _flag(value) -> Optional[bool]:
     """A yes/no the server sent, or None when it did not say (older servers) or sent something else."""
     return value if isinstance(value, bool) else None
@@ -382,6 +411,8 @@ class Uploader:
         self.refused: dict = {}                  # V1.0.8: meta file name -> (HTTP status or None, lap_facts) of a lap given up for good; the reader takes it out
         self.unreachable = False
         self.server_busy = False                 # V1.0.7: the last answer was "try later" for everybody (_SERVER_BUSY)
+        self.blocked: Optional[str] = None       # V1.2.1: why the server takes no laps (BLOCKED_…), None = it does
+        self.blocked_status: Optional[int] = None
         self._retry_after: Optional[float] = None
         self._failed_rounds = 0
         self._paused_until = 0.0                 # time.monotonic(); run_once() does nothing before
@@ -499,6 +530,10 @@ class Uploader:
                 self.server_busy = resp.status_code in _SERVER_BUSY
                 if self.server_busy:
                     self._retry_after = _retry_after(resp)
+                    self.blocked = blocked_reason(resp)
+                    if self.blocked is not None:         # the storage is full: sending the file four times more changes nothing
+                        logger.warning("The server takes no more laps for now (%s) — keeping %s.", self.blocked, meta_path.name)
+                        return False
                 if resp.status_code == 200:
                     answer, server_valid = {}, None
                     try:
@@ -578,12 +613,17 @@ class Uploader:
                     sent_extended = set(payload["envelope"]["metadata"]) - _SERVER_FIELDS
                     continue
 
+                if not _is_transient_status(resp.status_code) and not is_about_the_lap(resp):
+                    self.blocked, self.blocked_status = blocked_reason(resp), resp.status_code
+                    logger.warning("The server refuses uploads (HTTP %d %s) — keeping %s and all others, trying again later.",
+                                   resp.status_code, resp.text[:200], meta_path.name)
+                    return False
+
                 if not _is_transient_status(resp.status_code):
                     # Permanent failure: this exact request will fail the
-                    # same way every time (bad signature, invalid
-                    # metadata, file too large, client too old, ...).
-                    # Mark it rejected so pending_uploads() stops offering
-                    # it every cycle.
+                    # same way every time (invalid metadata, file too
+                    # large, ...). Mark it rejected so pending_uploads()
+                    # stops offering it every cycle.
                     reason = f"HTTP {resp.status_code}: {resp.text[:200]}"
                     logger.error(
                         "Upload permanently rejected for %s: %s — marking rejected, "
@@ -628,6 +668,7 @@ class Uploader:
         self.update_required = None  # re-evaluated fresh every cycle
         self.auth_rejected = False
         self.unreachable = self.server_busy = False
+        self.blocked = self.blocked_status = None
         self._retry_after = None
         try:
             pending = list(self.recorder.pending_uploads())
@@ -660,7 +701,7 @@ class Uploader:
                 if uploaded:
                     self._failed_rounds = 0
                     self._lap_pauses.pop(meta_path.name, None)
-                elif self.unreachable or self.server_busy:       # every other lap would meet the same: the round ends here
+                elif self.unreachable or self.server_busy or self.blocked:       # every other lap would meet the same: the round ends here
                     self._pause()
                     break
                 elif not self._rejected:
@@ -671,6 +712,7 @@ class Uploader:
                 self._tell(meta_path, "rejected")
             except _AuthAbort:
                 self.auth_rejected = True
+                self._paused_until = time.monotonic() + AUTH_PAUSE_S
                 self._tell(meta_path, "waiting")
                 break
             except UpdateRequired as exc:

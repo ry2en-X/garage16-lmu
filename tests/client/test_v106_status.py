@@ -215,7 +215,8 @@ def test_each_step_of_an_upload_is_told_with_the_number_of_waiting_laps(tmp_path
 
 
 @pytest.mark.parametrize("post,last,waiting,unreachable", [
-    ({"return_value": MagicMock(status_code=400, text="bad")}, "rejected", 0, False),
+    ({"return_value": MagicMock(status_code=400, text="bad", json=lambda: {"detail": "bad"})}, "rejected", 0, False),
+    ({"return_value": MagicMock(status_code=400, text="bad")}, "waiting", 1, False),     # V1.2.1: not from Garage16 itself
     ({"return_value": MagicMock(status_code=503, text="busy")}, "waiting", 1, False),
     ({"return_value": MagicMock(status_code=401, text="")}, "waiting", 1, False),
     ({"return_value": MagicMock(status_code=426, json=lambda: {"detail": {}})}, "waiting", 1, False),

@@ -46,7 +46,7 @@ from client.server_check import run_server_check
 from client.update_notice import update_required_notice
 from client.gui.app import GarageApp, StatusUpdate, run_in_background
 from client.gui.status import (
-    SERVER_CONNECTING, SERVER_OFFLINE, SERVER_ONLINE, SERVER_UPDATE, SERVER_UPLOADING, UPLOAD_DONE, UPLOAD_REJECTED,
+    BLOCKED_REASONS, SERVER_CONNECTING, SERVER_OFFLINE, SERVER_ONLINE, SERVER_UPDATE, SERVER_UPLOADING, UPLOAD_DONE, UPLOAD_REJECTED,
     UPLOAD_RUNNING, UPLOAD_WAITING, LapResult, Notice, ServerStatus, format_time, server_state_after_upload,
 )
 from client.i18n import N_
@@ -61,7 +61,7 @@ from client.telemetry.own_best import Comparison, OwnBests, clean_sectors
 from client.telemetry.parser import LapParser
 from client.telemetry.reader import STILL_AFTER_S, LMUSharedMemoryReader, SharedMemoryNotFound
 from client.telemetry.recorder import LOW_DISK_BYTES, LapRecorder
-from client.uploader.uploader import CLIENT_VERSION, Uploader
+from client.uploader.uploader import BLOCKED_QUOTA, CLIENT_VERSION, LAP_REFUSED, Uploader
 
 SERVER_CHECK_INTERVAL_SECONDS = 600  # re-check for migration / min-version changes every 10 min
 SERVER_UNREACHABLE_RETRY_SECONDS = 60
@@ -283,7 +283,8 @@ def rejected_line(unusable: bool, status: Optional[int], facts: Optional[tuple])
 
 
 def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, reconfig_queue: "queue.Queue[ClientConfig]",
-                  own_bests: Optional[OwnBests] = None, wake: Optional[threading.Event] = None) -> None:
+                  own_bests: Optional[OwnBests] = None, wake: Optional[threading.Event] = None,
+                  send_refused: Optional[threading.Event] = None) -> None:
     """Runs in a background thread. `wake` (V1.1) is set by the window's button "Try now". `config` was already resolved on the
     MAIN thread (client/main.py's main()) — first-run setup is a GUI
     dialog now, and Tkinter dialogs must run on the main thread,
@@ -362,6 +363,13 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
             report(waiting=uploader.waiting)
 
     uploader.on_lap = lap_step
+    try:
+        # Until V1.2.0 a locked account or a protection page in front of the server (403, 404 …) discarded the whole queue
+        back = recorder.release_rejected(only=lambda status: status not in LAP_REFUSED)
+        if back:
+            log(N_("{0} lap(s) that the server had refused for a passing reason are sent again."), back)
+    except Exception:  # noqa: BLE001
+        logger.exception("Refused laps could not be looked through")
     next_disk_check = 0.0
     disk_low = False
 
@@ -435,6 +443,12 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
             except queue.Empty:
                 pass
 
+            if send_refused is not None and send_refused.is_set():       # the button in the settings
+                send_refused.clear()
+                back = recorder.release_rejected()
+                uploader.try_now()
+                log(N_("{0} refused lap(s) are sent again."), back) if back else log(N_("There are no refused laps to send again."))
+
             now = time.monotonic()
             if now >= next_disk_check:
                 next_disk_check = now + DISK_CHECK_SECONDS
@@ -484,7 +498,7 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
             after = server_state_after_upload(
                 checked, uploaded=count, unreachable=uploader.unreachable, auth_rejected=uploader.auth_rejected,
                 update_required=uploader.update_required is not None)
-            report(state=after, waiting=uploader.waiting, held_back=uploader.held_back, busy=uploader.server_busy)
+            report(state=after, waiting=uploader.waiting, held_back=uploader.held_back, busy=uploader.server_busy, blocked=uploader.blocked or "")
             if uploader.same_lap_twice and not twice_announced:
                 twice_announced = True
             upload_notices = []
@@ -494,11 +508,16 @@ def uploader_loop(app: GarageApp, recorder: LapRecorder, config: ClientConfig, r
                 upload_notices.append(update_required_notice(uploader.update_required.min_version, uploader.update_required.download_url))
             elif uploader.auth_rejected:
                 upload_notices.append(Notice("login", LOGIN_REJECTED_MESSAGE, action="reconnect"))
+            elif uploader.blocked is not None:
+                from client.gui.setup_dialog import website_link
+
+                url = website_link(uploader.backend_url, "account") if uploader.blocked == BLOCKED_QUOTA else None
+                upload_notices.append(Notice("blocked", BLOCKED_REASONS[uploader.blocked][1], action="storage" if url else "", url=url or ""))
             if upload_notices != last_upload_notices:
                 last_upload_notices = upload_notices
                 app.push(StatusUpdate(log_only=True, notices=tuple(upload_notices), notice_group="upload"))
                 for notice in upload_notices:
-                    if notice.id in ("login", "twice"):
+                    if notice.id in ("login", "twice", "blocked"):
                         log(notice.text, kind="warn")
             if count:
                 logger.info("Uploaded %d lap(s).", count)
@@ -714,7 +733,7 @@ def main() -> None:
     recorder.compact = read_setting(COMPACT_SETTING) is True
     debug = DebugRecording(recorder.data_dir / DEBUG_FOLDER, client_version=CLIENT_VERSION)
     reader = LMUSharedMemoryReader()
-    wake_uploader = threading.Event()
+    wake_uploader, send_refused = threading.Event(), threading.Event()
     from client.overlays.manager import OverlayManager
     from client.strategy.service import StrategyService
 
@@ -725,14 +744,14 @@ def main() -> None:
                                     setup_url=lambda: website_link((_from_file() or config).api_url, "setup"), debug_recording=debug,
                                     make_diagnostics=lambda: make_export(recorder.data_dir, CLIENT_VERSION, _from_file() or config, recorder.free_bytes(),
                                                                          {"shared_memory": reader.read_stats()}),
-                                    overlays=overlays, strategy=strategy)
+                                    overlays=overlays, strategy=strategy, on_send_refused=lambda: (send_refused.set(), wake_uploader.set()))
 
     listen(app.request_show)
     app.start_tray()
 
     own_bests = OwnBests(recorder.data_dir)
     run_in_background(telemetry_loop, app, recorder, debug, own_bests, overlays, reader, strategy)
-    run_in_background(uploader_loop, app, recorder, config, reconfig_queue, own_bests, wake_uploader)
+    run_in_background(uploader_loop, app, recorder, config, reconfig_queue, own_bests, wake_uploader, send_refused)
 
     try:
         overlays.start()

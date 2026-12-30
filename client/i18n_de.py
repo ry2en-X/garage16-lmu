@@ -382,6 +382,27 @@ DE = {
     "server not reachable": "Server nicht erreichbar",
     "sign-in rejected": "Anmeldung abgelehnt",
     "this Garage16 is too old": "dieses Garage16 ist zu alt",
+    "your storage on the server is full": "dein Speicher auf dem Server ist voll",
+    "Your storage on the server is full. New laps wait on this PC. Delete laps on the website under Account, Storage, then they are uploaded.":
+        "Dein Speicher auf dem Server ist voll. Neue Runden warten auf diesem PC. Lösch Runden auf der Website unter Konto, Speicherplatz, dann werden sie hochgeladen.",
+    "the server is short of disk space": "auf dem Server wird der Platz knapp",
+    "The server is short of disk space. Your laps wait on this PC and are uploaded later.":
+        "Auf dem Server wird der Speicherplatz knapp. Deine Runden warten auf diesem PC und werden später hochgeladen.",
+    "your account is locked": "dein Konto ist gesperrt",
+    "Your Garage16 account is locked. Your laps stay on this PC. Please ask the admin.":
+        "Dein Garage16-Konto ist gesperrt. Deine Runden bleiben auf diesem PC. Bitte frag den Admin.",
+    "the server refuses uploads": "der Server lehnt Uploads ab",
+    "The server refuses uploads at the moment. Your laps stay on this PC and are uploaded later.":
+        "Der Server lehnt Uploads gerade ab. Deine Runden bleiben auf diesem PC und werden später hochgeladen.",
+    "Manage storage": "Speicher verwalten",
+    "Refused laps": "Abgelehnte Runden",
+    "Send them again": "Erneut senden",
+    "Laps the server did not accept are kept on this PC. After an update of the server or of Garage16 it may take them.":
+        "Runden, die der Server nicht angenommen hat, bleiben auf diesem PC. Nach einem Update des Servers oder von Garage16 nimmt er sie vielleicht an.",
+    "{0} lap(s) that the server had refused for a passing reason are sent again.":
+        "{0} Runde(n), die der Server aus einem vorübergehenden Grund abgelehnt hatte, werden erneut gesendet.",
+    "{0} refused lap(s) are sent again.": "{0} abgelehnte Runde(n) werden erneut gesendet.",
+    "There are no refused laps to send again.": "Es gibt keine abgelehnten Runden, die erneut gesendet werden können.",
     "server busy, next try soon": "Server ausgelastet, nächster Versuch bald",
     "server needs version 1.1": "Server braucht Version 1.1",
     "next upload in a moment": "nächster Upload gleich",
