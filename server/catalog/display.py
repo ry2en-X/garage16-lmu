@@ -9,17 +9,15 @@ from __future__ import annotations
 
 from typing import Dict, Iterable
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from server.catalog.catalog import track_display_name, venue_for
-from server.core.models import Lap
-from server.laps.official import official_filter
+from server.laps.best_laps import driven_tracks
 
 
 def track_display_map(db: Session, raws: Iterable[str] = ()) -> Dict[str, str]:
     """{raw track string: display name} for every driven track and each of `raws` (one query)."""
-    driven = [r[0] for r in db.execute(select(Lap.track_name).where(official_filter()).distinct()).all()]
+    driven = driven_tracks(db)
     per_venue: Dict[str, int] = {}
     for raw in driven:
         venue = venue_for(raw)

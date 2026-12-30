@@ -37,6 +37,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Dict, List, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from server.analysis.lap_insights import INSIGHTS_VERSION
@@ -53,6 +54,7 @@ from server.ops.telemetry_lifecycle import (
 logger = logging.getLogger("garage16.consistency")
 
 MAX_LISTED = 100
+BLOCK = 500                      # laps read at once
 
 
 def _inside(root: Path, path: Path) -> bool:
@@ -117,11 +119,11 @@ def check(db: Session, *, deep: bool = False, min_orphan_age: timedelta = DEFAUL
 
     driver_ids = {d for (d,) in db.query(Driver.id).all()}
     team_ids = {t for (t,) in db.query(Team.id).all()}
-    laps = db.query(Lap.id, Lap.driver_id, Lap.telemetry_path, Lap.telemetry_hash, Lap.validation, Lap.lap_stats,
-                    Lap.lap_time, Lap.sector_times, Lap.track_name, Lap.car_name, Lap.telemetry_bytes,
-                    Lap.integrity_mac, Lap.review_status).all()
-    lap_ids = {lap.id for lap in laps}
-    for lap in laps:
+    checked = 0
+    for lap in in_blocks(db, Lap.id, Lap.driver_id, Lap.telemetry_path, Lap.telemetry_hash, Lap.validation, Lap.lap_stats,
+                         Lap.lap_time, Lap.sector_times, Lap.track_name, Lap.car_name, Lap.telemetry_bytes,
+                         Lap.integrity_mac, Lap.review_status):
+        checked += 1
         path = stored_path(lap.telemetry_path, stored_prefix)
         if lap.driver_id not in driver_ids:
             add("dangling_rows", {"table": "laps", "id": lap.id, "missing": f"driver {lap.driver_id}"})
@@ -163,12 +165,9 @@ def check(db: Session, *, deep: bool = False, min_orphan_age: timedelta = DEFAUL
         entry = {"path": str(orphan.path), "bytes": orphan.size_bytes, "modified_at": orphan.modified_at.isoformat()}
         add("stale_uploads" if orphan.path.name.startswith(".upload-") else "orphaned_files", entry)
 
-    for (rid, lap_id) in db.query(RecordEvent.id, RecordEvent.lap_id).all():
-        if lap_id not in lap_ids:
-            add("dangling_rows", {"table": "record_events", "id": rid, "missing": f"lap {lap_id}"})
-    for (rid, lap_id) in db.query(LapReport.id, LapReport.lap_id).all():
-        if lap_id not in lap_ids:
-            add("dangling_rows", {"table": "lap_reports", "id": rid, "missing": f"lap {lap_id}"})
+    for table in (RecordEvent, LapReport):
+        for (rid, lap_id) in db.query(table.id, table.lap_id).outerjoin(Lap, Lap.id == table.lap_id).filter(Lap.id.is_(None)).order_by(table.id):
+            add("dangling_rows", {"table": table.__tablename__, "id": rid, "missing": f"lap {lap_id}"})
     for (mid, team_id, driver_id) in db.query(TeamMembership.id, TeamMembership.team_id, TeamMembership.driver_id).all():
         if team_id not in team_ids or driver_id not in driver_ids:
             add("dangling_rows", {"table": "team_memberships", "id": mid,
@@ -189,7 +188,7 @@ def check(db: Session, *, deep: bool = False, min_orphan_age: timedelta = DEFAUL
     return {
         "ok": not any(counts[k] for k in problems),
         "deep": deep,
-        "checked_laps": len(laps),
+        "checked_laps": checked,
         "storage": str(root),
         "insights_version": INSIGHTS_VERSION,
         "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -224,10 +223,25 @@ def delete_orphans(db: Session, *, min_age: timedelta = DEFAULT_MIN_ORPHAN_AGE) 
     return removed
 
 
+def in_blocks(db: Session, *columns, where=(), size: int = BLOCK):
+    """The rows of laps in the order of their ids (the first column), `size` at a time: a lap's figures and verdict are 20 to 30 KB
+    in memory, and all laps at once were 2.2 GB with 100,000 of them, at every start (V1.2.1)."""
+    last = 0
+    while True:
+        rows = db.query(*columns).filter(Lap.id > last, *where).order_by(Lap.id).limit(size).all()
+        yield from rows
+        if len(rows) < size:
+            return
+        last = rows[-1][0]
+
+
 def stale_figure_ids(db: Session) -> List[int]:
-    """Ids of the laps whose stored figures an older analysis computed (oldest first)."""
+    """Ids of the laps whose stored figures an older analysis computed (oldest first). The database leaves out the ones that are up to
+    date, so on an ordinary start hardly a lap is read; which version the rest has is decided here."""
     out = []
-    for lap_id, stats in db.query(Lap.id, Lap.lap_stats).order_by(Lap.id).all():
+    version_of = Lap.lap_stats["version"]
+    known = version_of.as_string() == str(INSIGHTS_VERSION) if db.get_bind().dialect.name == "postgresql" else version_of.as_integer() == INSIGHTS_VERSION
+    for lap_id, stats in in_blocks(db, Lap.id, Lap.lap_stats, where=(func.coalesce(known, False).is_(False),)):
         version = stats.get("version") if isinstance(stats, dict) else None
         if not isinstance(version, int) or version < INSIGHTS_VERSION:
             out.append(lap_id)

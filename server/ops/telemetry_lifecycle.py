@@ -83,9 +83,8 @@ def find_orphaned_files(db: Session, *, min_age: timedelta = DEFAULT_MIN_ORPHAN_
     Lap.telemetry_path, older than `min_age` (see module docstring for
     why the age check exists — it's the actual safety mechanism here, not
     a tuning knob to relax casually)."""
-    known_paths = {
-        stored_path(p, stored_prefix).resolve() for (p,) in db.query(Lap.telemetry_path).all()
-    }
+    # as text, read in pieces: a Path object takes five times as much, and there is one per lap (V1.2.1)
+    known_paths = {str(stored_path(p, stored_prefix).resolve()) for (p,) in db.query(Lap.telemetry_path).yield_per(5000)}
     cutoff = datetime.now(timezone.utc).timestamp() - min_age.total_seconds()
 
     root = settings.telemetry_storage_dir
@@ -100,7 +99,7 @@ def find_orphaned_files(db: Session, *, min_age: timedelta = DEFAULT_MIN_ORPHAN_
         # (.pre_restore_<stamp>/, scripts/ops/restore.sh) are not lap files — never orphans
         if path.relative_to(root).parts[0].startswith("."):
             continue
-        if path.resolve() in known_paths:
+        if str(path.resolve()) in known_paths:
             continue
         stat = path.stat()
         if stat.st_mtime >= cutoff:

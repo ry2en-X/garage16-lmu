@@ -27,6 +27,7 @@ from server.core.config import settings
 from server.core.database import get_db
 from server.core.models import Driver, Lap
 from server.core.slugs import slugify
+from server.laps.best_laps import fastest_ids, remember
 from server.laps.leaderboard_ranking import ranked_leaderboard
 from server.laps.official import official_filter
 
@@ -55,23 +56,14 @@ def _label(track: str) -> str:
 
 def site_stats(db: Session) -> dict:
     official = official_filter()
-    laps = db.query(func.count(Lap.id)).filter(official).scalar() or 0
-    drivers = db.query(func.count(func.distinct(Lap.driver_id))).filter(official).scalar() or 0
-    tracks = db.query(func.count(func.distinct(Lap.track_name))).filter(official).scalar() or 0
+    laps, drivers, tracks = remember("site_stats", lambda: tuple(db.execute(select(
+        func.count(Lap.id), func.count(func.distinct(Lap.driver_id)), func.count(func.distinct(Lap.track_name))).where(official)).one()))
     # the fastest official lap per track and class, the most recently set first
-    ranked = (
-        select(Lap.id, Lap.track_name, Lap.car_class, Lap.car_model, Lap.lap_time, Lap.driver_id, Lap.uploaded_at,
-               func.row_number().over(partition_by=(Lap.track_name, Lap.car_class),
-                                      order_by=(Lap.lap_time.asc(), Lap.id.asc())).label("rank"))
-        .where(official)
-        .subquery()
-    )
     rows = db.execute(
-        select(ranked.c.id, ranked.c.track_name, ranked.c.car_class, ranked.c.car_model, ranked.c.lap_time,
-               ranked.c.driver_id, Driver.display_name, ranked.c.uploaded_at)
-        .join(Driver, Driver.id == ranked.c.driver_id)
-        .where(ranked.c.rank == 1)
-        .order_by(ranked.c.uploaded_at.desc())
+        select(Lap.id, Lap.track_name, Lap.car_class, Lap.car_model, Lap.lap_time, Lap.driver_id, Driver.display_name, Lap.uploaded_at)
+        .join(Driver, Driver.id == Lap.driver_id)
+        .where(Lap.id.in_(fastest_ids(db)))
+        .order_by(Lap.uploaded_at.desc())
         .limit(RECORDS_SHOWN)
     ).all()
     records = [{

@@ -1,10 +1,26 @@
 from __future__ import annotations
 
+import asyncio
+import logging
+import weakref
+
 import sqlalchemy as sa
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from server.core.config import settings
+
+logger = logging.getLogger("garage16.database")
+
+# V1.2.1: how many requests may hold a database session at the same time. A session takes a connection with its first
+# query and keeps it to the end of the request, while the request goes in and out of the 40 worker threads. When more requests
+# than connections were allowed in, the ones without a connection occupied all threads waiting for one, and the ones that had
+# one found no thread to finish and give it back: the server stood still for 30 s and answered 500. Now a request waits for its
+# turn BEFORE it takes a session, on the event loop, where waiting costs no thread. So nobody who holds a thread ever waits for a
+# connection. SPARE stays free for everything outside of requests.
+SPARE_CONNECTIONS = 5
+SLOT_WAIT_S = 20.0
+POOL_TIMEOUT_S = 10.0
 
 # PostgreSQL sessions run in UTC. Every DateTime column is "timestamp without time zone"
 # holding UTC; the code writes aware UTC datetimes, which PostgreSQL converts to the SESSION time
@@ -27,6 +43,8 @@ _pool_kwargs = (
         "pool_pre_ping": True,
         "pool_size": settings.db_pool_size,
         "max_overflow": settings.db_max_overflow,
+        # Only code outside of get_db can still wait here (background tasks, readiness): not for 30 s
+        "pool_timeout": POOL_TIMEOUT_S,
     }
 )
 engine = create_engine(settings.database_url, connect_args=_connect_args, **_pool_kwargs)
@@ -81,12 +99,46 @@ if engine.dialect.name == "sqlite":
         conn.exec_driver_sql("BEGIN IMMEDIATE")
 
 
-def get_db():
-    db = SessionLocal()
+def request_slots() -> int:
+    if settings.database_url.startswith("sqlite"):
+        return 10                                    # SQLAlchemy's own pool for a file: 5 + 10
+    return max(settings.db_pool_size + settings.db_max_overflow - SPARE_CONNECTIONS, 1)
+
+
+# One per event loop: the server has one, the tests have many
+_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+
+
+def _slots_here() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    found = _slots.get(loop)
+    if found is None:
+        found = _slots[loop] = asyncio.Semaphore(request_slots())
+    return found
+
+
+async def get_db():
+    """The request's database session. More requests than connections wait here in the order they came; whoever waited SLOT_WAIT_S
+    gets 503 with Retry-After (the desktop client keeps its laps and comes back)."""
+    import anyio                                          # here: the Discord bot imports this module, its image has no FastAPI
+    from fastapi import HTTPException
+    from fastapi.concurrency import run_in_threadpool
+
+    slots = _slots_here()
     try:
-        yield db
+        await asyncio.wait_for(slots.acquire(), SLOT_WAIT_S)
+    except asyncio.TimeoutError:
+        logger.warning("Overloaded: a request waited %.0f s for a database connection (%d at once)", SLOT_WAIT_S, request_slots())
+        raise HTTPException(503, {"code": "BUSY", "message": "The server is busy. Please try again in a moment."}, headers={"Retry-After": "15"}) from None
+    try:
+        db = SessionLocal()
+        try:
+            yield db
+        finally:
+            with anyio.CancelScope(shield=True):         # also when the visitor has gone: the connection has to go back
+                await run_in_threadpool(db.close)
     finally:
-        db.close()
+        slots.release()
 
 
 def acquire_record_lock(db, track_name: str, car_name: str) -> None:

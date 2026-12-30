@@ -43,6 +43,7 @@ from server.core.models import Driver, Lap
 from server.core.rate_limit import rate_limit
 from server.core.versioning import data_level_for_client_version
 from server.laps.lap_marks import marks_for_ids, marks_for_laps
+from server.laps.best_laps import fastest_ids, remember
 from server.laps.official import (
     VALIDITY_HELP,
     VALIDITY_PATTERN,
@@ -120,10 +121,10 @@ def circuits(q: Optional[str] = Query(default=None, max_length=100), db: Session
     records = class_records(db)
     totals = {
         track: (laps, drivers)
-        for track, laps, drivers in db.execute(
+        for track, laps, drivers in remember("circuits", lambda: db.execute(
             select(Lap.track_name, func.count(Lap.id), func.count(func.distinct(Lap.driver_id)))
             .where(official_filter()).group_by(Lap.track_name)
-        ).all()
+        ).all())
     }
 
     by_venue: Dict[str, List[dict]] = {}
@@ -172,9 +173,8 @@ def class_records(db: Session) -> Dict[str, List[dict]]:
     spellings of one class count as one."""
     out: Dict[str, Dict[Optional[str], dict]] = {}
     rows = db.execute(
-        _best_per_class(Lap.id, Lap.track_name, Lap.lap_time, Lap.car_model, Lap.car_class, Lap.driver_id, Driver.display_name,
-                        where=(official_filter(),))
-        .join(Driver, Driver.id == Lap.driver_id).order_by(Lap.lap_time.asc(), Lap.id.asc())
+        select(Lap.id, Lap.track_name, Lap.lap_time, Lap.car_model, Lap.car_class, Lap.driver_id, Driver.display_name)
+        .join(Driver, Driver.id == Lap.driver_id).where(Lap.id.in_(fastest_ids(db))).order_by(Lap.lap_time.asc(), Lap.id.asc())
     ).all()
     for row in rows:
         name = canonical_class(row.car_class)

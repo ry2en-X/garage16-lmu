@@ -2,7 +2,10 @@
 
 FastAPI reads and parses a JSON body BEFORE it runs the dependencies that check the sign-in and the rate limit, so
 without this anybody could make the server parse as much as the proxy lets through (55 MB, for laps). The lap upload
-has its own gate (server/api/upload_gate.py) and is left alone."""
+has its own gate (server/api/upload_gate.py) and is left alone.
+
+V1.2.1: an address with a NUL character (%00) is refused here, too: no track or driver has one, and PostgreSQL cannot even look for
+it (it was a 500)."""
 from __future__ import annotations
 
 from starlette.responses import JSONResponse
@@ -16,6 +19,9 @@ class BodyLimitMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and ("\x00" in scope["path"] or b"%00" in scope.get("query_string", b"")):
+            response = JSONResponse({"detail": "The address contains a character that is not allowed."}, status_code=422)
+            return await response(scope, receive, send)
         if scope["type"] != "http" or scope["path"].strip().rstrip("/").lower().endswith(UPLOAD):
             return await self.app(scope, receive, send)
         headers = dict(scope["headers"])

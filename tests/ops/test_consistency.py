@@ -96,3 +96,29 @@ def test_an_unreadable_file_is_found_by_the_deep_check(client, tmp_path, monkeyp
         stored.write_bytes(b"not parquet at all")
         report = check(db, deep=True)
     assert report["items"]["unreadable_files"][0]["lap_id"] == lap_id and not report["ok"]
+
+
+def test_laps_are_read_in_blocks_and_none_is_left_out(client):
+    """V1.2.1: all laps at once were 2.2 GB with 100,000 of them, at every start."""
+    from server.analysis.lap_insights import INSIGHTS_VERSION
+    from server.core.models import LapReport
+    from server.ops import consistency
+    from tests.helpers.v106_wp6 import add_driver, add_lap
+
+    versions = [INSIGHTS_VERSION, INSIGHTS_VERSION - 1, None, INSIGHTS_VERSION + 1, "x", 3, INSIGHTS_VERSION]
+    with SessionLocal() as db:
+        driver = add_driver(db)
+        for number, version in enumerate(versions):
+            add_lap(db, driver.id, lap_stats=None if number == 2 else {"version": version})
+        empty = add_lap(db, driver.id, lap_stats={}).id
+        db.commit()
+        ids = [row[0] for row in db.query(Lap.id).order_by(Lap.id)]
+        expected = [i for i, v in zip(ids, versions) if not isinstance(v, int) or v < INSIGHTS_VERSION] + [empty]
+        for size in (1, 2, 3, 7, 8, 500):
+            assert [row[0] for row in consistency.in_blocks(db, Lap.id, size=size)] == ids
+        assert consistency.stale_figure_ids(db) == expected
+        if db.get_bind().dialect.name == "sqlite":           # no foreign keys there: rows that point nowhere are found
+            db.add(LapReport(lap_id=999_999, reported_by_driver_id=driver.id, reason="x"))
+            db.commit()
+            report = consistency.check(db)
+            assert report["checked_laps"] == len(ids) and [i["missing"] for i in report["items"]["dangling_rows"]] == ["lap 999999"]

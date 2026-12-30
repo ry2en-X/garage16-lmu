@@ -381,8 +381,10 @@ class Settings:
         default_factory=lambda: env("TRACK_LIMITS_INVALIDATING", "").strip()
     )
 
-    db_pool_size: int = int(env("DB_POOL_SIZE", 5))
-    db_max_overflow: int = int(env("DB_MAX_OVERFLOW", 10))
+    # V1.2.1: 45 connections at most (PostgreSQL allows 100), 10 of them stay open; the others are closed after use, so a quiet
+    # server needs no more memory than before. server/core/database.py lets in as many requests as this leaves room for.
+    db_pool_size: int = int(env("DB_POOL_SIZE", 10))
+    db_max_overflow: int = int(env("DB_MAX_OVERFLOW", 35))
 
     # Only set once an operator is actually
     # decommissioning this instance in favor of another (e.g. NAS → VPS).

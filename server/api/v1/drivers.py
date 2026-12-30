@@ -34,6 +34,7 @@ from server.catalog.display import track_display_map
 from server.core.database import get_db
 from server.core.rate_limit import rate_limit
 from server.core.models import Driver, Lap, RecordEvent, Team, TeamMembership
+from server.laps.best_laps import fastest_ids
 from server.laps.official import lap_figures, official_filter
 
 router = APIRouter(tags=["drivers"])
@@ -208,8 +209,9 @@ def driver_public_profile(
 
     activity_rows = db.execute(
         select(RecordEvent, Lap.car_model)
-        .outerjoin(Lap, Lap.id == RecordEvent.lap_id)
-        .where(RecordEvent.driver_id == driver_id)
+        .join(Lap, Lap.id == RecordEvent.lap_id)
+        # V1.2.1: only while the lap counts, as on the leaderboards. A lap an admin took out stayed here as a record.
+        .where(RecordEvent.driver_id == driver_id, official_filter())
         .order_by(RecordEvent.created_at.desc())
         .limit(30)
     ).all()
@@ -326,20 +328,9 @@ def _class_bests(db: Session, pairs: set) -> dict:
     of anybody per pair, i.e. the class leaderboard's P1 (ties: the older lap id, as there)."""
     if not pairs:
         return {}
-    tracks = sorted({track for track, _cls in pairs})
-    ranked = (
-        select(
-            Lap.track_name, Lap.car_class, Lap.lap_time, Lap.driver_id,
-            func.row_number()
-            .over(partition_by=(Lap.track_name, Lap.car_class), order_by=(Lap.lap_time.asc(), Lap.id.asc()))
-            .label("rank"),
-        )
-        .where(official_filter(), Lap.track_name.in_(tracks), Lap.car_class.is_not(None))
-        .subquery()
-    )
     rows = db.execute(
-        select(ranked.c.track_name, ranked.c.car_class, ranked.c.lap_time, ranked.c.driver_id, Driver.display_name)
-        .join(Driver, Driver.id == ranked.c.driver_id)
-        .where(ranked.c.rank == 1)
+        select(Lap.track_name, Lap.car_class, Lap.lap_time, Lap.driver_id, Driver.display_name)
+        .join(Driver, Driver.id == Lap.driver_id)
+        .where(Lap.id.in_(fastest_ids(db)))
     ).all()
     return {(t, cc): (lt, did, name) for t, cc, lt, did, name in rows if (t, cc) in pairs}

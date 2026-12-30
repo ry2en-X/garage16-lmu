@@ -384,7 +384,7 @@ defaults apply otherwise. Full list with production notes: `.env.example`.
 | `GARAGE16_CORS_ORIGINS` | Comma-separated allowed origins for the web frontend — include the Cloudflare Pages domain here if the frontend is deployed separately | `http://localhost:5173` |
 | `GARAGE16_MIN_CLIENT_VERSION` | Uploads from an older `client_version` are rejected with 400 | `0.5.3` |
 | `GARAGE16_LOG_FORMAT` | `text` or `json` | `text` |
-| `GARAGE16_DB_POOL_SIZE` / `GARAGE16_DB_MAX_OVERFLOW` | PostgreSQL connection pool sizing (ignored for SQLite) | 5 / 10 |
+| `GARAGE16_DB_POOL_SIZE` / `GARAGE16_DB_MAX_OVERFLOW` | PostgreSQL connections: kept open / opened on top when needed (ignored for SQLite). Their sum minus 5 is how many requests are worked on at once, the others wait up to 20 s | 10 / 35 |
 | `GARAGE16_INTEGRITY_KEY` | V0.9.9: key of the server's MACs over stored laps and the audit log (`server/laps/integrity.py`); comma-separated for rotation (first signs, all verify). Empty = derived from `GARAGE16_SECRET_KEY`. | empty |
 | `GARAGE16_AUDIT_RETENTION_DAYS` | V0.9.9: days the audit log is kept (minimum 30). | 365 |
 | `GARAGE16_TRUSTED_PROXIES` | V0.9.8: whose `X-Forwarded-For` is believed (addresses / networks, or `private`); read from the right, so a header the visitor writes himself never changes the address the rate limits count (`server/core/client_ip.py`). docker-compose sets `private` (the app publishes no port). Empty = the socket address. | empty (compose: `private`) |

@@ -65,7 +65,11 @@ def recent_activity(limit: int = 15, db: Session = Depends(get_db)) -> List[Rece
         .order_by(Lap.uploaded_at.desc())
         .limit(min(limit, 50))
     )
-    rows = db.execute(stmt).all()
+    # V1.2.1: the newest laps are among the highest ids; all laps are only sorted when too few of those count
+    newest = db.query(func.max(Lap.id)).scalar() or 0
+    rows = db.execute(stmt.where(Lap.id > newest - RECENT_IDS)).all() if newest > RECENT_IDS else []
+    if len(rows) < min(limit, 50):
+        rows = db.execute(stmt).all()
     # Which records each lap set (one query for all of them) — the landing page groups the
     # laps into sessions and marks the ones that brought a personal best or a Garage16 Best.
     lap_ids = [row[6] for row in rows]
@@ -87,6 +91,8 @@ def recent_activity(limit: int = 15, db: Session = Depends(get_db)) -> List[Rece
         for driver_id, name, track, car, lap_time, uploaded_at, lap_id, car_model in rows
     ]
 
+
+RECENT_IDS = 2000               # so many of the newest uploads are looked through first
 
 # most important record first (Garage16 Best, team best, personal best)
 _RECORD_RANK = {"WR": 0, "TEAM_BEST": 1, "PR": 2}
