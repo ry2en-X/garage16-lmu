@@ -11,8 +11,8 @@ from client.strategy import texts
 class StrategyOverlay(Overlay):
     key = "strategy"
     title = N_("Strategy")
-    about = N_("In a race: how many laps energy and fuel last, the pit window, how much to fill up and what saves a stop.")
-    size, least, spot = (370, 150), (270, 110), (0.155, 0.38)
+    about = N_("In a race: how many laps energy and fuel last, the pit window, how much to fill up, how long the car stands for what, and what saves a stop.")
+    size, least, spot = (370, 172), (270, 126), (0.155, 0.38)
     in_pits = True                           # a made-up filling while standing at the pump would be believed
 
     def layout(self, width: int, height: int) -> None:
@@ -23,7 +23,8 @@ class StrategyOverlay(Overlay):
         def line(share: float, size: float, kind: str = "body", bold: bool = False) -> tuple:
             pixels = min(height * size, width * size * 0.42)
             return canvas.create_text(width / 2, height * share, text="", fill=p.text, font=look.font(kind, pixels, bold=bold)), kind, pixels, bold
-        self.lines = (line(0.12, 0.1), line(0.32, 0.135, "display", True), line(0.53, 0.115, "body", True), line(0.71, 0.1), line(0.89, 0.1, "body", True))
+        self.lines = (line(0.1, 0.088), line(0.27, 0.118, "display", True), line(0.45, 0.1, "body", True), line(0.61, 0.088), line(0.76, 0.088),
+                      line(0.91, 0.088, "body", True))
 
     def _fitting(self, text: str, kind: str, pixels: float, bold: bool):
         """The line's font, smaller when the text is wider than the window (German is longer than English)."""

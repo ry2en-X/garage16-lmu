@@ -26,11 +26,11 @@ NEEDED_WIDTH = 1240            # design pixels of the screen for two columns
 MINUTES, LAPS = "minutes", "laps"
 # (name in store.OWN, label, digits)
 FIGURES = (("lap_time", N_("Lap time (s)"), 1), ("energy", N_("Energy per lap (%)"), 2), ("fuel", N_("Fuel per lap (l)"), 2), ("tank", N_("Tank (l)"), 0),
-           ("lane", N_("Pit lane loss (s)"), 1), ("tyre", N_("Tyre change, per tyre (s)"), 1), ("loss", N_("Slower per lap on the tyres (s)"), 2),
+           ("lane", N_("Pit lane loss (s)"), 1), ("refuel", N_("Refuelling per second (% energy, else l)"), 2), ("tyre", N_("Tyre change, per tyre (s)"), 1), ("loss", N_("Slower per lap on the tyres (s)"), 2),
            ("price", N_("Saving 1 % costs per lap (s)"), 2))
 # (name in store.Rules, label)
-RULES = (("min_stops", N_("Pit stops prescribed")), ("max_stint_minutes", N_("Longest driving time (min)")), ("least_stop", N_("Shortest stop (s)")),
-         ("tyre_sets", N_("Tyre sets")), ("tyre_life", N_("Laps per tyre set")), ("tyres_changed", N_("Tyres per change")), ("reserve", N_("Reserve per stint (laps)")))
+RULES = (("min_stops", N_("Pit stops prescribed")), ("max_stint_minutes", N_("Longest driving time (min)")), ("least_stop", N_("Rules: stand at least (s)")),
+         ("tyre_sets", N_("Tyre sets")), ("tread", N_("Drive tyres down to (% tread)")), ("tyre_life", N_("Laps per tyre set")), ("tyres_changed", N_("Tyres per change")), ("reserve", N_("Reserve per stint (laps)")))
 WHOLE = ("min_stops", "tyre_sets", "tyre_life", "tyres_changed")
 SWITCHES = (("refuelling", N_("Refuelling allowed")), ("tyre_change", N_("A tyre change is prescribed")))
 
@@ -87,6 +87,8 @@ class StrategyWindow:
         self.unit = _choice(holder, ((MINUTES, N_("minutes or hours:minutes")), (LAPS, N_("laps"))), LAPS if rules.laps else MINUTES, lambda _value: self._typed(), width=23)
         self.unit.pack(side="left", padx=(px(8), 0))
         self._grid(page, RULES, None)
+        page.note(t("“Stand at least” stays empty unless the rules prescribe it: refuelling and tyres are worked out. “Laps per tyre set” stays empty to have "
+                    "them worked out from the wear."))
         self.switches = {}
         for name, label in SWITCHES:
             value = self.switches[name] = tk.BooleanVar(self.window, value=getattr(rules, name))
@@ -106,7 +108,7 @@ class StrategyWindow:
         page.next_row = 1
         ttk.Label(self.live, text=t("Right now"), style="Heading.TLabel").pack(anchor="w")
         ttk.Separator(self.live).pack(fill="x", pady=(0, px(4)))
-        self.live_lines = [ttk.Label(self.live, style=style) for style in ("TLabel", "Value.TLabel", "TLabel", "Muted.TLabel", "Valid.TLabel")]
+        self.live_lines = [ttk.Label(self.live, style=style) for style in ("TLabel", "Value.TLabel", "TLabel", "TLabel", "Muted.TLabel", "Valid.TLabel")]
         for label in self.live_lines:
             label.pack(anchor="w")
         page.heading(t("Plans"))
@@ -120,6 +122,7 @@ class StrategyWindow:
         self.saving_head = page.note("", "Valid")
         self.saving = page.note("", "")
         self.ratio = page.note("")
+        self.tyres = page.note("")
         self.about = page.note("")
 
     def _entry(self, parent, name: str, width: int) -> ttk.Entry:
@@ -229,7 +232,8 @@ class StrategyWindow:
         for name, _ in RULES:
             self._fill(name, texts.shown(getattr(rules, name), 0 if name in WHOLE else 2), everything, focus)
         values = {"lap_time": found.use.lap_time or None, "energy": found.use.energy, "fuel": found.use.fuel, "tank": found.tank, "lane": found.stop.lane,
-                  "tyre": found.stop.tyre, "loss": found.tyres.loss, "price": found.price}
+                  "tyre": found.stop.tyre, "refuel": found.stop.energy_rate if found.sources["refuel"] != figures_module.MISSING and found.stop.fuel_rate is None else found.stop.fuel_rate,
+                  "loss": found.tyres.loss, "price": found.price}
         for name, _, digits in FIGURES:
             self._fill(name, texts.shown(values[name], digits), everything, focus)
             self._sources[name].configure(text=t(figures_module.SOURCES[found.sources[name]]))
@@ -278,7 +282,7 @@ class StrategyWindow:
         self.live.grid()
         colors = {"good": self.theme.palette.valid, "warn": self.theme.palette.gold, "bad": self.theme.palette.signal_text}
         for index, (label, (text, color)) in enumerate(zip(self.live_lines, texts.advice_lines(advice, found))):
-            label.configure(text=text, foreground=colors.get(color, self.theme.palette.muted if index == 3 else self.theme.palette.text))
+            label.configure(text=text, foreground=colors.get(color, self.theme.palette.muted if index == 4 else self.theme.palette.text))
 
     def _draw_plans(self, found, result: calc.Result) -> None:
         px, palette = self.px, self.theme.palette
@@ -287,7 +291,8 @@ class StrategyWindow:
         self.bar.delete("all")
         practice = t("Energy per lap was measured in practice. In a race it may be clearly more: check it in the first laps.") \
             if figures_module.energy_from_practice(found, self.service.tracker) else ""
-        self.ratio.configure(text="\n".join(filter(None, (texts.ratio_line(found.use), practice))))
+        self.ratio.configure(text="\n".join(filter(None, (texts.refuel_line(found), texts.ratio_line(found.use), practice))))
+        self.tyres.configure(text=texts.tyre_line(found))
         self.problem.configure(text=t(texts.PROBLEMS[result.problem]) if result.problem else "")
         plan = next((plan for plan in result.plans if plan.stops == self._chosen), None) or next((plan for plan in result.plans if plan.best), None)
         best = next((plan for plan in result.plans if plan.best), None)
@@ -295,7 +300,7 @@ class StrategyWindow:
         self.saving_head.configure(text=head, style="Valid.TLabel" if result.saving is not None and result.saving.pays else "Muted.TLabel")
         self.saving.configure(text=saving)
         self.about.configure(text="" if plan is None else " ".join(filter(None, (
-            texts.stint_line(result), t("Calculated with even lap times, without safety car, traffic and repairs. The last filling holds one lap more, in case the leader is just ahead of the clock.")
+            texts.stint_line(result, found), t("Calculated with even lap times, without safety car, traffic and repairs. The last filling holds one lap more, in case the leader is just ahead of the clock.")
             if found.race.timed else t("Calculated with even lap times, without safety car, traffic and repairs.")))))
         if plan is None:
             return
@@ -306,12 +311,12 @@ class StrategyWindow:
             for column, text in enumerate(cells[1:], 1):
                 ttk.Label(self.table, text=text, style="Valid.TLabel" if other.best and column == 4 else "TLabel" if other is plan else "Muted.TLabel").grid(
                     row=row, column=column, sticky="w", padx=(0, px(20)))
-        rows = texts.service_rows(plan)
+        titles, rows = texts.service_table(plan, found)
         if rows:
-            self._header(self.details, (N_("Stop"), N_("Lap"), N_("Window"), N_("Fill up to"), N_("Tyres"), N_("Standing"), N_("In total")))
+            self._header(self.details, titles, 14)
         for row, cells in enumerate(rows, 1):
             for column, text in enumerate(cells):
-                ttk.Label(self.details, text=text).grid(row=row, column=column, sticky="w", padx=(0, px(20)), pady=px(1))
+                ttk.Label(self.details, text=text).grid(row=row, column=column, sticky="w", padx=(0, px(14)), pady=px(1))
         width, height = px(BAR_WIDTH), px(BAR_HEIGHT)
         for index, (begin, end, count) in enumerate(texts.share_of_race(plan)):
             left, right = begin * width, end * width
@@ -319,9 +324,9 @@ class StrategyWindow:
             if right - left > px(26):
                 self.bar.create_text((left + right) / 2, height / 2, text=str(count), fill=palette.on_signal, font="G16BodyBold")
 
-    def _header(self, parent, titles) -> None:
+    def _header(self, parent, titles, gap: int = 20) -> None:
         for column, title in enumerate(titles):
-            ttk.Label(parent, text=t(title), style="Small.TLabel").grid(row=0, column=column, sticky="w", padx=(0, self.px(20)))
+            ttk.Label(parent, text=t(title), style="Small.TLabel").grid(row=0, column=column, sticky="w", padx=(0, self.px(gap)))
 
     def _show(self, stops: int) -> None:
         self._chosen = stops

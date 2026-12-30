@@ -102,7 +102,8 @@ class StrategyService:
         lanes = [stop.lane for stop in stops if stop.lane is not None]
         use = tracker.use() if len(tracker.laps) >= figures_module.MIN_LAPS else None
         store.keep(track, car, tracker.race, use, tank, lanes if len(lanes) != lanes_kept else [],
-                   [(stop.litres, stop.standing) for stop in stops[stops_kept:] if stop.litres >= figures_module.MIN_LITRES])
+                   [store.KeptStop(stop.litres, stop.standing, stop.energy, stop.filling, stop.tyres) for stop in stops[stops_kept:]
+                    if stop.litres >= figures_module.MIN_LITRES or stop.energy >= figures_module.MIN_ENERGY], tracker.wear())
         self._saved = (changed, len(stops), len(lanes))
 
     def ask(self) -> None:

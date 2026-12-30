@@ -64,6 +64,13 @@ class Lap:
     time: float
     fuel: Optional[float]           # litres used
     energy: Optional[float]         # % of the virtual energy used
+    wear: Optional[tuple] = None    # % of the tread used, per tyre: FL, FR, RL, RR (V1.2.1)
+
+
+def wear_of(state) -> Optional[tuple]:
+    """Tread left of the four tyres, 0..1, None when LMU does not say."""
+    wear = tuple(getattr(state, name, math.nan) for name in ("wear_fl", "wear_fr", "wear_rl", "wear_rr"))
+    return wear if all(0.0 <= value <= 1.0 + 1e-6 for value in wear) and max(wear) > 0 else None
 
 
 @dataclass(frozen=True)
@@ -80,7 +87,7 @@ class StintTracker:
         self.laps: List[Lap] = []
         self._context = self._last = None
         self._clean = False
-        self._start: tuple = (math.nan, math.nan)
+        self._start: tuple = (math.nan, math.nan, None)
         self._waiting = False             # for LMU's own time of the last lap
 
     def feed(self, state) -> None:
@@ -92,10 +99,11 @@ class StintTracker:
             if self._clean and last.count_lap_flag == 2 and not math.isnan(state.lap_time):
                 # the lap clock at the line: both laps' clocks and LMU's time between the two states
                 seconds = last.lap_time + (state.et - last.et) - state.lap_time
-                self.laps.append(Lap(seconds, self._used(self._start[0], last.fuel, 1.0), self._used(self._start[1], last.virtual_energy, 100.0)))
+                self.laps.append(Lap(seconds, self._used(self._start[0], last.fuel, 1.0), self._used(self._start[1], last.virtual_energy, 100.0),
+                                     self._worn(self._start[2], wear_of(last))))
                 self._waiting = True
             self._clean = not math.isnan(state.lap_time)
-            self._start = (state.fuel, state.virtual_energy)
+            self._start = (state.fuel, state.virtual_energy, wear_of(state))
         if state.hidden & PITS:
             self.laps, self._waiting, self._clean = [], False, False
         if state.hidden & (PITS | OUT_LAP | NOT_FROM_LINE):
@@ -112,6 +120,14 @@ class StintTracker:
     def _used(before: float, after: float, scale: float) -> Optional[float]:
         used = (before - after) * scale
         return used if used > 0.001 else None                 # NaN, a refill or a car without it
+
+    @staticmethod
+    def _worn(before: Optional[tuple], after: Optional[tuple]) -> Optional[tuple]:
+        """Per tyre; None when LMU says nothing or a tyre got better (changed, mended)."""
+        if before is None or after is None:
+            return None
+        worn = tuple((old - new) * 100.0 for old, new in zip(before, after))
+        return worn if all(0.0 <= value < 50.0 for value in worn) and max(worn) > 0 else None
 
     def summary(self) -> Optional[Summary]:
         if not self.laps:

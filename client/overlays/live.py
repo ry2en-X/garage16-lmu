@@ -33,6 +33,13 @@ SPIN_MIN_MPS = 5.0
 DRIVES_MPS, DRIVES_S = 10.0, 3.0   # the driver himself this fast for this long: he is in the car, whatever in_realtime says
 
 NAN = math.nan
+NO_WEAR = (NAN,) * 4
+
+
+def _wear(tele) -> tuple:
+    """Tread left of the four tyres (FL, FR, RL, RR), as LMU says it: 1 = new."""
+    wheels = getattr(tele, "wheel", None)
+    return NO_WEAR if wheels is None else tuple(wheels[index].wear for index in range(4))
 
 
 class LiveLap:
@@ -151,6 +158,7 @@ class LiveLap:
             int(getattr(tele, "track_limits_steps", 0)), getattr(scoring, "num_penalties", 0), getattr(scoring, "num_pitstops", 0),
             getattr(session, "max_laps", 0), self.lap_serial & 0xFFFFFFFF, self.context_serial & 0xFFFFFFFF, hidden,
             1 if getattr(tele, "lap_invalidated", 0) else 0, scoring.count_lap_flag & 0xFF, 1 if in_pits else 0,
+            *_wear(tele),
         )
 
     def context_values(self, frame) -> tuple:

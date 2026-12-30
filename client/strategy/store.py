@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field, fields, replace
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from client.overlays.settings import _folder, _read, _write
 from client.strategy.calc import Use
@@ -34,16 +34,17 @@ class Rules:
     reserve: float = 0.3
     tyres_changed: int = 4
     least_stop: Optional[float] = None
-    tyre_life: Optional[int] = None
+    tyre_life: Optional[int] = None                 # typed in; None = worked out from the wear and `tread`
     # the figures of figures.py, overwritten for the car and track in `own_for`
     own: Dict[str, float] = field(default_factory=dict)
     own_for: str = ""
+    tread: float = 20.0                             # % a tyre is driven down to
 
 
 LIMITS = {"minutes": (1, 2880), "laps": (1, 5000), "min_stops": (0, 100), "max_stint_minutes": (1, 2880), "tyre_sets": (1, 100), "reserve": (0, 10),
-          "least_stop": (0, 3600), "tyre_life": (1, 1000), "tyres_changed": (1, 4)}
+          "least_stop": (0, 3600), "tyre_life": (1, 1000), "tyres_changed": (1, 4), "tread": (0, 95)}
 OWN = {"lap_time": (10, 1200), "energy": (0.05, 100), "fuel": (0.05, 100), "tank": (1, 500), "lane": (0, 600), "tyre": (0, 60), "loss": (0, 10),
-       "price": (0, 10)}
+       "price": (0, 10), "refuel": (0.05, 50)}
 
 
 def number(value, low: float, high: float) -> Optional[float]:
@@ -80,6 +81,18 @@ def save_rules(rules: Rules) -> None:
 
 # ---------------------------------------------------------------------- measured earlier
 
+class KeptStop(NamedTuple):
+    """V1.2.0 kept (litres, standing) only, and too few litres: those are not read any more."""
+    litres: float
+    standing: float
+    energy: float                                    # %
+    filling: float                                   # seconds
+    tyres: int
+
+
+STOP_LIMITS = ((0, 500), (0, 600), (0, 100.5), (0, 600), (0, 4))
+
+
 @dataclass(frozen=True)
 class Kept:
     """The history of one track and car."""
@@ -87,7 +100,8 @@ class Kept:
     practice: Optional[Use] = None
     tank: Optional[float] = None
     lane: Optional[float] = None
-    stops: Tuple[Tuple[float, float], ...] = ()      # (litres, seconds standing), the newest last
+    stops: Tuple["KeptStop", ...] = ()               # the newest last
+    wear: Optional[Tuple[float, ...]] = None         # % of the tread per lap: FL, FR, RL, RR
 
 
 def combination(track: str, car: str) -> str:
@@ -105,8 +119,13 @@ def kept_of(data) -> Kept:
         return Kept()
     stops = data.get("stops") if isinstance(data.get("stops"), list) else []
     return Kept(_use_of(data.get("race")), _use_of(data.get("practice")), number(data.get("tank"), *OWN["tank"]), number(data.get("lane"), *OWN["lane"]),
-                tuple((float(stop[0]), float(stop[1])) for stop in stops if isinstance(stop, list) and len(stop) == 2
-                      and number(stop[0], 0, 500) is not None and number(stop[1], 0, 600) is not None))
+                tuple(KeptStop(*map(float, stop[:4]), int(stop[4])) for stop in stops if isinstance(stop, list) and len(stop) == len(STOP_LIMITS)
+                      and all(number(value, *limits) is not None for value, limits in zip(stop, STOP_LIMITS))), _wear_of(data.get("wear")))
+
+
+def _wear_of(data) -> Optional[Tuple[float, ...]]:
+    good = isinstance(data, list) and len(data) == 4 and all(number(value, 0, 50) is not None for value in data)
+    return tuple(map(float, data)) if good and max(data) > 0 else None
 
 
 def combinations() -> List[Tuple[str, str]]:
@@ -119,7 +138,8 @@ def load_kept(track: str, car: str) -> Kept:
     return kept_of(_read(HISTORY_FILE).get(combination(track, car)))
 
 
-def keep(track: str, car: str, race: bool, use: Optional[Use], tank: Optional[float], lanes: List[float], stops: List[Tuple[float, float]]) -> None:
+def keep(track: str, car: str, race: bool, use: Optional[Use], tank: Optional[float], lanes: List[float], stops: List[KeptStop],
+         wear: Optional[Tuple[float, ...]] = None) -> None:
     """Writes what a session measured. `stops`, `lanes`: only those not written yet."""
     if not track or not car:
         return
@@ -135,7 +155,9 @@ def keep(track: str, car: str, race: bool, use: Optional[Use], tank: Optional[fl
         entry["lane"] = round(sorted(lanes)[len(lanes) // 2], 1)
     if stops:
         entry["stops"] = (list(entry["stops"]) if isinstance(entry.get("stops"), list) else [])
-        entry["stops"] = (entry["stops"] + [[round(litres, 1), round(seconds, 1)] for litres, seconds in stops])[-KEEP_STOPS:]
+        entry["stops"] = (entry["stops"] + [[round(value, 1) for value in stop] for stop in stops])[-KEEP_STOPS:]
+    if wear:
+        entry["wear"] = [round(value, 3) for value in wear]
     entry["seen"] = int(time.time())
     everything[key] = entry                              # to the end: the oldest go first
     while len(everything) > KEEP_COMBINATIONS:

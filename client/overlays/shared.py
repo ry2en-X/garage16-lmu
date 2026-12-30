@@ -58,6 +58,7 @@ STATE_FIELDS = (
     ("invalidated", "B"),        # LMU's own flag for the running lap
     ("count_lap_flag", "B"),     # 2 = lap and time count
     ("in_pits", "B"),
+    ("wear_fl", "f"), ("wear_fr", "f"), ("wear_rl", "f"), ("wear_rr", "f"),      # tread left, 1 = new; NaN = not known (V1.2.1)
 )
 CONTEXT_FIELDS = (("serial", "I"), ("session", "i"), ("track_length", "d"), ("track_name", "64s"), ("vehicle_name", "64s"),
                   ("vehicle_model", "64s"), ("veh_file", "64s"), ("vehicle_class", "32s"))

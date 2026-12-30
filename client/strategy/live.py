@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Optional
 
 from client.overlays.shared import text
@@ -19,6 +20,8 @@ class LiveStrategy:
         self.tracker = SessionTracker()
         self.files = store.Files()
         self.track = self.car = ""
+        self._answer: Optional[tuple] = None
+        self._again = 0.0
 
     def feed(self, state) -> None:
         self.tracker.feed(state)
@@ -35,9 +38,16 @@ class LiveStrategy:
         """(Advice, Figures) in a race, None otherwise."""
         if not self.tracker.race:
             return None
+        begin = time.monotonic()
+        if begin < self._again:
+            return self._answer
         found = self.figures()
         advice = figures_module.advice(found, self.tracker)
-        return None if advice is None else (advice, found)
+        took = time.monotonic() - begin
+        # a 24-hour race on tyres that get slower takes a third of a second to work out: never more than 5 % of the time
+        self._again = begin + 20 * took if took > 0.025 else 0.0
+        self._answer = None if advice is None else (advice, found)
+        return self._answer
 
 
 def example() -> tuple:

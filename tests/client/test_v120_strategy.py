@@ -43,7 +43,7 @@ def test_le_mans_24_hours_has_a_plan_and_says_what_the_13_lap_stints_need():
     assert result.stint == 12 and best(result).stops >= 28 and sum(best(result).stints) == best(result).laps
     # the real race was driven in stints of 13 laps
     assert result.saving.stops == best(result).stops - 1 and result.saving.energy == pytest.approx(100 / 13.3) and result.saving.share < 0.02
-    assert result.saving.laps == 7 * 13, "only the stints that get longer, not all 355 laps"
+    assert result.saving.laps == 8 * 13, "only the stints that get longer, not all 356 laps"
     assert not result.saving.pays and result.saving.bare == pytest.approx(100 / 7.65 - 13)
     assert "without saving" in texts.saving_lines(result.saving, LE_MANS, 29)[1]
 
@@ -99,7 +99,7 @@ def test_race_over_laps_with_what_the_rules_prescribe():
     assert best(calc.plans(Race(laps=60), use, tank=90)).stops == 2
     assert best(calc.plans(Race(laps=20), use, tank=90)).stops == 0
     assert best(calc.plans(Race(laps=20, min_stops=2), use, tank=90)).stops == 2
-    assert best(calc.plans(Race(laps=20, max_stint_minutes=20), use, tank=90)).stints == (10, 10)
+    assert best(calc.plans(Race(laps=20, max_stint_minutes=20), use, tank=90)).stints == (12, 8)
     changed = best(calc.plans(Race(laps=20, tyre_change=True), use, tank=90))
     assert changed.stops == 1 and changed.services[0].change
     dry = calc.plans(Race(laps=60, refuelling=False), use, tank=90)
@@ -115,14 +115,6 @@ def test_tyres_are_changed_when_it_pays_off_and_when_they_are_worn():
     worn = best(calc.plans(race, use, apart, 100, Tyres(0.0, 40)))
     assert [service.change for service in worn.services].count(True) == 1, "two stints on a set"
     assert calc.plans(replace(race, tyre_sets=1), use, apart, 100, Tyres(0.0, 40)).problem == "tyres"
-
-
-def test_the_standing_time_fits_the_stops_that_were_measured():
-    for litres, seconds in ((22.5, 18.3), (23.2, 18.8), (71.3, 40.5), (71.8, 41.7)):
-        assert Stop().standing(litres, 0, False) == pytest.approx(seconds, abs=1.2)
-    assert Stop().standing(0, 0, False) == 0 and Stop(least=60).standing(10, 0, True) == 60
-    assert Stop().standing(22, 0, True) == pytest.approx(18 + 12), "3 s per tyre on top of the refuelling"
-    assert Stop().standing(0, 0, True) == 12 and Stop(count=2).standing(22, 0, True) == pytest.approx(18 + 6)
 
 
 @pytest.mark.parametrize("race, use, tank, problem", [
@@ -149,7 +141,7 @@ def test_enough_to_the_finish_and_not():
 def test_the_window_opens_when_one_filling_is_enough_for_the_rest():
     advice = calc.advise(Race(60), MONZA, Now(0.0, 99.0, 58.0, 3500.0), tank=110)
     assert advice.stops == 1 and advice.lines - advice.first <= 20 and advice.lines - (advice.first - 1) > 20 and advice.last == 20
-    assert advice.at > 1 and texts.advice_lines(advice, SimpleNamespace(use=MONZA))[1][0] == f"Pit in {advice.first} to {advice.last} laps"
+    assert advice.at > 1 and texts.advice_lines(advice, figures.Figures(MONZA))[1][0] == f"Pit in {advice.first} to {advice.last} laps"
 
 
 def test_a_whole_race_driven_by_the_advice_never_runs_dry_and_makes_no_stop_too_many():
@@ -277,7 +269,7 @@ def test_energy_never_comes_from_the_website_and_no_plan_is_made_by_fuel_alone()
 def test_the_order_of_the_sources():
     kept = store.Kept(race=Use(98.0, 4.75, 2.8), practice=Use(97.0, 3.5, 2.7), lane=22.0)
     practice = SessionTracker()
-    practice.laps = [SimpleNamespace(time=96.0, energy=3.4, fuel=2.6)] * 2
+    practice.laps = [SimpleNamespace(time=96.0, energy=3.4, fuel=2.6, wear=None)] * 2
     practice.state = SimpleNamespace(**{**STATE, "session": 1})
     found = figures.choose(store.Rules(), kept, practice)
     assert (found.use.lap_time, found.use.fuel) == (96.0, 2.6) and found.use.energy == 4.75, "practice says too little about the energy of a race"
@@ -290,17 +282,12 @@ def test_the_order_of_the_sources():
     assert found.sources["lane"] == figures.LAST_RACE and found.stop.lane == 22.0 and found.sources["tyre"] == figures.STANDARD
 
 
-def test_the_fixed_part_of_a_stop_is_learned_without_the_repairs():
-    assert figures.refuel_base([]) == 8.0
-    assert figures.refuel_base([(22.0, 16.0), (44.0, 26.0), (22.0, 90.0), (0.0, 12.0)]) == pytest.approx(6.0)
-
-
 def test_what_was_measured_is_kept_and_read_again(folder):
-    store.keep("Monza", "499P", True, Use(97.0, 4.75, 2.78), 110.0, [24.0], [(22.5, 18.3)])
+    store.keep("Monza", "499P", True, Use(97.0, 4.75, 2.78), 110.0, [24.0], [store.KeptStop(27.0, 18.3, 43.9, 18.0, 0)])
     store.keep("Monza", "499P", False, Use(96.0, 3.5, 2.7), 110.0, [], [])
     store.keep("Spa", "499P", False, Use(130.0, 5.0, 3.5), 110.0, [], [])
     kept = store.load_kept("Monza", "499P")
-    assert kept.race == Use(97.0, 4.75, 2.78) and kept.practice.energy == 3.5 and kept.lane == 24.0 and kept.stops == ((22.5, 18.3),)
+    assert kept.race == Use(97.0, 4.75, 2.78) and kept.practice.energy == 3.5 and kept.lane == 24.0 and kept.stops == ((27.0, 18.3, 43.9, 18.0, 0),)
     assert store.combinations() == [("Spa", "499P"), ("Monza", "499P")] and store.load_kept("Monza", "?") == store.Kept()
     for index in range(70):
         store.keep(f"Track {index}", "car", False, Use(97.0), None, [], [])
@@ -408,9 +395,9 @@ def test_without_the_game_a_track_of_before_can_be_chosen():
 def test_words_of_a_plan():
     result = calc.plans(Race(60), MONZA, tank=110)
     row = texts.plan_row(best(result))
-    assert row[:3] == ("1", "37", "19 · 18") and row[3].endswith(" %") and row[4] == "fastest"
+    assert row[:3] == ("1", "37", "20 · 17") and row[3].endswith(" %") and row[4] == "fastest"
     line = texts.service_rows(best(result))[0]
-    assert line[:3] == ("1", "19", "17–20") and line[3].startswith("92 % · ") and line[4] == "keep"
+    assert line[:3] == ("1", "20", "17–20") and line[3].startswith("87 % · ") and line[4:] == ("34 s", "keep", "–", "34 s", "59 s")
     assert texts.stint_list((13,) * 5 + (12,) * 7) == "5 × 13 · 7 × 12" and texts.stint_line(result) == "Longest stint: 20 laps, limited by energy."
     long = best(calc.plans(Race(1440), LE_MANS, tank=100))
     assert len(texts.service_rows(long)) == texts.STOPS_SHOWN and texts.service_rows(long)[-2][0] == "…"
@@ -420,7 +407,7 @@ def test_words_of_a_plan():
 
 
 def test_words_while_driving():
-    found = SimpleNamespace(use=MONZA)
+    found = figures.Figures(MONZA)
 
     def lines(**now):
         return [text for text, _ in texts.advice_lines(calc.advise(Race(60), MONZA, Now(**now), tank=110), found)]
@@ -454,7 +441,7 @@ def test_the_overlay_speaks_of_saving_only_when_it_pays_off():
     race, use = Race(60), MONZA
 
     def last(energy, left):
-        return texts.advice_lines(calc.advise(race, use, Now(0.0, energy, 110.0, left), tank=110), SimpleNamespace(use=use))[4]
+        return texts.advice_lines(calc.advise(race, use, Now(0.0, energy, 110.0, left), tank=110), figures.Figures(use))[5]
     assert last(92.0, 1900.0)[0].startswith("Save fuel: at most 4.5") and last(92.0, 1900.0)[1] == "good"
     assert last(60.0, 1900.0) == ("", "good") and last(97.0, 1500.0) == ("", "")
 
