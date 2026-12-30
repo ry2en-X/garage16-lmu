@@ -34,7 +34,7 @@ from server.analysis.distance_axis import distance_axis
 from server.analysis.telemetry_channels import G, _to_celsius, _to_kpa
 from server.laps.official import lap_counts
 
-INSIGHTS_VERSION = 8   # 8: V1.0.9 the figures other laps are compared with ("trace", server/laps/lap_trace.py); 7: V1.0.6 the lock-up spots per lap are stored (laps.lock_spots, filled in by the same recomputation); 6: V1.0.5 no corner at the ends of a lap (stored corners); 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
+INSIGHTS_VERSION = 9   # 9: V1.2.1 the refuelled amount (fuel_added_l) and with it the fuel used on a pit lap; 8: V1.0.9 the figures other laps are compared with ("trace", server/laps/lap_trace.py); 7: V1.0.6 the lock-up spots per lap are stored (laps.lock_spots, filled in by the same recomputation); 6: V1.0.5 no corner at the ends of a lap (stored corners); 2: track conditions per lap (wet share), V0.9.3.1; 3: corners, fuel per
 #                         sector, energy left, pit lane, traffic, engine map; 4: profile and
 #                         corners on the telemetry-rate distance axis, pedal points interpolated
 #                         5: V0.9.8 — the distance axis spreads a stretch with a long speed gap in time
@@ -60,7 +60,6 @@ COLUMNS: tuple = (
 
 # Traffic — a car ahead closer than this (LMU's time gap to the car ahead on track)
 TRAFFIC_GAP_S = 1.0
-REFUEL_STEP_L = 0.05     # a rise of the fuel level per sample above this is refuelling, not noise
 REFUEL_MIN_L = 0.5       # less than this in a whole lap is not reported as a refuel
 TYRE_CHANGE_RISE = 0.02  # remaining tread rising by 2 points or more: a new tyre was fitted
 STATIONARY_MPS = 0.5
@@ -96,6 +95,25 @@ def _weights(t: np.ndarray) -> np.ndarray:
 def _share(mask: np.ndarray, weights: np.ndarray) -> Optional[float]:
     total = float(weights.sum())
     return _round(100.0 * float(weights[mask].sum()) / total, 1) if total > 0 else None
+
+
+def refuelled(level: np.ndarray) -> float:
+    """Litres filled in: every rise from a lowest level to the highest one after it, when it is no noise (REFUEL_MIN_L).
+    V1.2.1: until then the rises from sample to sample were added up and those below 0.05 l left out as noise. LMU fills about
+    0.04 l per sample: of 82 l that really went in, 68.7 were counted, and in an LMP2 nothing at all."""
+    steps = np.diff(level)
+    turns = np.flatnonzero(np.sign(steps[1:]) != np.sign(steps[:-1])) + 1          # only where the direction changes
+    points = [float(level[0]), *level[turns].tolist(), float(level[-1])]
+    added, low, high = 0.0, points[0], points[0]
+    for value in points[1:]:
+        if value > high:
+            high = value
+        elif high - low >= REFUEL_MIN_L and high - value >= REFUEL_MIN_L:          # driving again: that stop is over
+            added += high - low
+            low = high = value
+        elif value < low:
+            low = high = value
+    return added + (high - low if high - low >= REFUEL_MIN_L else 0.0)
 
 
 def _first_last(values: Optional[np.ndarray]) -> Optional[tuple]:
@@ -223,16 +241,14 @@ def compute(columns: Dict[str, np.ndarray], *, lap_time: float, tail_samples: in
         out["gear_changes"] = int(np.count_nonzero(np.diff(g))) if g.size > 1 else 0
 
     fuel = _first_last(col("fuel"))
-    # Refuelling during the lap, MEASURED — the sum of the rises of the fuel level
-    # (a pit stop fills the tank over several seconds; noise below 0.05 l per sample is ignored).
+    # Refuelling during the lap, MEASURED — how far the fuel level rose above the lowest point before it (refuelled()).
     # The lap's consumption is then first - last + what was added.
     added = 0.0
     fuel_col = col("fuel")
     if fuel_col is not None:
         level = fuel_col[np.isfinite(fuel_col)]
         if level.size > 1:
-            rises = np.diff(level)
-            added = float(rises[rises > REFUEL_STEP_L].sum())
+            added = refuelled(level)
     if added >= REFUEL_MIN_L:
         out["fuel_added_l"] = _round(added, 1)
     else:
