@@ -580,7 +580,12 @@ DE = {
     "No plan is possible: without refuelling the energy or the fuel does not last.":
         "Kein Plan möglich: Ohne Nachtanken reichen Energie oder Kraftstoff nicht.",
     "No plan is possible with this number of tyre sets and this tyre life.": "Mit dieser Zahl an Reifensätzen und dieser Haltbarkeit ist kein Plan möglich.",
+    "No plan was found that could sensibly be driven. Check the number of tyre sets, the tyre life and the driving time.":
+        "Es wurde kein sinnvoll fahrbarer Plan gefunden. Prüfe die Zahl der Reifensätze, die Haltbarkeit der Reifen und die Fahrzeit.",
     "fastest": "am schnellsten",
+    "probably fastest": "wohl am schnellsten",
+    "This race is hard to work out: another plan could be up to {0} s faster.":
+        "Dieses Rennen ist schwer zu berechnen: Ein anderer Plan könnte bis zu {0} s schneller sein.",
     "Longest stint: {0}, limited by {1}.": "Längster Stint: {0}, begrenzt durch {1}.",
     "{0} ÷ {1} = {2} laps, minus {3} in reserve.": "{0} ÷ {1} = {2} Runden, abzüglich {3} Reserve.",
     "Tyres: their wear is not known yet, so they limit nothing. Drive three clean laps here or type in the laps per set.":
@@ -592,8 +597,10 @@ DE = {
     "front right": "vorne rechts",
     "rear left": "hinten links",
     "rear right": "hinten rechts",
-    "How fast this car refuels is not known yet, so the standing times are without it. Type it in, or make a stop in a race.":
-        "Wie schnell dieses Auto tankt, ist noch nicht bekannt, die Standzeiten sind deshalb ohne Tanken. Trag es ein oder mach einen Stopp im Rennen.",
+    "How fast this car refuels is not known yet: the standing times and the comparison of the plans are without it. Another plan may be faster, and it can be "
+    "a lap less. Type it in, or make a stop in a race.":
+        "Wie schnell dieses Auto tankt, ist noch nicht bekannt: Die Standzeiten und der Vergleich der Pläne sind deshalb ohne Tanken. Ein anderer Plan kann schneller "
+        "sein, und es kann eine Runde weniger werden. Trag es ein oder mach einen Stopp im Rennen.",
     "Fuel ratio in the pit menu: at least {0}": "Kraftstoff-Verhältnis (Fuel Ratio) im Boxenmenü: mindestens {0}",
     "typed in": "eingetragen",
     "this session": "diese Session",
@@ -648,6 +655,9 @@ DE = {
     "The stop costs {0} s, saving costs about {1} s.": "Der Stopp kostet {0} s, das Sparen etwa {1} s.",
     "Saving fuel pays off: one whole stint less, {0} instead of {1} stops": "Sprit sparen lohnt sich: ein ganzer Stint weniger, {0} statt {1} Stopps",
     "In the end about {0} s faster.": "Unterm Strich rund {0} s schneller.",
+    "One stop less is possible by saving fuel": "Mit Sparen wäre ein Stopp weniger möglich",
+    "Whether it pays off cannot be said before it is known how fast this car refuels.":
+        "Ob es sich lohnt, lässt sich erst sagen, wenn bekannt ist, wie schnell dieses Auto tankt.",
     "One stop less is possible, but saving fuel does not pay off": "Ein Stopp weniger wäre möglich, aber das Sparen lohnt sich nicht",
     "Save fuel: at most {0} per lap = 1 stop less, about {1} s": "Sparen: höchstens {0} je Runde = 1 Stopp weniger, rund {1} s",
     "Tyre change, per tyre (s)": "Reifenwechsel je Reifen (s)",

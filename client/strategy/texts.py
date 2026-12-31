@@ -18,6 +18,7 @@ PROBLEMS = {
     "short": N_("With these figures not a single lap is possible. Check consumption, tank and driving time."),
     "no_fuel": N_("No plan is possible: without refuelling the energy or the fuel does not last."),
     "tyres": N_("No plan is possible with this number of tyre sets and this tyre life."),
+    "unsolved": N_("No plan was found that could sensibly be driven. Check the number of tyre sets, the tyre life and the driving time."),
 }
 
 
@@ -64,8 +65,8 @@ def stint_list(stints: Tuple[int, ...]) -> str:
     return " · ".join(f"{times} × {count}" if times > 1 else str(count) for count, times in groups)
 
 
-def plan_row(plan: calc.Plan) -> Tuple[str, ...]:
-    """Stops, laps, stints, at the stops, seconds behind."""
+def plan_row(plan: calc.Plan, sure: bool = True) -> Tuple[str, ...]:
+    """Stops, laps, stints, at the stops, seconds behind. `sure`: calc.Result.sure."""
     if not plan.services:
         what = "–"
     else:
@@ -74,36 +75,35 @@ def plan_row(plan: calc.Plan) -> Tuple[str, ...]:
         numbers = [up(level) for level in levels if level is not None]
         what = "–" if not numbers else f"{numbers[0]} {unit}" if len(set(numbers)) == 1 else \
             " · ".join(map(str, numbers)) + f" {unit}" if len(numbers) <= 4 else f"{min(numbers)}–{max(numbers)} {unit}"
-    return (str(plan.stops), str(plan.laps), stint_list(plan.stints), what, t("fastest") if plan.best else f"+{plan.behind:.0f} s")
+    return (str(plan.stops), str(plan.laps), stint_list(plan.stints), what, (t("fastest") if sure else t("probably fastest")) if plan.best else f"+{plan.behind:.0f} s")
 
 
 SERVICE_TITLES = (N_("Stop"), N_("Lap"), N_("Window"), N_("Fill up to"), N_("Refuelling"), N_("Tyres"), N_("Waiting"), N_("Standing"), N_("In total"))
 WAITING = 6                     # until the rules' minimum is over: that column is only there when they have one
 
 
-def service_row(service: calc.Service, number: int, missing: bool = False) -> Tuple[str, ...]:
-    """One stop, see SERVICE_TITLES. `missing`: how fast the car refuels is not known, its time is not in the sums."""
+def service_row(service: calc.Service, number: int) -> Tuple[str, ...]:
+    """One stop, see SERVICE_TITLES. When nobody knows how fast the car refuels, its time is not in the sums."""
     window = f"{service.first}–{service.last}" if service.first != service.last else str(service.lap)
-    parts, unknown = service.parts, missing and service.litres > 0
-    more = " + ?" if unknown else ""
-    return (str(number), str(service.lap), window, fill(service.energy, service.fuel) or "–", "?" if unknown else seconds(parts.refuelling),
-            t("new · {0}", seconds(parts.tyres)) if service.change else t("keep"), seconds(parts.waiting), f"{service.standing:.0f} s{more}", f"{service.total:.0f} s{more}")
+    parts, more = service.parts, "" if service.parts.known else " + ?"
+    return (str(number), str(service.lap), window, fill(service.energy, service.fuel) or "–", seconds(parts.refuelling) if parts.known else "?",
+            t("new · {0}", seconds(parts.tyres)) if service.change else t("keep"), seconds(parts.waiting) if parts.known or not parts.waiting else "?", f"{service.standing:.0f} s{more}", f"{service.total:.0f} s{more}")
 
 
 def seconds(value: float) -> str:
     return f"{value:.0f} s" if value > 0.05 else "–"
 
 
-def standing_line(parts: calc.Standing, missing: bool = False) -> str:
+def standing_line(parts: calc.Standing) -> str:
     """53 s = refuelling 41 + tyres 12: a stop and what it is made of."""
-    names = [t("refuelling {0}", "?" if missing else f"{parts.refuelling:.0f}")] if parts.refuelling > 0.05 or missing else []
+    names = [t("refuelling {0}", f"{parts.refuelling:.0f}" if parts.known else "?")] if parts.refuelling > 0.05 or not parts.known else []
     if parts.tyres > 0.05:
         names.append(t("tyres {0}", f"{parts.tyres:.0f}"))
     if parts.waiting > 0.05:
-        names.append(t("minimum {0}", f"{parts.waiting:.0f}"))
+        names.append(t("minimum {0}", f"{parts.waiting:.0f}" if parts.known else "?"))
     if not names:
         return t("Standing 0 s")
-    whole = f"{parts.total:.0f} s" + (" + ?" if missing else "")
+    whole = f"{parts.total:.0f} s" + ("" if parts.known else " + ?")
     return t("Standing {0} = {1}", whole, " + ".join(names))
 
 
@@ -121,16 +121,24 @@ def tyre_line(figures) -> str:
 
 
 def refuel_line(figures) -> str:
-    return t("How fast this car refuels is not known yet, so the standing times are without it. Type it in, or make a stop in a race.") if figures.refuelling_missing else ""
+    return t("How fast this car refuels is not known yet: the standing times and the comparison of the plans are without it. Another plan may be faster, and it can be "
+             "a lap less. Type it in, or make a stop in a race.") if figures.refuelling_missing else ""
 
 
-def saving_lines(saving: calc.Saving, use: calc.Use, stops: int) -> Tuple[str, str]:
+def proof_line(result: calc.Result) -> str:
+    """Only when the search ended before it was certain (solver.py)."""
+    return t("This race is hard to work out: another plan could be up to {0} s faster.", decimal(max(result.gap, 0.1))) if result.gap else ""
+
+
+def saving_lines(saving: calc.Saving, use: calc.Use, stops: int, rate_missing: bool = False) -> Tuple[str, str]:
     """(headline, explanation) of the box "Saving fuel" under the plans."""
     now, target = used(use.energy, use.fuel), used(saving.energy, saving.fuel)
     need = t("Target: at most {0} per lap instead of {1} ({2} % less), only in the longer stints: {3}.", target, now, decimal(saving.share * 100), laps(saving.laps))
     if not saving.realistic:
         return t("Saving fuel is not realistic here"), t("One stop less would take {0} % less per lap. More than about {1} % is hardly possible over a stint.",
                                                        decimal(saving.share * 100), f"{calc.REALISTIC * 100:.0f}")
+    if rate_missing:
+        return t("One stop less is possible by saving fuel"), " ".join((need, t("Whether it pays off cannot be said before it is known how fast this car refuels.")))
     sums = t("The stop costs {0} s, saving costs about {1} s.", f"{saving.gain:.0f}", f"{saving.price:.0f}")
     if saving.bare is not None:
         sums += " " + t("It also works without saving, but then only {0} laps are left as a reserve.", decimal(saving.bare, 2))
@@ -177,7 +185,7 @@ def advice_lines(advice: calc.Advice, figures) -> Tuple[Tuple[str, str], ...]:
     filling = fill(advice.energy, advice.fuel)
     filling = (t("Now: fill up to {0}", filling) if advice.at == 1 else t("Then: fill up to {0}", filling)) if filling else ""
     filling = " · ".join(filter(None, (filling, t("new tyres") if advice.change else "")))
-    standing = standing_line(advice.parts, figures.refuelling_missing and advice.litres > 0) if advice.parts is not None else ""
+    standing = standing_line(advice.parts) if advice.parts is not None else ""
     after = t("then {0} laps", stint_list(advice.stints[1:])) if len(advice.stints) > 1 else ""
     save = ""
     if advice.saving is not None and advice.saving.pays:
@@ -205,17 +213,17 @@ def lap_time(value: Optional[float]) -> str:
 STOPS_SHOWN = 8
 
 
-def service_rows(plan: calc.Plan, missing: bool = False) -> List[Tuple[str, ...]]:
+def service_rows(plan: calc.Plan) -> List[Tuple[str, ...]]:
     """The stops of a plan; of a long race the first ones and the last one, with a line of dots between."""
     services = plan.services
-    rows = [service_row(service, number, missing) for number, service in enumerate(services, 1)]
+    rows = [service_row(service, number) for number, service in enumerate(services, 1)]
     return rows if len(rows) <= STOPS_SHOWN else [*rows[:STOPS_SHOWN - 2], ("…",) * len(SERVICE_TITLES), rows[-1]]
 
 
 def service_table(plan: calc.Plan, figures) -> Tuple[Tuple[str, ...], List[Tuple[str, ...]]]:
     """(titles, rows) of the stops, without the column of the minimum when the rules have none."""
     columns = [index for index in range(len(SERVICE_TITLES)) if index != WAITING or figures.stop.least]
-    return tuple(SERVICE_TITLES[index] for index in columns), [tuple(row[index] for index in columns) for row in service_rows(plan, figures.refuelling_missing)]
+    return tuple(SERVICE_TITLES[index] for index in columns), [tuple(row[index] for index in columns) for row in service_rows(plan)]
 
 
 def shown(value: Optional[float], digits: int) -> str:

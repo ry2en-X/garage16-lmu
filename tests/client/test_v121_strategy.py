@@ -43,13 +43,13 @@ def test_the_standing_time_fits_every_stop_that_was_measured(energy, litres, sec
 def test_the_parts_of_a_stop_add_up_and_nothing_is_made_up():
     stop = Stop()
     energy = 41 * calc.ENERGY_PER_S                    # the driver's own measurement: 41 s energy, 12 s tyres, 53 s both
-    assert stop.parts(82.0, energy, False) == (pytest.approx(41), 0, 0)
-    assert stop.parts(0.0, 0.0, True) == (0, 12, 0), "tyres alone: no time for refuelling"
+    assert stop.parts(82.0, energy, False)[:3] == (pytest.approx(41), 0, 0)
+    assert stop.parts(0.0, 0.0, True)[:3] == (0, 12, 0), "tyres alone: no time for refuelling"
     assert stop.parts(82.0, energy, True).total == pytest.approx(53)
     assert stop.parts(0.0, 0.0, False).total == 0
     assert replace(stop, count=2).standing(82.0, energy, True) == pytest.approx(47)
     least = replace(stop, least=54.0)
-    assert least.parts(82.0, energy, True) == (pytest.approx(41), 12, pytest.approx(1)) and least.standing(0, 0, False) == 54
+    assert least.parts(82.0, energy, True)[:3] == (pytest.approx(41), 12, pytest.approx(1)) and least.standing(0, 0, False) == 54
     assert replace(stop, least=50.0).parts(82.0, energy, True).waiting == 0, "a minimum that is reached costs nothing"
 
 
@@ -101,7 +101,7 @@ def test_indianapolis_without_the_minimum_shows_what_the_tyres_cost():
     plan = best(calc.plans(Race(480, tyre_sets=5), INDY, Stop(), 110, Tyres(0.0, 95)))
     keep, change = plan.services[2], plan.services[1]
     assert (keep.change, change.change) == (False, True)
-    assert keep.parts == (pytest.approx(45 * 2.17 / 2.4), 0, 0) and change.standing - keep.standing == pytest.approx(12)
+    assert keep.parts[:3] == (pytest.approx(45 * 2.17 / 2.4), 0, 0) and change.standing - keep.standing == pytest.approx(12)
     assert plan.stops == 8 and plan.services[-1].standing < 7, "the short stint at the end needs a short filling"
 
 
@@ -166,8 +166,9 @@ def test_no_other_split_and_no_other_tyre_change_is_faster():
 
 
 def test_a_prescribed_minimum_is_planned_well_too():
-    """With a minimum the solver searches step by step. Tried out on 4,000 random races: 99.6 % exact, never more than 2.5 s off."""
-    rng, off, checked = random.Random(4), 0, 0
+    """No plan with these fillings is faster. (Until V1.2.1 one in 250 was, by up to 2.5 s.) The solver may be: here a stop fills in what
+    the next stint needs and no more, though the minimum leaves time for it. test_v1211_strategy.py tries that out as well."""
+    rng, checked = random.Random(4), 0
     for _ in range(300):
         use, laps, stops = Use(100.0, rng.uniform(11, 33)), rng.randint(4, 16), rng.randint(1, 4)
         race, stop = Race(laps=laps, reserve=0.3), Stop(least=rng.choice((10.0, 20.0, 30.0, 60.0)))
@@ -176,9 +177,8 @@ def test_a_prescribed_minimum_is_planned_well_too():
         assert (way is None) == (wanted is None)
         if way is not None:
             checked += 1
-            off += way.cost > wanted + 1e-6
-            assert way.cost <= wanted + 3.0
-    assert checked > 150 and off <= checked * 0.02
+            assert way.cost <= wanted + 1e-6
+    assert checked > 150
 
 
 def test_no_timed_race_gets_a_stop_too_many():

@@ -291,12 +291,12 @@ class StrategyWindow:
         self.bar.delete("all")
         practice = t("Energy per lap was measured in practice. In a race it may be clearly more: check it in the first laps.") \
             if figures_module.energy_from_practice(found, self.service.tracker) else ""
-        self.ratio.configure(text="\n".join(filter(None, (texts.refuel_line(found), texts.ratio_line(found.use), practice))))
+        self.ratio.configure(text="\n".join(filter(None, (texts.refuel_line(found), texts.proof_line(result), texts.ratio_line(found.use), practice))))
         self.tyres.configure(text=texts.tyre_line(found))
         self.problem.configure(text=t(texts.PROBLEMS[result.problem]) if result.problem else "")
         plan = next((plan for plan in result.plans if plan.stops == self._chosen), None) or next((plan for plan in result.plans if plan.best), None)
         best = next((plan for plan in result.plans if plan.best), None)
-        head, saving = texts.saving_lines(result.saving, found.use, best.stops) if result.saving is not None else ("", "")
+        head, saving = texts.saving_lines(result.saving, found.use, best.stops, result.rate_missing) if result.saving is not None else ("", "")
         self.saving_head.configure(text=head, style="Valid.TLabel" if result.saving is not None and result.saving.pays else "Muted.TLabel")
         self.saving.configure(text=saving)
         self.about.configure(text="" if plan is None else " ".join(filter(None, (
@@ -306,7 +306,7 @@ class StrategyWindow:
             return
         self._header(self.table, (N_("Stops"), N_("Laps"), N_("Stints (laps)"), N_("Fill up to"), N_("Difference")))
         for row, other in enumerate(result.plans, 1):
-            cells = texts.plan_row(other)
+            cells = texts.plan_row(other, result.sure)
             button(self.table, cells[0], lambda stops=other.stops: self._show(stops), kind="link").grid(row=row, column=0, sticky="w", padx=(0, px(20)))
             for column, text in enumerate(cells[1:], 1):
                 ttk.Label(self.table, text=text, style="Valid.TLabel" if other.best and column == 4 else "TLabel" if other is plan else "Muted.TLabel").grid(
