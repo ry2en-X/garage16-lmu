@@ -18,6 +18,7 @@ import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { renderActivityList } from "../core/activity.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 import { renderSignInPrompt } from "./auth.js";
 import { lapCountsCard } from "./lap_counts.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
@@ -69,7 +70,7 @@ export async function renderDashboard(container) {
     cockpitTop.appendChild(reportHost);
     renderSessionReport(reportHost, sessions.report, sessions.share);
   }
-  if (profile && profile.error) cockpit.appendChild(el("div", { class: "notice notice--error" }, profile.error.message));
+  if (profile && profile.error) cockpit.appendChild(loadError(profile.error));
   else if (profile) await renderCockpit(cockpit, profile, teams);
 
   const head = el("div", { class: "dash-sessions__head" }, [el("h2", {}, haveSessions ? t("My Sessions") : t("My Laps"))]);
@@ -95,7 +96,7 @@ export async function renderDashboard(container) {
         data = await api.dashboardSessions({ limit: SESSIONS_PAGE, validity: wanted }).catch((err) => ({ error: err }));
         if (mine !== asked) return;
       }
-      if (data.error) { body.innerHTML = ""; body.appendChild(el("div", { class: "notice notice--error" }, data.error.message)); }
+      if (data.error) { body.innerHTML = ""; body.appendChild(loadError(data.error, show)); }
       else renderSessionList(body, data, validity);
       return;
     }
@@ -123,7 +124,7 @@ export async function renderDashboard(container) {
 function drawLaps(host, laps) {
   const track = host.querySelector("#fTrack")?.value || "";   // the chosen track stays over a change of validity
   host.innerHTML = "";
-  if (laps && laps.error) host.appendChild(el("div", { class: "notice notice--error" }, laps.error.message));
+  if (laps && laps.error) host.appendChild(loadError(laps.error));
   else renderLapsBrowser(host, laps, track);
 }
 

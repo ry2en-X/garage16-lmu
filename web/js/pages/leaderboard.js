@@ -19,6 +19,7 @@
 
 import { api } from "../core/api.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 
 import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
@@ -197,7 +198,7 @@ export async function renderLeaderboard(container) {
       venueSelect.innerHTML = "";
       venueSelect.appendChild(el("option", { value: "" }, t("Couldn't load tracks")));
       resultsBox.innerHTML = "";
-      resultsBox.appendChild(el("div", { class: "notice notice--error" }, err.message));
+      resultsBox.appendChild(loadError(err, () => loadVenues(q)));
       return;
     }
     venueSelect.innerHTML = "";
@@ -349,7 +350,7 @@ export async function renderLeaderboard(container) {
     } catch (err) {
       if (seq !== searchSeq) return;
       resultsBox.innerHTML = "";
-      resultsBox.appendChild(el("div", { class: "notice notice--error" }, err.message));
+      resultsBox.appendChild(loadError(err, runSearch));
     } finally {
       if (seq === searchSeq) resultsBox.removeAttribute("aria-busy");
     }

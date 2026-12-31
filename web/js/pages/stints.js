@@ -14,6 +14,7 @@
 import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 import { renderSignInPrompt } from "./auth.js";
 import { t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
@@ -64,8 +65,7 @@ async function renderSessionList(container, driverId) {
     data = await api.stintSessions({ driverId, limit: PAGE_SIZE, facets: true, validity });
     if (validity && !data.own) data = await api.stintSessions({ driverId, limit: PAGE_SIZE, facets: true });
   } catch (err) {
-    status.className = "notice notice--error";
-    status.textContent = err.message;
+    status.replaceWith(loadError(err));
     return;
   }
   status.remove();
@@ -121,8 +121,7 @@ async function renderSession(container, lapId, compareLap) {
     const [session] = await Promise.all([api.stintSession(lapId, { include: SESSION_INCLUDE }), loadCharts()]);
     data = session;
   } catch (err) {
-    status.className = "notice notice--error";
-    status.textContent = err.message;
+    status.replaceWith(loadError(err));
     return;
   }
   status.remove();

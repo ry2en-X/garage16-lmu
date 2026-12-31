@@ -16,6 +16,7 @@
 import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el, formatDate, formatLapTime } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 import { renderSignInPrompt } from "./auth.js";
 import { locale, t, tp } from "../core/i18n.js";
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
@@ -206,8 +207,7 @@ export async function renderSessions(container) {
   try {
     data = await api.analysisSessions({ limit: 20 });
   } catch (err) {
-    status.className = "notice notice--error";
-    status.textContent = err.message;
+    status.replaceWith(loadError(err));
     return;
   }
   status.remove();

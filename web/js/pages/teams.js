@@ -3,6 +3,7 @@
 import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el, roleLabel } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 import { renderSignInPrompt } from "./auth.js";
 
 import { t } from "../core/i18n.js";
@@ -122,7 +123,7 @@ export async function renderTeams(container) {
       });
       listBox.appendChild(card);
     } catch (err) {
-      listBox.appendChild(el("div", { class: "notice notice--error" }, err.message));
+      listBox.appendChild(loadError(err, loadTeams));
     }
   }
 

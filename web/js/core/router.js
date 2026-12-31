@@ -187,7 +187,8 @@ export async function render() {
     const [fn, query, resolved] = await Promise.all([
       route.load(),
       route.query ? route.query(params, search) : new URLSearchParams(search),
-      route.resolve ? route.resolve(params).catch(() => null) : Promise.resolve(undefined),
+      // "does not exist" is only said when the server said so; when it does not answer the page can be there all the same
+      route.resolve ? route.resolve(params).catch((err) => { if (err && (err.status === 0 || err.status === 429 || err.status >= 500)) throw err; return null; }) : Promise.resolve(undefined),
     ]).finally(() => clearTimeout(slow));
     if (seq !== renderSeq) return;   // another page was chosen while this one loaded
     if (resolved === null) {

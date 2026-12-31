@@ -218,3 +218,9 @@ def test_auto_suites(suite):
 def test_v121_web_in_english():      # in German: test_auto_suites
     result = _run("v121_web.test.mjs", "en")
     assert "V121_WEB-OK en" in result.stdout, result.stdout + result.stderr
+
+
+@needs_jsdom
+def test_v1211_try_again_in_english():      # in German: test_auto_suites
+    result = _run("v1211_try_again.test.mjs", "en")
+    assert "V1211_TRY_AGAIN-OK en" in result.stdout, result.stdout + result.stderr

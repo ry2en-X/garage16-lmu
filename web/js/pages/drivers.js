@@ -4,6 +4,7 @@
 import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 import { t } from "../core/i18n.js";
 import { link } from "../core/link.js";
 import { loadTrackNames } from "../core/tracks.js";
@@ -47,7 +48,7 @@ export async function renderDrivers(container) {
     try {
       answer = await api.searchDrivers(q, { limit: PAGE_SIZE, offset });
     } catch (err) {
-      if (isCurrent()) footer.replaceChildren(el("div", { class: "notice notice--error" }, err.message));
+      if (isCurrent()) footer.replaceChildren(loadError(err));
       return;
     }
     if (!isCurrent()) return;

@@ -16,6 +16,9 @@ Server and desktop client `1.2.1.1` (`LATEST_CLIENT_VERSION` 1.2.1.1). No migrat
 - **Overlay "Strategy":** it uses the same search. On the last set of tyres allowed it no longer asks for a stop only because the set is old.
 - **Cars without virtual energy (LMP2, LMP3):** as long as nobody knows how fast the car refuels, no plan is called the fastest, and whether saving fuel pays
   off is left open. The minimum time is no longer shown as waiting there.
+- **Website:** every page whose data did not come has the button to try again (V1.2.1 had it on four of them), the browser's own technical words are no longer
+  shown, and "page not found" is only said when the server said so, not when it does not answer. The two laps at the top of the lap analysis are no longer cut off. On a
+  phone the links that stand alone have room for a finger, too.
 - Reporting a lap that is deleted at the same moment is answered with 404 instead of 500.
 
 ## V1.2.1 — the fastest strategy, storage you can manage, a server that stays up under load

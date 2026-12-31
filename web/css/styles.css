@@ -502,12 +502,12 @@ h2 {
 .btn.active { border-color: var(--signal); color: var(--signal); }
 
 /* summary of the two laps */
-.analysis-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
+.analysis-summary {      /* no grid: the line below spans all columns, which kept empty ones beside three cards on a wide screen */
+  display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 20px;
 }
+.analysis-summary > * { flex: 1 1 240px; min-width: 0; }
+.analysis-summary > .analysis-summary__quality { flex-basis: 100%; max-width: none; margin: 0; }
+.awin__body > .analysis-summary { margin-bottom: 0; }
 .analysis-summary .card + .card { margin-top: 0; }
 .analysis-lap__tag { font-family: var(--font-display); font-size: 12px; letter-spacing: 0.1em; color: var(--text-muted); margin-bottom: 4px; }
 .analysis-lap__who { font-size: 17px; font-weight: 600; }
@@ -1468,7 +1468,7 @@ select, input, textarea { max-width: 100%; }
   .analysis-views { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 8px; }
   .analysis-views__btn { flex: 0 0 auto; padding: 6px 10px; }
   /* the two laps side by side, the difference as one row under them: the delta chart starts on the first screen */
-  .analysis-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .analysis-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
   .analysis-summary .card { padding: 8px 10px; }
   .analysis-summary .analysis-lap__who { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .analysis-summary .analysis-lap__time { font-size: 22px; }
@@ -1765,5 +1765,5 @@ details[open] > .lap-counts__line--class .lap-counts__name::before { content: "â
 @media (pointer: coarse) {
   .btn, .btn--sm, .seg button, select, .input, button { min-height: 40px; }
   .help-note__btn { width: 40px; }
-  td > a, li > a, .link-list a, .lb-open a, .session__open, .best-table a { display: inline-block; padding: 8px 0; }
+  td > a, li > a, .link-list a, .lb-open a, .session__open, .best-table a, .small-link, .activity__side a, .stint-nav__link { display: inline-block; padding: 8px 0; }
 }

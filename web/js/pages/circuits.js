@@ -10,6 +10,7 @@
 import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el, formatLapTime } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 import { cssVar, fitCanvas } from "../analysis/charts.js";
 import { fitView, formatMetres } from "../analysis/model.js";
 
@@ -389,7 +390,7 @@ export async function renderCircuits(container) {
       if (seq !== asked) return;
       answer = null;
       list.innerHTML = "";
-      list.appendChild(el("div", { class: "notice notice--error" }, err.message));
+      list.appendChild(loadError(err, () => load(q)));
       return;
     }
     draw(q);

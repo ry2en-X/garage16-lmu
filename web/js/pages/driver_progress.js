@@ -6,6 +6,7 @@
 import { ink } from "../core/theme.js";
 import { api } from "../core/api.js";
 import { el, formatLapTime } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 import { locale, t } from "../core/i18n.js";
 import { trackLabel } from "../core/tracks.js";
 
@@ -96,7 +97,7 @@ export function progressSection(driverId, initial) {
   Promise.resolve(initial && Array.isArray(initial.combos) ? initial : api.driverProgress(driverId)).then((data) => {
     return draw(data, data.selected || {});
   }).catch((err) => {
-    root.replaceChildren(el("div", { class: "notice notice--error" }, err.message));
+    root.replaceChildren(loadError(err));
   });
   return wrap;
 }

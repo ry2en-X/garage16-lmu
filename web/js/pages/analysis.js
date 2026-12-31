@@ -20,6 +20,7 @@
 import { api } from "../core/api.js";
 import { store } from "../core/state.js";
 import { el, formatLapTime } from "../core/format.js";
+import { loadError } from "../core/load_error.js";
 import { renderSignInPrompt } from "./auth.js";
 import { renderLapPicker } from "./analysis_picker.js";
 import { openCompareDialog, referenceMessage } from "./analysis_compare.js";
@@ -148,7 +149,7 @@ export async function renderAnalysis(container) {
     try {
       info = await api.analysisLap(b);
     } catch (err) {
-      container.appendChild(notice(err.message, true));
+      container.appendChild(loadError(err));
       return;
     }
     const lap = info.lap;
@@ -188,7 +189,7 @@ export async function renderAnalysis(container) {
     catalog = await catalogRequest;
   } catch (err) {
     status.remove();
-    container.appendChild(notice(err.message, true));
+    container.appendChild(loadError(err));
     return;
   }
   const validChannels = new Set(catalog.channels.map((c) => c.key));
@@ -209,8 +210,7 @@ export async function renderAnalysis(container) {
       status.remove();
       container.appendChild(await unusableCard(err, { a, b }));
     } else {
-      status.className = "notice notice--error";
-      status.textContent = err.message;
+      status.replaceWith(loadError(err));
     }
     // Let the user get out of a dead end (e.g. Lap 2 vanished): choose again.
     const actions = el("div", { class: "inline-form section" }, [

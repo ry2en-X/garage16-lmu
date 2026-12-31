@@ -2095,6 +2095,7 @@ export const DE = {
   "They disappear from your lists, sessions and analyses, with their telemetry. Your best laps, reference laps and laps waiting for review stay.": "Sie verschwinden samt Telemetrie aus deinen Listen, Sessions und Analysen. Deine Bestrunden, Referenzrunden und Runden in Prüfung bleiben.",
   "They do not count anywhere.": "Sie zählen nirgends.",
   "Try again": "Erneut versuchen",
+  "This page could not be loaded. Please check your connection and try again.": "Diese Seite konnte nicht geladen werden. Bitte prüfe deine Verbindung und versuche es noch einmal.",
   "Valid, but slower than your best on that track with that car.": "Gültig, aber langsamer als deine Bestrunde auf der Strecke mit dem Auto.",
   "Waiting for review": "In Prüfung",
   "Which laps?": "Welche Runden?",
