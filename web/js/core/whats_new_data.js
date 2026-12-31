@@ -9,6 +9,32 @@
 //   points   kind "new" | "better" | "fixed"; `window: true` = shown in the window, at most five per version
 export const WHATS_NEW = [
   {
+    version: "1.2.1.1",
+    date: "2026-12-31",
+    title: { en: "Reference laps are safe, the strategy is proven", de: "Referenzrunden sind sicher, die Strategie ist bewiesen" },
+    summary: {
+      en: "Laps that somebody compares with can no longer be deleted by accident, and the strategy calculator finds even faster plans.",
+      de: "Runden, mit denen jemand vergleicht, lassen sich nicht mehr aus Versehen löschen, und der Strategierechner findet noch schnellere Pläne.",
+    },
+    points: [
+      { kind: "fixed", window: true,
+        en: "Storage: laps that you or others use as a reference always stay.",
+        de: "Speicherplatz: Runden, die du oder andere als Referenz nutzen, bleiben immer erhalten." },
+      { kind: "better", window: true,
+        en: "Only the laps you were shown are deleted. If something has changed, you are asked to look again.",
+        de: "Gelöscht werden nur die Runden, die dir gezeigt wurden. Hat sich etwas geändert, sollst du noch einmal nachsehen." },
+      { kind: "better", window: true,
+        en: "Client 1.2.1.1: the strategy uses a prescribed minimum stop time to fill in more, which can save seconds later.",
+        de: "Client 1.2.1.1: Die Strategie nutzt eine vorgeschriebene Mindeststandzeit zum Weitertanken. Das kann später Sekunden sparen." },
+      { kind: "better", window: true,
+        en: "It says so when it cannot be sure, for example when nobody knows yet how fast your car refuels.",
+        de: "Sie sagt dir, wenn sie sich nicht sicher sein kann, zum Beispiel weil noch nicht bekannt ist, wie schnell dein Auto tankt." },
+      { kind: "fixed",
+        en: "The strategy overlay no longer asks for a needless stop on the last set of tyres.",
+        de: "Das Strategie-Overlay verlangt beim letzten Reifensatz keinen unnötigen Stopp mehr." },
+    ],
+  },
+  {
     version: "1.2.1",
     date: "2026-12-30",
     title: { en: "The fastest strategy, and room for new laps", de: "Die schnellste Strategie und Platz für neue Runden" },

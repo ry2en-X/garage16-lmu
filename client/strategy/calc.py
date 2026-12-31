@@ -473,7 +473,9 @@ def _search(race: Race, use: Use, stop: Stop, tank: Optional[float], tyres: Tyre
         except Unsolved as least:
             open_[stops] = least.proven
             return
-        if plan is not None:
+        if plan is None:
+            open_.pop(stops, None)                   # cannot be driven, whatever the bound says
+        else:
             found[stops] = plan
             open_[stops] = plan.rank - plan.gap
     begin, most = max(race.min_stops, 0), _lines(race, use, GRID, 0.0)
@@ -484,7 +486,7 @@ def _search(race: Race, use: Use, stop: Stop, tank: Optional[float], tyres: Tyre
         if found or work.left < 0:
             break
     if not found:
-        return [], math.inf if work.left < 0 else 0.0
+        return [], math.inf if work.left < 0 or (race.refuelling and most > MAX_STOPS + 1) else 0.0
     best, work = found[fewest], Work()
     for least, stops in _promising(lambda laps, stops: _solver(race, use, stop, tank, tyres, laps, stops, longest, GRID), fewest + 1, most,
                                    lambda: (best.rank, _lines(race, use, GRID, best.rank))):

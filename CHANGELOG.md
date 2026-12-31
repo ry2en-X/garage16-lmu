@@ -1,5 +1,23 @@
 # Changelog
 
+## V1.2.1.1 — reference laps stay, a proven strategy
+
+Server and desktop client `1.2.1.1` (`LATEST_CLIENT_VERSION` 1.2.1.1). No migration, no `.env` line needed. Update the server first, then release the client.
+
+- **Storage:** a lap that anybody keeps as a reference stays, whatever else it is: invalid, not scored, waiting for review. So does the best confirmed lap while a
+  faster one waits. The preview has a row for them. `POST /accounts/me/storage/preview` answers with a `selection`, and `POST …/delete` wants it back: when the
+  choice has changed in the meantime, by one lap or by a changed file, nothing is deleted and the answer is 409. The laps and what belongs to them go in one
+  transaction, the files after it. A page loaded before the update gets the 409 as well and has to be loaded again.
+- **Strategy calculator (client):** the search is new (`client/strategy/solver.py`). The plan is proven to be the fastest one by the figures typed in, or the
+  window says by how many seconds another one could be faster. What was wrong: during a prescribed minimum time more can be filled in than the next stint
+  needs, which can save time later; the search ended after two worse numbers of stops; plans with a different number of laps were compared by an estimate.
+  1,183 random races up to 24 hours: 41 are now faster, by 1.6 s in the middle and 63 s at most, none is slower. Method, proof and limits: `docs/STRATEGY.md`;
+  `python -m tests.client.strategy_evidence` works the numbers out again.
+- **Overlay "Strategy":** it uses the same search. On the last set of tyres allowed it no longer asks for a stop only because the set is old.
+- **Cars without virtual energy (LMP2, LMP3):** as long as nobody knows how fast the car refuels, no plan is called the fastest, and whether saving fuel pays
+  off is left open. The minimum time is no longer shown as waiting there.
+- Reporting a lap that is deleted at the same moment is answered with 404 instead of 500.
+
 ## V1.2.1 — the fastest strategy, storage you can manage, a server that stays up under load
 
 Server and desktop client `1.2.1` (`LATEST_CLIENT_VERSION` 1.2.1). No migration, no `.env` line needed. If `.env` still holds

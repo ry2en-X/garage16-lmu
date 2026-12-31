@@ -249,6 +249,17 @@ def test_too_many_stops_are_not_left_out_in_silence(monkeypatch):
     assert best(result).rank - result.gap <= right.rank + 1e-6 and not result.sure
 
 
+def test_the_limit_of_stops_is_no_claim_that_there_is_no_plan(monkeypatch):
+    """The sets last for 8 of 14 laps; with stops enough the race is over before. Not looked at is not impossible."""
+    race, use, stop, tyres = Race(20, tyre_sets=2, reserve=0.0), Use(90.0, 10.0), Stop(40.0), Tyres(0.0, 5)
+    assert best(calc.plans(race, use, stop, None, tyres)).stops > 5
+    monkeypatch.setattr(calc, "MAX_STOPS", 4)
+    calc._plans.cache_clear()
+    assert calc.plans(race, use, stop, None, tyres).problem == "unsolved"
+    dry = calc.plans(replace(race, refuelling=False, tyre_sets=None), use, stop, None, Tyres())
+    assert dry.problem == "no_fuel", "that one is certain"
+
+
 def test_no_sensible_plan_is_no_claim_that_there_is_none():
     """Eight sets are not enough for the laps; only 120 stops would use the time up."""
     result = calc.plans(Race(minutes=1440, min_stops=1, max_stint_minutes=120, tyre_change=True, tyre_sets=8, reserve=1), Use(89.11833199554137, 2.673636048928482),

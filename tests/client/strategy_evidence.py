@@ -117,7 +117,7 @@ def whole_races(seed: int, number: int) -> Tally:
         expected = reference.fastest(case, 13 if found is None or best.stops > 4 else 5)
         _the_same(tally, case, found, expected)
         if result.gap:
-            tally.counts["not proven"] += 1
+            tally.note(False, case, result, "so small a race has to be proven")
     return tally
 
 

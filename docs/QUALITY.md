@@ -273,6 +273,13 @@ Tests are named `test_v110_*.py` and `v110_*.test.mjs`. Sign-in services, the Oh
 Google, Discord or Steam sign-in, no real fetch by the server and no real drive was tested. The overlays were compared with the server's
 lap analysis on synthetic laps (`scripts/dev/overlay_benchmark.py` measures frame rate and load under Linux only).
 
+## V1.2.1.1 — deleting laps, and the fastest strategy
+
+| Rule | Tests |
+|---|---|
+| a lap somebody keeps as a reference is never deleted on the storage page; nothing but what was shown is; two requests at the same moment; files that changed | `tests/laps/test_v1211_storage.py` (SQLite, and with PostgreSQL in a process of its own) |
+| no strategy is faster than the one named, or the distance named is true | `tests/client/test_v1211_strategy.py` against `tests/client/strategy_reference.py`; more and larger: `python -m tests.client.strategy_evidence` (`docs/STRATEGY.md`) |
+
 ## Not yet proven (the 9.9/10 checklist, honestly)
 
 | Item | State |
@@ -281,6 +288,7 @@ lap analysis on synthetic laps (`scripts/dev/overlay_benchmark.py` measures fram
 | Sign-in with Google, Discord, Steam (V1.1) | **open** against the real services; tested against stand-ins |
 | Laps without an LMU time (V1.1) | **open** — that this is why laps were missing is an assumption; tested with artificial drives through the real parser |
 | Reference times of Ohne Speed (V1.1) | parser checked against one CSV export (22.12.2026); **open**: the server's own fetch |
+| How LMP2 and LMP3 refuel (V1.2.1.1) | **open** — no measured stop; the calculator says "?" and calls no plan the fastest until the driver made a stop or typed the rate in |
 | Clean-room install + full CI run | done locally in a fresh Python 3.12 environment, also as an ordinary user from the unpacked archive; the GitHub pipeline runs on the next push |
 | Mutation tests for critical calculations | done for the listed targets (`scripts/dev/mutation_check.py`), V0.9.9 including the track-limit decision, integrity, quarantine, upload limits, record release; `server/laps/track_limits.py`'s rule functions and `server/laps/validation.py` are not yet targets |
 | False positives / negatives of the track-limit check on labelled data | done on **synthetic** labelled laps (truth from geometry); **open on real laps** — `docs/NAS_MESSUNGEN.md` Teil D, `scripts/ops/trackcheck_eval.py --labels` |
