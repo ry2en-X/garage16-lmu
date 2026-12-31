@@ -184,7 +184,7 @@ def test_a_preview_works_once_only_for_its_driver_and_only_for_its_choice(garage
     assert again.status_code == 409 and _left(garage) == set(garage.ids) - {"invalid", "hidden"}
 
 
-@pytest.mark.skipif(POSTGRES, reason="only SQLite gives an id a second time")
+@pytest.mark.skipif(POSTGRES, reason="opt-in: only SQLite gives an id a second time")
 def test_an_id_given_twice_does_not_bring_a_used_preview_back(client, me, tmp_path):  # noqa: F811
     with SessionLocal() as db:
         first = _lap(db, me, tmp_path, 10, is_valid=False, recorded_at=1_700_000_000).id
@@ -306,7 +306,7 @@ def test_making_a_reference_while_deleting(garage):  # noqa: F811
     assert outcomes <= {200, 409}
 
 
-@pytest.mark.skipif(not POSTGRES, reason="row locks are only real on PostgreSQL")
+@pytest.mark.skipif(not POSTGRES, reason="opt-in: row locks are only real on PostgreSQL, test_on_postgresql_too runs this there")
 @pytest.mark.parametrize("first", ["reference", "deletion"])
 def test_whoever_comes_second_waits_and_sees_what_the_first_one_did(garage, monkeypatch, first):  # noqa: F811
     """Not left to chance: the first transaction is open, the second one has to wait for it."""
@@ -348,6 +348,27 @@ def test_whoever_comes_second_waits_and_sees_what_the_first_one_did(garage, monk
     _intact(garage, set(garage.ids) - {"invalid", "hidden"})
     with SessionLocal() as db:
         assert [r.lap_id for r in db.query(ReferenceLap)] == [garage.ids["kept"]]
+
+
+def test_a_report_whose_lap_goes_right_after_it_was_saved(garage):  # noqa: F811
+    """Not left to chance: between the commit and the answer the lap is deleted, and the report with it."""
+    from sqlalchemy import event
+
+    lap_id, choice = garage.ids["invalid"], dict(groups=["invalid"])
+    found, deleted = _preview(garage, **choice), []
+
+    def then_it_is_deleted(session):
+        if not deleted and any(isinstance(one, LapReport) for one in session.identity_map.values()):
+            deleted.append(None)                                         # the deletion commits as well
+            deleted[0] = _delete(garage, found, **choice).status_code
+    event.listen(SessionLocal, "after_commit", then_it_is_deleted)
+    try:
+        answer = garage.client.post(f"/api/v1/laps/{lap_id}/report", json={"reason": "cut the chicane"}, headers=garage.rival["headers"])
+    finally:
+        event.remove(SessionLocal, "after_commit", then_it_is_deleted)
+    assert deleted == [200] and answer.status_code == 201 and answer.json()["lap_id"] == lap_id
+    with SessionLocal() as db:
+        assert db.get(Lap, lap_id) is None and db.query(LapReport).count() == 0
 
 
 def test_reports_and_verdicts_while_deleting(garage):  # noqa: F811

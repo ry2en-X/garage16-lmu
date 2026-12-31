@@ -620,20 +620,21 @@ def report_lap(
     report = LapReport(lap_id=lap_id, reported_by_driver_id=driver.id, reason=body.reason)
     db.add(report)
     try:
+        db.flush()
+        answer = LapReportOut(            # before the commit: right after it the lap and the report may be gone
+            id=report.id,
+            lap_id=report.lap_id,
+            reported_by_driver_id=report.reported_by_driver_id,
+            reason=report.reason,
+            created_at=report.created_at.isoformat(),
+            resolved_at=None,
+            resolution=None,
+        )
         db.commit()
-    except IntegrityError:            # its driver deleted it at this very moment
+    except IntegrityError:                # its driver deleted it at this very moment
         db.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lap not found.") from None
-    db.refresh(report)
-    return LapReportOut(
-        id=report.id,
-        lap_id=report.lap_id,
-        reported_by_driver_id=report.reported_by_driver_id,
-        reason=report.reason,
-        created_at=report.created_at.isoformat(),
-        resolved_at=None,
-        resolution=None,
-    )
+    return answer
 
 
 # V1.0.4: how close two uploads must be to be the same lap recorded twice (see step 5b above)
