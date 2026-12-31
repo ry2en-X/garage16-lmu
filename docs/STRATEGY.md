@@ -43,7 +43,7 @@ what is proven is halved until they meet (0.000001 s).
 
 - **Work.** At most 150,000 steps for one question, counted and not timed, so that every PC comes to the same answer. Then the row says "probably fastest" and below
   it by how many seconds another plan could be faster at most; that number is proven as well. Of 3,000 random races up to 24 hours two were not proven (26.5 s
-  at most) and for four neither a plan nor a proof was found: their tyre sets are only enough when more than a hundred stops use up the time.
+  at most). For 29 neither a plan nor a proof was found: their tyre sets are only enough, if at all, when very many stops use up the time.
 - **More than 400 stops** are not looked at. Should they be able to be faster, the same line appears; when there is no plan with
   fewer, it says that none was found that could sensibly be driven, not that there is none.
 - **Refuelling rate not known** (a car without virtual energy, before its first stop): the rate is unknown, not zero. The parts that are known are worked out, the
@@ -68,7 +68,7 @@ minutes, seeds fixed; `--times 10`, `--seed 1` for more and other races):
 The random races have up to 10 laps, 4 to 5 stops where the number is given, and amounts in whole units; larger ones are too many possibilities for the
 reference. For large races the proof is the bound itself, not the comparison.
 
-Time (one core of a server): half of the random races up to 24 hours in 4 ms, 99 % within 0.35 s, the slowest between 3 and 5 s with 1 MB of memory. Indianapolis: 8 h
+Time (one core of a server): half of the random races up to 24 hours in 4 ms, 99 % within 0.35 s, the slowest took 2 to 5 s in several runs, with 1 MB of memory. Indianapolis: 8 h
 in 8 ms (2,450 steps), 24 h with 24 stops in 15 ms (8,500 steps). The overlay never spends more than 5 % of the time on it.
 
 ## Inputs
