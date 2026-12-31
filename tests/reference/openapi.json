@@ -1109,7 +1109,7 @@
     "type": "object"
    },
    "Confirmed": {
-    "description": "The choice again with the preview's answer: nobody deletes more than he has seen.",
+    "description": "The choice again with the preview's answer: nobody deletes anything else than he has seen. `selection` says which laps\nthese were (V1.2.1.1). Without it, from a page that was loaded before the update, the answer is 409: look again.",
     "properties": {
      "car_model": {
       "anyOf": [
@@ -1154,6 +1154,18 @@
        }
       ],
       "title": "Older Than Days"
+     },
+     "selection": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selection"
      },
      "track_name": {
       "anyOf": [

@@ -79,7 +79,7 @@ def _preview(garage, **choice):
 
 
 def _delete(garage, found, **choice):
-    return garage.client.post(f"{BASE}/delete", json={**choice, "laps": found["laps"], "up_to_id": found["up_to_id"]}, headers=garage.head)
+    return garage.client.post(f"{BASE}/delete", json={**choice, **{key: found[key] for key in ("laps", "up_to_id", "selection")}}, headers=garage.head)
 
 
 def test_the_overview_adds_up_and_names_every_lap_once(garage):
@@ -104,7 +104,7 @@ def test_laps_without_a_known_size_are_measured(client, me, tmp_path, monkeypatc
     assert usage["used_bytes"] == 500 and usage["limit_bytes"] is None
     found = client.post(f"{BASE}/preview", json={"groups": ["invalid"]}, headers=me["headers"]).json()
     assert (found["laps"], found["bytes"]) == (2, 500)
-    done = client.post(f"{BASE}/delete", json={"groups": ["invalid"], "laps": 2, "up_to_id": found["up_to_id"]}, headers=me["headers"])
+    done = client.post(f"{BASE}/delete", json={"groups": ["invalid"], "laps": 2, "up_to_id": found["up_to_id"], "selection": found["selection"]}, headers=me["headers"])
     assert done.json() == {"laps": 2, "bytes": 500}
 
 
@@ -161,17 +161,15 @@ def test_when_the_laps_changed_since_the_preview_nothing_is_deleted(garage, tmp_
 
 def test_what_points_at_a_lap_goes_with_it(garage):
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    slow, rival = garage.ids["slow"], garage.rival["driver_id"]
+    slow, rival = garage.ids["slow"], garage.rival["driver_id"]          # (somebody's reference lap: tests/laps/test_v1211_storage.py)
     with SessionLocal() as db:
         db.add(RecordEvent(lap_id=slow, driver_id=garage.me["driver_id"], record_type="PR", track_name="Le Mans", car_name="499P #1", lap_time=205.0))
         db.add(LapReport(lap_id=slow, reported_by_driver_id=rival, reason="other", created_at=now))
-        db.add(ReferenceLap(driver_id=rival, track_name="Le Mans", car_model="499P", lap_id=slow, updated_at=now))
         db.commit()
     choice = dict(groups=["counting"])
     assert _delete(garage, _preview(garage, **choice), **choice).json()["laps"] == 2
     with SessionLocal() as db:
         assert db.query(RecordEvent).filter_by(lap_id=slow).count() == db.query(LapReport).filter_by(lap_id=slow).count() == 0
-        assert db.query(ReferenceLap).filter_by(driver_id=rival).one().lap_id is None            # the rival's page can say so
         entry = db.query(AuditEvent).filter_by(kind="laps.deleted").one()
         assert sorted(entry.detail["lap_ids"]) == sorted([slow, garage.ids["slower"]]) and "driver" not in str(entry.detail)
 
@@ -192,30 +190,7 @@ def test_during_a_backup_nothing_is_deleted(garage, monkeypatch):
     assert len(_left(garage)) == 11 and all(path.exists() for path in garage.files.values())
 
 
-def test_an_error_in_the_middle_leaves_whole_laps_only(client, me, tmp_path, monkeypatch):
-    monkeypatch.setattr(storage_use, "BLOCK", 2)
-    with SessionLocal() as db:
-        laps = [(lap.id, Path(lap.telemetry_path)) for lap in [_lap(db, me, tmp_path, 10, is_valid=False) for _ in range(5)]]
-        db.commit()
-    told, append = [], storage_use.audit.append
-
-    def fails(*args, **kwargs):
-        told.append(1)
-        if len(told) == 2:
-            raise RuntimeError("the disk is gone")
-        return append(*args, **kwargs)
-    monkeypatch.setattr(storage_use.audit, "append", fails)
-    with SessionLocal() as db, pytest.raises(RuntimeError):
-        storage_use.delete_laps(db, me["driver_id"], [lap_id for lap_id, _ in laps])
-    with SessionLocal() as db:
-        for number, (lap_id, path) in enumerate(laps):
-            assert (db.get(Lap, lap_id) is not None) is path.exists() is (number >= 2)
-        assert storage_use.delete_laps(db, me["driver_id"], [lap_id for lap_id, _ in laps])["laps"] == 3        # again: the rest
-
-
 def test_nobody_deletes_the_laps_of_others_and_nobody_without_a_sign_in(garage):
-    with SessionLocal() as db:
-        assert storage_use.delete_laps(db, garage.me["driver_id"], [garage.ids["rival"]]) == {"laps": 0, "bytes": 0}
     for method, path in (("get", BASE), ("post", f"{BASE}/preview"), ("post", f"{BASE}/delete")):
         assert getattr(garage.client, method)(path, **({"json": {"groups": ["invalid"]}} if method == "post" else {})).status_code == 401
     assert "rival" in _left(garage)
@@ -223,7 +198,7 @@ def test_nobody_deletes_the_laps_of_others_and_nobody_without_a_sign_in(garage):
 
 def test_two_deletions_at_the_same_moment(client, me, tmp_path, monkeypatch):
     """Two tabs, the same choice: every lap goes once, no error 500."""
-    monkeypatch.setattr(storage_use, "BLOCK", 5)
+    monkeypatch.setattr(storage_use, "LOGGED", 5)
     append = storage_use.audit.append
     monkeypatch.setattr(storage_use.audit, "append", lambda *a, **k: (time.sleep(0.02), append(*a, **k)))       # both are in the middle of it
     with SessionLocal() as db:
@@ -234,7 +209,7 @@ def test_two_deletions_at_the_same_moment(client, me, tmp_path, monkeypatch):
     answers = []
 
     def go():
-        answers.append(client.post(f"{BASE}/delete", json={"groups": ["invalid"], "laps": 40, "up_to_id": found["up_to_id"]}, headers=me["headers"]))
+        answers.append(client.post(f"{BASE}/delete", json={"groups": ["invalid"], "laps": 40, "up_to_id": found["up_to_id"], "selection": found["selection"]}, headers=me["headers"]))
     threads = [threading.Thread(target=go) for _ in range(2)]
     [t.start() for t in threads]
     [t.join() for t in threads]

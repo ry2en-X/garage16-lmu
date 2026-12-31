@@ -173,7 +173,7 @@ def test_a_full_storage_goes_on_after_making_room_on_the_real_server(connected, 
         db.commit()
     choice = {"groups": ["invalid"]}
     found = connected.client.post("/api/v1/accounts/me/storage/preview", json=choice, headers=head).json()
-    done = connected.client.post("/api/v1/accounts/me/storage/delete", json={**choice, "laps": found["laps"], "up_to_id": found["up_to_id"]}, headers=head)
+    done = connected.client.post("/api/v1/accounts/me/storage/delete", json={**choice, **{key: found[key] for key in ("laps", "up_to_id", "selection")}}, headers=head)
     assert done.json() == {"laps": 2, "bytes": sum(sizes[:2])}
     assert connected.run() == 2 and connected.uploader.blocked is None and connected.uploader.waiting == 0
 

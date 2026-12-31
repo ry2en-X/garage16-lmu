@@ -3,22 +3,27 @@
 A driver has a share of the disk (GARAGE16_DRIVER_QUOTA_GB). Once it is used up his new laps wait on his PC, and until V1.2.0 there
 was no way to make room. Now he sees what takes the space and can delete laps himself, for good.
 
-Every lap is in exactly one group:
-  best       the fastest lap that counts, per track and car            always stays
-  reference  kept by the driver as his reference lap                   always stays
+Every lap is in exactly one group, the first one of this list that fits:
   review     waits for an admin                                        always stays
-  counting   any other lap that counts (slower than his best)
-  not_scored left the track and was no best
+  best       the fastest lap that counts and waits for nobody,
+             per track and car                                         always stays
+  reference  somebody's reference lap, whatever else it is             always stays
   invalid    does not count at all, also one set aside after a failed file check
+  not_scored left the track and was no best
+  counting   any other lap that counts (slower than his best)
 
-Deleting goes in two steps. preview() says exactly how many laps and how many bytes a choice means; delete() takes that answer
-back and does nothing when it no longer fits (a lap was uploaded, judged or deleted meanwhile). A lap goes with everything that
-points at it (record entries, reports; somebody's reference lap says that it is gone) and with its file, in blocks under the write
-lock, so that no backup sees half of it. The audit log keeps that laps were deleted, not which driver."""
+Deleting goes in two steps. preview() says how many laps and bytes a choice means and gives a fingerprint of exactly these laps.
+delete_chosen() takes it back, locks the laps, looks again, and deletes only when they are still the same ones in the same groups
+(V1.2.1.1; until then their number and the highest id had to fit). All of them go in one transaction or none: a lap with its record
+entries and reports. A lock on a lap also keeps everybody from making it a reference meanwhile. The files follow after the commit;
+one that is left behind by a crash is an orphan, which the cleanup finds. The whole of it runs under the write lock, so that no
+backup sees half of it. The audit log keeps that laps were deleted, not which driver."""
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import time
 from pathlib import Path
 from typing import List, Optional, Sequence
@@ -38,7 +43,8 @@ BEST, REFERENCE, REVIEW, COUNTING, INVALID = "best", "reference", "review", "cou
 GROUPS = (BEST, REFERENCE, COUNTING, NOT_SCORED, REVIEW, INVALID)
 IN_BULK = (INVALID, NOT_SCORED, COUNTING)      # the others always stay
 OPEN = ("held", "pending")
-BLOCK = 50                     # the audit log keeps this many lap numbers per entry
+LOGGED = 50                    # the audit log keeps this many lap numbers per entry
+AT_ONCE = 500                  # ids in one statement
 GB = 1024 ** 3
 
 
@@ -52,12 +58,13 @@ def _car():
 
 def _grouped(driver_id: int):
     """(id, group, bytes, track, car, recorded_at, path) of every lap of the driver, as a subquery."""
-    ranked = (select(Lap.id.label("id"), func.row_number().over(partition_by=(Lap.track_name, _car()), order_by=(Lap.lap_time, Lap.id)).label("place"))
-              .where(Lap.driver_id == driver_id, official_filter()).subquery())
-    kept = select(ReferenceLap.lap_id).where(ReferenceLap.driver_id == driver_id, ReferenceLap.lap_id.is_not(None))
     status = func.coalesce(Lap.review_status, "")
-    group = case((status.in_(OPEN), REVIEW), (or_(Lap.is_valid.is_(False), status == QUARANTINED), INVALID),
-                 (ranked.c.place == 1, BEST), (Lap.id.in_(kept), REFERENCE), (status == NOT_SCORED, NOT_SCORED), else_=COUNTING)
+    # a "pending" lap counts provisionally: the best of the others stays, too, or nothing is left when an admin turns it down
+    ranked = (select(Lap.id.label("id"), func.row_number().over(partition_by=(Lap.track_name, _car()), order_by=(Lap.lap_time, Lap.id)).label("place"))
+              .where(Lap.driver_id == driver_id, official_filter(), status.not_in(OPEN)).subquery())
+    referenced = select(ReferenceLap.id).where(ReferenceLap.lap_id == Lap.id).exists()          # anybody's, not only the driver's own
+    group = case((status.in_(OPEN), REVIEW), (ranked.c.place == 1, BEST), (referenced, REFERENCE),
+                 (or_(Lap.is_valid.is_(False), status == QUARANTINED), INVALID), (status == NOT_SCORED, NOT_SCORED), else_=COUNTING)
     return (select(Lap.id, group.label("group"), Lap.telemetry_bytes.label("bytes"), Lap.track_name.label("track"), _car().label("car"),
                    Lap.recorded_at.label("recorded_at"), Lap.telemetry_path.label("path"))
             .outerjoin(ranked, ranked.c.id == Lap.id).where(Lap.driver_id == driver_id).subquery())
@@ -97,8 +104,9 @@ def usage(db: Session, driver_id: int) -> dict:
                        for (track, car), entry in sorted(combos.items(), key=lambda item: -item[1]["bytes"])]}
 
 
-def _chosen(driver_id: int, groups: Sequence[str], track_name: Optional[str], car_model: Optional[str], older_than_days: Optional[int],
-            up_to_id: Optional[int], now: float):
+def _chosen(db: Session, driver_id: int, groups: Sequence[str], track_name: Optional[str], car_model: Optional[str],
+            older_than_days: Optional[int], up_to_id: Optional[int], now: Optional[float]) -> list:
+    """The laps a choice means right now, by id."""
     laps = _grouped(driver_id)
     conditions = [laps.c.group.in_([name for name in groups if name in IN_BULK])]
     if track_name:
@@ -106,62 +114,80 @@ def _chosen(driver_id: int, groups: Sequence[str], track_name: Optional[str], ca
     if car_model:
         conditions.append(laps.c.car == car_model)
     if older_than_days:
-        conditions.append(laps.c.recorded_at < int(now - older_than_days * 86400))
+        conditions.append(laps.c.recorded_at < int((time.time() if now is None else now) - older_than_days * 86400))
     if up_to_id is not None:
         conditions.append(laps.c.id <= up_to_id)
-    return laps, conditions
+    return list(db.execute(select(laps).where(*conditions).order_by(laps.c.id)).all())
+
+
+def _fingerprint(driver_id: int, rows: list) -> str:
+    """Of these laps of this driver, each as it was shown. Not the ids alone: SQLite gives the highest id again after a deletion, but
+    the name of a file is the hash of what is in it. No secret in it: it opens nothing, the laps are always looked up anew among the driver's own."""
+    digest = hashlib.sha256(f"garage16 storage 1|{driver_id}".encode())
+    for row in rows:
+        digest.update(repr((row.id, row.group, row.path, row.bytes, row.track, row.car, row.recorded_at)).encode())
+    return digest.hexdigest()
+
+
+def _identity(path: str):
+    """Which file is at this path, None: none."""
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_ino, found.st_mtime_ns, found.st_size
+
+
+def _bytes_of(rows: list) -> int:
+    return sum(row.bytes or 0 for row in rows) + _size_of_files([row.path for row in rows if row.bytes is None])
 
 
 def preview(db: Session, driver_id: int, groups: Sequence[str], track_name: Optional[str] = None, car_model: Optional[str] = None,
-            older_than_days: Optional[int] = None, up_to_id: Optional[int] = None, now: Optional[float] = None) -> dict:
-    """What a choice means: {"laps", "bytes", "first", "last" (recorded_at), "up_to_id"}. Changes nothing."""
-    laps, conditions = _chosen(driver_id, groups, track_name, car_model, older_than_days, up_to_id, time.time() if now is None else now)
-    count, size, first, last, newest = db.execute(
-        select(func.count(), func.coalesce(func.sum(laps.c.bytes), 0), func.min(laps.c.recorded_at), func.max(laps.c.recorded_at), func.max(laps.c.id))
-        .select_from(laps).where(*conditions)).one()
-    unknown = db.execute(select(laps.c.path).where(*conditions, laps.c.bytes.is_(None))).scalars().all()
-    return {"laps": int(count), "bytes": int(size) + _size_of_files(unknown), "first": first, "last": last, "up_to_id": newest}
+            older_than_days: Optional[int] = None, now: Optional[float] = None) -> dict:
+    """What a choice means: {"laps", "bytes", "first", "last" (recorded_at), "up_to_id", "selection"}. Changes nothing."""
+    rows = _chosen(db, driver_id, groups, track_name, car_model, older_than_days, None, now)
+    driven = [row.recorded_at for row in rows if row.recorded_at is not None]
+    return {"laps": len(rows), "bytes": _bytes_of(rows), "first": min(driven, default=None), "last": max(driven, default=None),
+            "up_to_id": rows[-1].id if rows else None, "selection": _fingerprint(driver_id, rows) if rows else None}
 
 
-def delete_chosen(db: Session, driver_id: int, groups: Sequence[str], expected_laps: int, up_to_id: int, track_name: Optional[str] = None,
+def delete_chosen(db: Session, driver_id: int, groups: Sequence[str], selection: Optional[str], up_to_id: int, track_name: Optional[str] = None,
                   car_model: Optional[str] = None, older_than_days: Optional[int] = None, now: Optional[float] = None,
                   request_id: Optional[str] = None) -> dict:
-    """Deletes exactly the laps of a preview. Raises Changed when they are not the same any more, before anything is deleted."""
-    laps, conditions = _chosen(driver_id, groups, track_name, car_model, older_than_days, up_to_id, time.time() if now is None else now)
-    ids = list(db.execute(select(laps.c.id).where(*conditions).order_by(laps.c.id)).scalars())
-    if len(ids) != expected_laps or not ids or ids[-1] != up_to_id:
-        raise Changed()
-    return delete_laps(db, driver_id, ids, request_id)
-
-
-def delete_laps(db: Session, driver_id: int, lap_ids: Sequence[int], request_id: Optional[str] = None) -> dict:
-    """Deletes laps of this driver with their files. Every block is complete in itself: after a crash or an error the laps of the
-    blocks before are gone, the others untouched. A file that cannot be removed is an orphan, which the cleanup finds."""
-    done, freed = 0, 0
-    for begin in range(0, len(lap_ids), BLOCK):
-        block = list(lap_ids[begin:begin + BLOCK])
-        with writing(wait_s=10):
+    """Deletes exactly the laps of a preview, all of them or none. `selection`: its fingerprint; Changed when it does not fit any more.
+    Laps uploaded since (above `up_to_id`) were not shown: they stay and do not get in the way."""
+    def looked_up() -> list:
+        rows = _chosen(db, driver_id, groups, track_name, car_model, older_than_days, up_to_id, now)
+        if not rows or _fingerprint(driver_id, rows) != selection:
+            raise Changed()
+        return rows
+    with writing(wait_s=10):
+        try:
+            ids: List[int] = [row.id for row in looked_up()]
+            blocks = [ids[begin:begin + AT_ONCE] for begin in range(0, len(ids), AT_ONCE)]
+            # From here on nobody judges these laps, deletes them, reports them or makes one a reference (a foreign key needs the lap,
+            # too); whoever was faster has finished. So the second look is final. SQLite: the transaction has the database to itself.
+            for block in blocks:
+                db.execute(select(Lap.id).where(Lap.id.in_(block)).order_by(Lap.id).with_for_update()).all()
+            rows = looked_up()
+            freed, files = _bytes_of(rows), {row.path: _identity(row.path) for row in rows}
+            for block in blocks:
+                db.query(RecordEvent).filter(RecordEvent.lap_id.in_(block)).delete(synchronize_session=False)
+                db.query(LapReport).filter(LapReport.lap_id.in_(block)).delete(synchronize_session=False)
+                db.query(Lap).filter(Lap.id.in_(block)).delete(synchronize_session=False)
+            for begin in range(0, len(rows), LOGGED):
+                part = rows[begin:begin + LOGGED]
+                audit.append(db, "laps.deleted", actor="driver", request_id=request_id,
+                             detail={"laps": len(part), "lap_ids": [row.id for row in part], "bytes": _bytes_of(part)})
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        for row in rows:
             try:
-                # locked: a second tab that deletes the same laps waits here and then finds them gone, so none is counted twice
-                rows = db.execute(select(Lap.id, Lap.telemetry_path, Lap.telemetry_bytes).where(Lap.id.in_(block), Lap.driver_id == driver_id)
-                                  .order_by(Lap.id).with_for_update()).all()
-                ids: List[int] = [row.id for row in rows]
-                if ids:
-                    freed_here = sum(row.telemetry_bytes if row.telemetry_bytes is not None else _size_of_files([row.telemetry_path]) for row in rows)
-                    db.query(RecordEvent).filter(RecordEvent.lap_id.in_(ids)).delete(synchronize_session=False)
-                    db.query(LapReport).filter(LapReport.lap_id.in_(ids)).delete(synchronize_session=False)
-                    db.query(ReferenceLap).filter(ReferenceLap.lap_id.in_(ids)).update({ReferenceLap.lap_id: None}, synchronize_session=False)
-                    db.query(Lap).filter(Lap.id.in_(ids)).delete(synchronize_session=False)
-                    audit.append(db, "laps.deleted", actor="driver", request_id=request_id, detail={"laps": len(ids), "lap_ids": ids, "bytes": freed_here})
-                db.commit()
-            except Exception:
-                db.rollback()
-                raise
-            for row in rows:
-                try:
-                    Path(row.telemetry_path).unlink(missing_ok=True)
-                except OSError:
-                    logger.warning("The file of deleted lap %s could not be removed; the orphan cleanup finds it", row.id)
-            if ids:
-                done, freed = done + len(ids), freed + freed_here
-    return {"laps": done, "bytes": freed}
+                # the same lap, uploaded again since the commit, lies at the same path: that file stays
+                if files[row.path] is not None and _identity(row.path) == files[row.path]:
+                    Path(row.path).unlink(missing_ok=True)
+            except OSError:
+                logger.warning("The file of deleted lap %s could not be removed; the orphan cleanup finds it", row.id)
+    return {"laps": len(rows), "bytes": freed}

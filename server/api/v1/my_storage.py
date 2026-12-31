@@ -10,7 +10,7 @@ from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
@@ -32,9 +32,11 @@ class Choice(BaseModel):
 
 
 class Confirmed(Choice):
-    """The choice again with the preview's answer: nobody deletes more than he has seen."""
+    """The choice again with the preview's answer: nobody deletes anything else than he has seen. `selection` says which laps
+    these were (V1.2.1.1). Without it, from a page that was loaded before the update, the answer is 409: look again."""
     laps: int = Field(ge=1)
     up_to_id: int = Field(ge=1)
+    selection: Optional[str] = Field(default=None, max_length=64)
 
 
 def _deleting(call) -> dict:
@@ -43,6 +45,10 @@ def _deleting(call) -> dict:
     except storage_use.Changed:
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "LAPS_CHANGED", "message": "Your laps have changed in the meantime. Nothing was deleted, please look again."}) from None
     except IntegrityError:        # reported or marked at this very moment
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "LAPS_CHANGED", "message": "Something else changed one of these laps right now. Please try again."}) from None
+    except OperationalError as exc:        # PostgreSQL ended one of two that waited for each other
+        if getattr(exc.orig, "sqlstate", None) != "40P01":
+            raise
         raise HTTPException(status.HTTP_409_CONFLICT, {"code": "LAPS_CHANGED", "message": "Something else changed one of these laps right now. Please try again."}) from None
     except MaintenanceActive:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, {"code": "MAINTENANCE", "message": "A backup is running — try again in a few minutes."},
@@ -64,6 +70,6 @@ def preview(body: Choice, driver: Driver = Depends(get_current_driver), db: Sess
 @router.post("/accounts/me/storage/delete")
 def delete(body: Confirmed, request: Request, driver: Driver = Depends(get_current_driver), db: Session = Depends(get_db),
            _rl: None = Depends(_limit)) -> dict:
-    return _deleting(lambda: storage_use.delete_chosen(db, driver.id, body.groups, body.laps, body.up_to_id, body.track_name, body.car_model,
+    return _deleting(lambda: storage_use.delete_chosen(db, driver.id, body.groups, body.selection, body.up_to_id, body.track_name, body.car_model,
                                                        body.older_than_days, request_id=getattr(request.state, "request_id", None)))
 

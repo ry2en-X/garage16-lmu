@@ -16,7 +16,7 @@ const WARN_AT = 0.8;
 const AGES = [0, 30, 90, 365];
 const GROUPS = () => ({
   best: [t("Your best laps"), t("The fastest lap that counts, per track and car.")],
-  reference: [t("Your reference laps"), t("Laps you keep to compare with.")],
+  reference: [t("Reference laps"), t("Laps you or others keep to compare with.")],
   counting: [t("Other laps that count"), t("Valid, but slower than your best on that track with that car.")],
   not_scored: [t("Not scored"), t("Left the track and was no best.")],
   review: [t("Waiting for review"), t("An admin still has to decide about these.")],
@@ -108,10 +108,10 @@ export function createStorageCard() {
     button.disabled = true;
     show.disabled = true;
     try {
-      const done = await storageApi.remove({ ...wanted, laps: found.laps, up_to_id: found.up_to_id });
+      const done = await storageApi.remove({ ...wanted, laps: found.laps, up_to_id: found.up_to_id, selection: found.selection });
       answer.replaceChildren(notice("success", t("{0} deleted, {1} are free again.", [laps(done.laps), size(done.bytes)])));
     } catch (err) {
-      answer.replaceChildren(notice("error", err.code === "LAPS_CHANGED" ? t("Your laps have changed in the meantime. Nothing more was deleted, please look again.") : err.message));
+      answer.replaceChildren(notice("error", err.code === "LAPS_CHANGED" ? t("Your laps have changed in the meantime. Nothing was deleted, please look again.") : err.message));
     } finally {
       show.disabled = false;
     }
@@ -135,7 +135,7 @@ export function createStorageCard() {
       answer.replaceChildren(el("div", { class: "notice notice--basic" }, [
         el("p", {}, el("strong", {}, day(found.first) === day(found.last) ? t("{0}, {1}, driven on {2}", [laps(found.laps), size(found.bytes), day(found.first)])
           : t("{0}, {1}, driven between {2} and {3}", [laps(found.laps), size(found.bytes), day(found.first), day(found.last)]))),
-        el("p", {}, t("They disappear from your lists, sessions and analyses, with their telemetry. Your best laps, your reference laps and laps waiting for review stay.")),
+        el("p", {}, t("They disappear from your lists, sessions and analyses, with their telemetry. Your best laps, reference laps and laps waiting for review stay.")),
         button,
       ]));
     } catch (err) {

@@ -132,7 +132,7 @@ assert.equal(sent.length, 0, "nothing chosen: nothing asked");
 box("invalid").checked = box("counting").checked = true;
 q("#storageWhere").value = "2";
 q("#storageAge").value = "90";
-answers["POST accounts/me/storage/preview"] = json({ laps: 3, bytes: 2 * GB, first: 1.7e9, last: 1.71e9, up_to_id: 44 });
+answers["POST accounts/me/storage/preview"] = json({ laps: 3, bytes: 2 * GB, first: 1.7e9, last: 1.71e9, up_to_id: 44, selection: "abc" });
 await submit();
 const choice = { groups: ["invalid", "counting"], older_than_days: 90, track_name: "Monza", car_model: "963" };
 assert.deepEqual(sent.at(-1), ["POST accounts/me/storage/preview", choice]);
@@ -153,7 +153,7 @@ answers["GET accounts/me/storage"] = usage(8);
 danger().click();
 danger().click();                              // twice, quickly
 await settle();
-assert.deepEqual(sent.filter(([p]) => p.endsWith("delete")), [["POST accounts/me/storage/delete", { ...choice, laps: 3, up_to_id: 44 }]], "exactly what was shown, once");
+assert.deepEqual(sent.filter(([p]) => p.endsWith("delete")), [["POST accounts/me/storage/delete", { ...choice, laps: 3, up_to_id: 44, selection: "abc" }]], "exactly what was shown, once");
 assert.ok(q(".notice--success") && text(card).includes(de ? "8,0 GB von" : "8.0 GB of"), "and the figures are new");
 assert.equal(q("#storageWhere").value, "2", "the choice stays");
 await submit();
