@@ -7,7 +7,8 @@
 import { loadTrackNames, trackLabel } from "../core/tracks.js";
 import { api, ApiError } from "../core/api.js";
 import { navigate } from "../core/router.js";
-import { adminStore } from "../core/admin_store.js";
+import { ADMIN_SESSION, adminStore } from "../core/admin_store.js";
+import { store } from "../core/state.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
 
 import { t, tp } from "../core/i18n.js";
@@ -16,6 +17,7 @@ import { isFurther } from "../analysis/review_bar.js";
 import { renderRulesTab } from "./admin_rules.js";
 import { link } from "../core/link.js";
 import { llmToggle, renderLlmTab } from "./admin_llm.js";
+import { adminToggle, openWithAccount, sampleCard } from "./admin_accounts.js";
 import { renderReviewGroups } from "./admin_review.js";
 import { driverVersionLines, lockoutSummary } from "./admin_versions.js";
 
@@ -39,20 +41,23 @@ export async function renderAdmin(container) {
     adminStore.clear();
     container.appendChild(
       el("div", { class: "notice notice--error" }, err instanceof ApiError
-        ? (err.status === 429 ? t("Too many wrong admin tokens from your address. Try again in a few minutes.") : err.message)
+        ? (token === ADMIN_SESSION ? t("Your admin area is closed again. Open it once more with your account.") : err.status === 429 ? t("Too many wrong admin tokens from your address. Try again in a few minutes.") : err.message)
         : t("Could not verify the admin token."))
     );
     renderTokenGate(container);
     return;
   }
 
-  container.appendChild(el("p", { class: "subtitle" }, t("Reports, track-limits review, driver moderation, car models, race rules and system status.")));
+  // V1.2.1.1: an appointed admin sees what he may decide about, the head admin everything
+  const own = token === ADMIN_SESSION;
+  container.appendChild(el("p", { class: "subtitle" }, own ? t("Reports and track-limits review. Your own laps and reports are for another admin.") : t("Reports, track-limits review, driver moderation, car models, race rules and system status.")));
 
-  const weak = await tokenWarning(token);
+  const weak = own ? null : await tokenWarning(token);
   if (weak) container.appendChild(weak);
 
-  const signOutBtn = el("button", { class: "btn btn--ghost", style: "float:right;" }, t("Forget admin token"));
-  signOutBtn.addEventListener("click", () => {
+  const signOutBtn = el("button", { class: "btn btn--ghost", style: "float:right;" }, own ? t("Close admin area") : t("Forget admin token"));
+  signOutBtn.addEventListener("click", async () => {
+    if (own) await api.adminClose().catch(() => {});
     adminStore.clear();
     navigate("/admin");
     window.location.reload();
@@ -64,7 +69,7 @@ export async function renderAdmin(container) {
   // "Race rules" — rule sets for the Stint Analyzer's strategy calculator
   // "Operations" — upload outcomes, failures with their request id, consistency
   // "Integrity" — quarantined laps, the audit log
-  const tabs = ["Reports", "Review", "Integrity", "Drivers", "LLM", "Cars", "Rules", "Operations", "System"];
+  const tabs = own ? ["Reports", "Review"] : ["Reports", "Review", "Integrity", "Drivers", "LLM", "Cars", "Rules", "Operations", "System"];
   const tabLabels = { Reports: t("Reports"), Review: t("Track-limits review"), Integrity: t("Integrity"), Drivers: t("Drivers"), LLM: t("LLM interface"), Cars: t("Car models"), Rules: t("Race rules"), Operations: t("Operations"), System: t("System") };
   let active = "Reports";
   const tabBar = el("div", { class: "inline-form" }, tabs.map((name) => el("button", { class: "btn btn--ghost", "data-tab": name }, tabLabels[name])));
@@ -84,7 +89,7 @@ export async function renderAdmin(container) {
     else if (name === "Cars") body.appendChild(await renderCarsTab(token));
     else if (name === "Rules") body.appendChild(await renderRulesTab(token));
     else if (name === "Operations") body.appendChild(await renderOperationsTab(token));
-    else body.appendChild(await renderSystemTab());
+    else body.append(await renderSystemTab(), await sampleCard(token));
   }
 
   tabBar.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
@@ -115,10 +120,14 @@ async function tokenWarning(token) {
 }
 
 function renderTokenGate(container) {
+  // V1.2.1.1: whoever is appointed does not need the token
+  const ownGate = el("div");
+  container.appendChild(ownGate);
+  if (store.isSignedIn()) openWithAccount(ownGate);
   const card = el("div", { class: "card" });
   card.appendChild(el("h2", {}, t("Enter admin token")));
   card.appendChild(
-    el("p", { class: "subtitle" }, t("The shared operator token (GARAGE16_ADMIN_TOKEN) — kept only for this browser tab, not saved permanently."))
+    el("p", { class: "subtitle" }, t("The token of the head admin (GARAGE16_ADMIN_TOKEN) — kept only for this browser tab, not saved permanently."))
   );
   const field = el("div", { class: "field" }, [
     el("label", { for: "adminToken" }, t("Admin token")),
@@ -279,6 +288,7 @@ async function renderDriversTab(token) {
           ]),
           el("span", { class: `tag ${d.is_locked ? "tag--invalid" : "tag--valid"}` }, d.is_locked ? t("locked") : t("active")),
           llmToggle(token, d, refresh, list),
+          adminToggle(token, d, refresh, list),
           actionBtn,
         ])
       );

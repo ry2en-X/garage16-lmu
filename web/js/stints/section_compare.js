@@ -6,9 +6,10 @@ import { api } from "../core/api.js";
 import { el, formatLapTime } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import { link } from "../core/link.js";
+import { store } from "../core/state.js";
 import * as S from "./stats.js";
 import { lapBadge, lapTimeCell, lapTimeNode, matchesValidity, validityFilter } from "../core/lap_mark.js";
-import { FLAG_LABELS, card, chart, dash, f, fin, lapTime, note, signed, slopeText, table } from "./ui.js";
+import { FLAG_LABELS, card, chart, dash, driverNames, f, fin, lapTime, note, signed, slopeText, table } from "./ui.js";
 
 export function compareSection({ data, clean }) {
   if (data.stints.length < 2) return null;
@@ -157,6 +158,10 @@ function csvButton(data, clean) {
 }
 
 export function lapsSection({ data, clean, state }) {
+  const names = driverNames(data);
+  // somebody else's lap opens in the analysis only when it is valid
+  const lapCell = (l) => (data.race && !l.is_valid && l.driver_id !== store.getSession()?.driverId ? String(l.lap_number)
+    : el("a", { href: link.analysis({ a: l.id }), title: t("Open in the LapTime Analyzer") }, String(l.lap_number)));
   const labels = FLAG_LABELS();
   const box = el("div");
   // V1.1: all / only valid / only invalid (?validity=); it chooses the rows here, never the session's figures
@@ -164,9 +169,10 @@ export function lapsSection({ data, clean, state }) {
     box.innerHTML = "";
     const shown = data.laps.filter((l) => matchesValidity(l, state?.validity));
     if (!shown.length) { box.appendChild(note(t("No laps match this filter."))); return; }
-    box.appendChild(table([t("Lap"), t("Stint"), t("Time"), "S1", "S2", "S3", t("Tyre age"), t("Fuel used"), t("Fuel left"), t("Tread left"), t("Tyre temp."), t("Position"), t("Notes")],
+    box.appendChild(table([t("Lap"), ...(names ? [t("Driver")] : []), t("Stint"), t("Time"), "S1", "S2", "S3", t("Tyre age"), t("Fuel used"), t("Fuel left"), t("Tread left"), t("Tyre temp."), t("Position"), t("Notes")],
       shown.map((l) => ({ cls: clean.has(l.id) ? null : "stint-row--filtered", cells: [
-        el("a", { href: link.analysis({ a: l.id }), title: t("Open in the LapTime Analyzer") }, String(l.lap_number)),
+        lapCell(l),
+        ...(names ? [names[l.driver_id] || dash] : []),
         String(l.stint || dash),
         lapTimeCell(l),
         ...(l.sector_times || [null, null, null]).map((v) => f(v, 3)),

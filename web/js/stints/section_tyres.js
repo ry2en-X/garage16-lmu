@@ -6,16 +6,18 @@ import { t } from "../core/i18n.js";
 import { TEXT_LINE, WHEEL_COLORS } from "../core/chart_core.js";
 import * as S from "./stats.js";
 import { sessionX, lapTitle, sessionDecor } from "./section_pace.js";
-import { REASON_LABELS, card, chart, ciText, dash, duration, estimateTag, f, fin, lapTime, note, signed, slopeText, stintColor, table } from "./ui.js";
+import { REASON_LABELS, card, chart, ciText, dash, driverNames, duration, estimateTag, f, fin, lapTime, note, signed, slopeText, stintColor, table } from "./ui.js";
 
 export function stintsSection({ data, clean }) {
   const reasons = REASON_LABELS();
+  const names = driverNames(data);
   const rows = data.stints.map((st) => {
     const deg = S.degradation(data.laps, clean, st.number);
     const members = data.laps.filter((l) => l.stint === st.number && clean.has(l.id));
     return {
       cells: [
         el("span", { class: "stint-dot", style: `background:${stintColor(st.number)}` }, String(st.number)),
+        ...(names ? [names[data.laps.find((l) => l.stint === st.number)?.driver_id] || dash] : []),
         `${st.first_lap}–${st.last_lap}`,
         `${members.length} / ${st.laps}`,
         st.compound || dash,
@@ -33,7 +35,7 @@ export function stintsSection({ data, clean }) {
     };
   });
   return card(t("Stints"), [
-    table([t("Stint"), t("Laps"), { text: t("Clean"), title: t("Clean laps under the current filter / all laps") }, t("Compound"), t("Tyre set"), t("Best"), t("Median"),
+    table([t("Stint"), ...(names ? [t("Driver")] : []), t("Laps"), { text: t("Clean"), title: t("Clean laps under the current filter / all laps") }, t("Compound"), t("Tyre set"), t("Best"), t("Median"),
       { text: t("Change / lap"), title: t("Theil–Sen slope of the clean lap times over the tyre age, without the first two laps on the tyre set (warm-up): tyres AND the car getting lighter together. n.s. = its 95 % range includes 0, no trend.") },
       t("Fuel / lap"), t("Energy / lap"), t("Tyre wear / lap"), t("Tread left"), t("Duration"), t("Why a new stint")], rows),
     note(t("A new stint starts after a pit stop; for laps without pit lane data where new tyres, fuel or another compound were measured.")),

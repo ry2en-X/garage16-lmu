@@ -39,6 +39,7 @@ PUBLIC = {
     ("GET", "/api/v1/public/leaderboards/class/{track_name}/{car_class}"),
     ("GET", "/api/v1/public/leaderboards/default"),                # V1.0.5: the combination the leaderboard opens at
     ("GET", "/api/v1/public/activity"),
+    ("GET", "/api/v1/public/sample"),                # V1.2.1.1: two lap ids, or none
     ("GET", "/api/v1/public/catalog/cars"),
     ("GET", "/api/v1/public/catalog/class-options"),
     ("GET", "/api/v1/public/catalog/classes"),

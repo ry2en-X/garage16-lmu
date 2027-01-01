@@ -114,9 +114,19 @@ function redirect(from, a, b, extra) {
 export async function renderAnalysis(container) {
   loadTrackNames(); // Readable track names (tracks.js) — not awaited, never blocks the page
   container.classList.add("panel--wide");
-  if (!store.isSignedIn()) {
-    renderSignInPrompt(container, t("Sign in to analyse laps."));
-    return;
+  // V1.2.1.1: a visitor may open the two laps of the sample, and nothing else
+  const guest = !store.isSignedIn();
+  if (guest) {
+    const wanted = parseAnalysisQuery();
+    const sample = await api.analysisSample().catch(() => ({ a: null }));
+    if (!sample.a || wanted.a !== sample.a || wanted.b !== sample.b) {
+      renderSignInPrompt(container, t("Sign in to analyse laps."));
+      if (sample.a) container.appendChild(el("p", { class: "sample-link" }, el("a", { class: "btn btn--ghost", href: link.analysis({ a: sample.a, b: sample.b }) }, t("See a sample analysis"))));
+      return;
+    }
+    container.appendChild(el("div", { class: "notice sample-notice", "data-sample": "" }, [
+      el("strong", {}, t("Sample analysis.")), " ", t("This is what Garage16 shows for every lap you drive."), " ", el("a", { href: "/account" }, t("Get Garage16")),
+    ]));
   }
   container.appendChild(el("h1", {}, t("LapTime Analyzer")));
   const { a, b } = parseAnalysisQuery();
@@ -221,6 +231,7 @@ export async function renderAnalysis(container) {
     return;
   }
   status.remove();
+  if (guest) container.classList.add("analysis--guest");
   const extraIds = (data.extra_sides || []).map((side) => data.laps[side] && data.laps[side].id).filter(Boolean);
   renderResult(container, data, catalog, { a, b, extra: extraIds }, { layoutStore, maxPoints, note: extras.note });
 }
@@ -483,7 +494,7 @@ function renderResult(container, baseData, catalog, ids, env) {
     customizeButton,
     copyLinkButton(),   // The readable address of exactly this comparison
   ]));
-  container.appendChild(referenceControl({ lapA: baseData.laps.a, lapB: baseData.laps.b, onCompare: (id) => go(ids.a, id, keep()) }));   // V1.1
+  if (store.isSignedIn()) container.appendChild(referenceControl({ lapA: baseData.laps.a, lapB: baseData.laps.b, onCompare: (id) => go(ids.a, id, keep()) }));   // V1.1
   const adminNote = reviewNote(baseData.laps.a);
   if (adminNote) container.appendChild(adminNote);
   setTitle(`${trackLabel(baseData.laps.a.track_name)} · ${t("LapTime Analyzer")}`, container);

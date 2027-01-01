@@ -27,6 +27,7 @@ import { PAGE_SIZE, mountSessionList } from "../stints/session_list.js";
 import { kindBadge } from "../core/lap_filters.js";
 import { sessionNoteBox } from "../core/session_note.js";
 import { readValidity, validityParam } from "../core/lap_mark.js";
+import { raceBox } from "./team_races.js";
 
 // ------------------------------------------------------------------ query
 
@@ -50,6 +51,7 @@ export async function renderStints(container) {
     return;
   }
   const q = parseStintQuery();
+  if (!q.lap) container.appendChild(el("p", {}, el("a", { href: link.teamRaces() }, t("Team races: several drivers, one race →"))));
   if (q.lap) await renderSession(container, q.lap, q.compareLap);
   else await renderSessionList(container, q.driver);
 }
@@ -142,8 +144,18 @@ async function renderSession(container, lapId, compareLap) {
       ]),
       // V1.0.5 (C1): the set-up diary note of this session (editable for your own sessions)
       data.laps.length ? sessionNoteBox({ lapId: data.laps[0].id, note: data.session_note ?? null, editable: !!data.driver.own }) : null,
+      // V1.2.1.1: this session as part of a race with driver changes
+      data.laps.length && data.driver.own ? raceBox(data) : null,
     ]),
   ]));
+  await showSession(container, data, { compareLap });
+}
+
+// The sections of one session. V1.2.1.1: also of a race put together from several (pages/team_races.js, race: true), without
+// the comparisons that are about one driver's sessions.
+export async function showSession(container, data, { compareLap = null, race = false } = {}) {
+  if (race) await loadCharts();
+  const sections = race ? SECTIONS.filter((section) => section !== sessionsSection && section !== driversSection) : SECTIONS;
   if (data.partial) container.appendChild(note(t("Another driver's session: only their valid laps are shown, so stints and pit stops may be incomplete."), "notice"));
   const s = data.summary || {};
   const missing = [];
@@ -155,7 +167,7 @@ async function renderSession(container, lapId, compareLap) {
   }
 
   const state = DEFAULT_STATE();
-  state.validity = data.partial ? "all" : readValidity();
+  state.validity = data.partial || race ? "all" : readValidity();
   // One cursor and one zoom window for every chart over "lap in session" (V1.0.3); it outlives a
   // re-render, so changing a filter keeps the zoomed laps.
   const group = createGroup();
@@ -181,7 +193,7 @@ async function renderSession(container, lapId, compareLap) {
     }
     if (compareLap && !state.compare) state.compare = { lap: compareLap, driver: null, data: null };
     const ctx = { data, state, clean, rerender, compareLap, group, remember };
-    for (const section of SECTIONS) {
+    for (const section of sections) {
       try {
         const node = section(ctx);
         if (!node) continue;

@@ -96,6 +96,10 @@ export const link = {
     return withQuery(where, { driver: p.driver });
   },
 
+  // V1.2.1.1
+  teamRaces: () => "/team-races",
+  teamRace: (id) => `/team-races/${id}`,
+
   legal: (tab) => LEGAL_PATHS[tab] || LEGAL_PATHS.imprint,
 
   // the full address of a link, for "Copy link"

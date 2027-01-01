@@ -130,6 +130,8 @@ def _populate_everything(client) -> dict:
 
     # V1.1: a reference lap
     assert client.put("/api/v1/reference-laps", json={"lap_id": lap}, headers=_auth(subject)).status_code == 200
+    # V1.2.1.1: a race made from his laps
+    assert client.post("/api/v1/team-races", json={"lap_id": lap, "name": "Race"}, headers=_auth(subject)).status_code == 201
     # V1.1: a linked sign-in service, a sign-in under way, a PC confirmed in the browser
     db = SessionLocal()
     try:

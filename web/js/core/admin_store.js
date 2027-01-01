@@ -7,6 +7,10 @@
 
 const KEY = "lmu_garage_admin_token";
 
+// V1.2.1.1: kept instead of a token when an appointed admin opened the admin area with his own account. It is no secret: the
+// server looks at his browser session (server/api/v1/admin.py require_reviewer).
+export const ADMIN_SESSION = "own account";
+
 export const adminStore = {
   getToken() {
     try {

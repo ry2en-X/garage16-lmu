@@ -12,6 +12,7 @@
 //     naive `window.X || default` would treat an intentional empty
 //     string the same as "unset", which is exactly wrong for the
 //     same-origin production case.
+import { ADMIN_SESSION } from "./admin_store.js";
 import { store } from "./state.js";
 
 import { t } from "./i18n.js";
@@ -133,6 +134,10 @@ async function request(path, options = {}) {
   return running.then(copy);
 }
 
+// V1.2.1.1: requests of the lap analysis also go out without a sign-in: the server answers a visitor for the two laps of the
+// sample analysis (server/analysis/sample.py) and refuses every other lap
+const OR_GUEST = "or guest";
+
 async function send(path, { method = "GET", params, body, auth = false, adminToken, headers: extraHeaders, ownUnauthorized } = {}) {
   let url = `${API_BASE_URL}${path}`;
   if (params) {
@@ -147,7 +152,7 @@ async function send(path, { method = "GET", params, body, auth = false, adminTok
       // Legacy path: a pasted-in desktop-client auth_token driving the
       // web app directly (see state.js). Explicit header, as before.
       headers.Authorization = `Bearer ${session.authToken}`;
-    } else if (!session?.viaCookie) {
+    } else if (!session?.viaCookie && auth !== OR_GUEST) {
       // Neither a bearer token nor a cookie session — genuinely signed out.
       throw new ApiError(t("Not signed in."), 401);
     }
@@ -155,7 +160,9 @@ async function send(path, { method = "GET", params, body, auth = false, adminTok
     // attaches the HttpOnly session cookie automatically as long as
     // `credentials: "include"` is set below.
   }
-  if (adminToken) {
+  if (adminToken === ADMIN_SESSION) {
+    headers["X-Admin-Session"] = "1";      // V1.2.1.1: an appointed admin; his browser session says who he is
+  } else if (adminToken) {
     // V0.7.2 admin UI: a completely separate credential domain from
     // driver auth (see server/api/v1/admin.py) — never mixed with the
     // Authorization header/cookie above, and never causes
@@ -660,6 +667,27 @@ export const api = {
 
   // --- V0.7.2 §15: admin UI (separate credential domain, see admin_store.js) ---
 
+  // V1.2.1.1: an appointed admin opens the admin area with his own account, and closes it
+  adminOpen(currentPassword) {
+    return request("/api/v1/admin/session", { method: "POST", auth: true, body: { current_password: currentPassword || null }, ownUnauthorized: "wrong_password" });
+  },
+
+  adminClose() {
+    return request("/api/v1/admin/session", { method: "DELETE", auth: true });
+  },
+
+  adminAppoint(adminToken, driverId, enabled) {
+    return request(`/api/v1/admin/drivers/${driverId}/admin`, { method: "PUT", adminToken, body: { enabled } });
+  },
+
+  adminSample(adminToken) {
+    return request("/api/v1/admin/sample", { adminToken });
+  },
+
+  adminSetSample(adminToken, laps) {
+    return request("/api/v1/admin/sample", { method: "PUT", adminToken, body: { laps } });
+  },
+
   adminListReports(adminToken, unresolvedOnly = true) {
     return request("/api/v1/admin/reports", { adminToken, params: { unresolved_only: unresolvedOnly } });
   },
@@ -817,7 +845,7 @@ export const api = {
   // (`included`) — one request instead of four.
   analysisCompare({ lapA, lapB, channels, step, maxPoints, start, end, extra, include }) {
     return request("/api/v1/analysis/compare", {
-      auth: true,
+      auth: OR_GUEST,
       params: {
         lap_a: lapA, lap_b: lapB, channels: channels ? channels.join(",") : undefined, step, max_points: maxPoints, start, end,
         extra: extra && extra.length ? extra.join(",") : undefined,
@@ -829,7 +857,7 @@ export const api = {
   // The driven lines of a stretch in high resolution (zoomed track map)
   analysisLine({ lapA, lapB, extra, start, end, step }) {
     return request("/api/v1/analysis/line", {
-      auth: true,
+      auth: OR_GUEST,
       params: { lap_a: lapA, lap_b: lapB, extra: extra && extra.length ? extra.join(",") : undefined, start, end, step },
     });
   },
@@ -837,17 +865,17 @@ export const api = {
   // Asphalt, edges and kerbs of the layout, in the map's coordinates
   analysisTrackSurface({ lapA, lapB, extra }) {
     return request("/api/v1/analysis/track-surface", {
-      auth: true,
+      auth: OR_GUEST,
       params: { lap_a: lapA, lap_b: lapB, extra: extra && extra.length ? extra.join(",") : undefined },
     });
   },
 
   analysisCornerHistory(lapId, limit = 10) {
-    return request("/api/v1/analysis/corner-history", { auth: true, params: { lap_id: lapId, limit } });
+    return request("/api/v1/analysis/corner-history", { auth: OR_GUEST, params: { lap_id: lapId, limit } });
   },
 
   analysisLapSectors(lapId) {
-    return request("/api/v1/analysis/lap-sectors", { auth: true, params: { lap_id: lapId } });
+    return request("/api/v1/analysis/lap-sectors", { auth: OR_GUEST, params: { lap_id: lapId } });
   },
 
   // The lap to compare lapId with: kind = "wr" (Garage16 Best) | "team_best" | "my_best".
@@ -862,11 +890,11 @@ export const api = {
 
   // How trustworthy the lap's recording is (server/analysis/telemetry_health.py)
   analysisLapHealth(lapId) {
-    return request(`/api/v1/laps/${encodeURIComponent(lapId)}/health`, { auth: true });
+    return request(`/api/v1/laps/${encodeURIComponent(lapId)}/health`, { auth: OR_GUEST });
   },
 
   analysisLap(lapId) {
-    return request(`/api/v1/laps/${encodeURIComponent(lapId)}/analysis`, { auth: true });
+    return request(`/api/v1/laps/${encodeURIComponent(lapId)}/analysis`, { auth: OR_GUEST });
   },
 
   analysisDriverLaps(driverId, { trackName, carModel, limit = 50, offset, validity } = {}) {
@@ -883,13 +911,47 @@ export const api = {
   // ---- V0.9.3 — histograms, lap events, theoretical best, sessions
   analysisDistribution({ lapA, lapB, channels, bins, lo, hi, knee }) {
     return request("/api/v1/analysis/distribution", {
-      auth: true,
+      auth: OR_GUEST,
       params: { lap_a: lapA, lap_b: lapB, channels: (channels || []).join(","), bins, lo, hi, knee },
     });
   },
 
   analysisEvents({ lapA, lapB }) {
-    return request("/api/v1/analysis/events", { auth: true, params: { lap_a: lapA, lap_b: lapB } });
+    return request("/api/v1/analysis/events", { auth: OR_GUEST, params: { lap_a: lapA, lap_b: lapB } });
+  },
+
+  // V1.2.1.1: the two laps a visitor may open, { a: null, b: null } = none
+  analysisSample() {
+    return request("/api/v1/public/sample");
+  },
+
+  // ---- V1.2.1.1 — team races (server/api/v1/team_races.py)
+  teamRaces({ lapId } = {}) {
+    return request("/api/v1/team-races", { auth: true, params: { lap_id: lapId } });
+  },
+
+  teamRace(id) {
+    return request(`/api/v1/team-races/${encodeURIComponent(id)}`, { auth: true });
+  },
+
+  teamRaceMake({ lapId, teamId, name }) {
+    return request("/api/v1/team-races", { method: "POST", auth: true, body: { lap_id: lapId, team_id: teamId || null, name } });
+  },
+
+  teamRaceJoin(id, lapId) {
+    return request(`/api/v1/team-races/${encodeURIComponent(id)}/parts`, { method: "POST", auth: true, body: { lap_id: lapId } });
+  },
+
+  teamRaceConfirm(id, partId) {
+    return request(`/api/v1/team-races/${encodeURIComponent(id)}/parts/${encodeURIComponent(partId)}/confirm`, { method: "POST", auth: true });
+  },
+
+  teamRaceRemove(id, partId) {
+    return request(`/api/v1/team-races/${encodeURIComponent(id)}/parts/${encodeURIComponent(partId)}`, { method: "DELETE", auth: true });
+  },
+
+  teamRaceDelete(id) {
+    return request(`/api/v1/team-races/${encodeURIComponent(id)}`, { method: "DELETE", auth: true });
   },
 
   analysisTheoreticalBest({ trackName, carModel, driverId }) {

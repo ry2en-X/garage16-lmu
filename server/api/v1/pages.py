@@ -47,6 +47,7 @@ STATIC_PAGES = {
     "teams": ("Teams", "Teams on Garage16 — team records, leaderboards and activity."),
     "analysis": ("LapTime Analyzer", "Compare two Le Mans Ultimate laps channel by channel, corner by corner."),
     "stints": ("Stint Analyzer", "Whole sessions: pace, tyres, fuel, pit stops and consistency."),
+    "team-races": ("Team races", "A race with driver changes as one race: every driver's stints, one car."),
     "training": ("Training history", "Your sessions on one track and car over time: best lap, pace, consistency, set-up notes and goal."),
     "leaderboard": ("Leaderboard", "The fastest valid Le Mans Ultimate laps per track and class."),
     "drivers": ("Drivers", "Find drivers on this Garage16 (sign-in required)."),
@@ -163,6 +164,8 @@ def page_meta_for(db: Session, path: str) -> dict:
     if (head == "leaderboard" and len(rest) > 2) or (head in ("driver", "team") and len(rest) != 1) \
             or (head == "analysis" and len(rest) > 4) or (head == "stints" and len(rest) > 2) or (head == "training" and len(rest) > 2):
         return not_found
+    if head == "team-races" and len(rest) == 1 and rest[0].isdigit():
+        return page(*STATIC_PAGES["team-races"])
     if head == "leaderboard" and rest:
         track = _track_for(db, slugify(rest[0]))
         if track is None:

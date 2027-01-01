@@ -74,7 +74,7 @@ def appoint(driver_id: int, body: AdminIn, db: Session = Depends(get_db)) -> dic
 
 
 @router.post("/session", dependencies=[Depends(rate_limit("app_session"))])
-def open_admin(body: OpenIn, session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
+def open_admin(body: Optional[OpenIn] = None, session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
                driver: Driver = Depends(get_current_driver), db: Session = Depends(get_db)) -> dict:
     """403 for everybody who is not appointed; otherwise the same proof as before the ways to sign in are changed."""
     if not driver.is_admin:
@@ -84,7 +84,7 @@ def open_admin(body: OpenIn, session_cookie: Optional[str] = Cookie(None, alias=
         raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "browser_only", "message": "Sign in on the website in your browser for this."})
     if not identities.ways_left(db, driver, ""):                       # nothing he could prove it with
         raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "no_sign_in", "message": "Set a password or link a sign-in service first."})
-    identities.require_proof(db, driver, session_cookie, body.current_password)
+    identities.require_proof(db, driver, session_cookie, body.current_password if body else None)
     web_session.admin_until = _now() + timedelta(hours=ADMIN_HOURS)
     set_admin(driver.id)
     audit.append(db, "admin.opened", actor="admin", driver_id=driver.id, request_id=current_request_id())
@@ -95,6 +95,8 @@ def open_admin(body: OpenIn, session_cookie: Optional[str] = Cookie(None, alias=
 @router.delete("/session")
 def close_admin(session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME),
                 driver: Driver = Depends(get_current_driver), db: Session = Depends(get_db)) -> dict:
+    if not driver.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "not_admin", "message": "This account is not an admin."})
     web_session = _web_session(db, driver, session_cookie)
     if web_session is not None and web_session.admin_until is not None:
         web_session.admin_until = None

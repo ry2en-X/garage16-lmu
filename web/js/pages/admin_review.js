@@ -5,6 +5,7 @@
 import { trackLabel } from "../core/tracks.js";
 import { ink } from "../core/theme.js";
 import { api } from "../core/api.js";
+import { ADMIN_SESSION } from "../core/admin_store.js";
 import { el, formatLapTime, formatDate } from "../core/format.js";
 import { t, tp } from "../core/i18n.js";
 import { link } from "../core/link.js";
@@ -230,18 +231,19 @@ export async function renderReviewGroups(token, onCleanup = () => {}) {
       wrap.appendChild(el("div", { class: "notice notice--error" }, err.message));
       return;
     }
-    if (data.own_rules) {
+    const own = token === ADMIN_SESSION;      // V1.2.1.1: the settings are the head admin's
+    if (data.own_rules && !own) {
       wrap.appendChild(ownRulesCard(token, data.own_rules, async (message) => {
         await reload();
         wrap.prepend(el("div", { class: "notice", "data-own-rules-done": "" }, message));
         await onCleanup();
       }));
     }
-    wrap.appendChild(settingsCard(token, data.auto_release, reload));
+    if (!own) wrap.appendChild(settingsCard(token, data.auto_release, reload));
     if (data.auto_released && data.auto_released.length) {
       wrap.appendChild(el("div", { class: "notice" }, t("{0} laps were released automatically just now.", [data.auto_released.length])));
     }
-    wrap.appendChild(cleanupCard(token, async (message) => {
+    if (!own) wrap.appendChild(cleanupCard(token, async (message) => {
       await reload();
       wrap.prepend(el("div", { class: "notice", "data-cleanup-done": "" }, message));
       await onCleanup();

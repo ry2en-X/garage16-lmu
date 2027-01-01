@@ -1767,3 +1767,16 @@ details[open] > .lap-counts__line--class .lap-counts__name::before { content: "â
   .help-note__btn { width: 40px; }
   td > a, li > a, .link-list a, .lb-open a, .session__open, .best-table a, .small-link, .activity__side a, .stint-nav__link { display: inline-block; padding: 8px 0; }
 }
+
+/* V1.2.1.1: team races, the sample analysis for visitors */
+.hero__sample:empty { display: none; }
+.sample-link { margin-top: 16px; }
+.team-race__tags { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.race-box { margin-top: 10px; }
+.race-box__card { display: flex; flex-direction: column; gap: 10px; margin-top: 0; }
+.race-box__card .inline-form { flex-wrap: wrap; align-items: center; gap: 8px; }
+.race-box__card .input { background: var(--asphalt); color: var(--text); border: 1px solid var(--hairline); padding: 6px 8px; max-width: 100%; min-width: 0; }
+#race-parts, #race-drivers { margin-top: 16px; }
+.lb-car__version { font-size: 11px; }
+/* what needs an account is not offered to a visitor: changing laps, references, the way to other laps */
+.analysis--guest .analysis-lapmenu, .analysis--guest .review-slot { display: none; }

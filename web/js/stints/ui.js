@@ -55,7 +55,13 @@ export const FLAG_HELP = () => ({
 export const REASON_LABELS = () => ({
   session_start: t("session start"), pit: t("pit stop"), pit_counter: t("pit stop (LMU counter)"),
   tyres: t("new tyres (measured)"), refuel: t("refuelled (measured)"), compound: t("compound changed"),
+  driver: t("driver change"), joined: t("recorded apart"),
 });
+
+// V1.2.1.1: the name of the driver of a lap in a race with several (data.drivers), null otherwise
+export function driverNames(data) {
+  return data.race && Array.isArray(data.drivers) ? Object.fromEntries(data.drivers.map((d) => [d.driver_id, d.name || "?"])) : null;
+}
 
 // extra: { id, class, collapsed, summary } — V1.0.5: `collapsed: true` asks the page to fold the
 // section (it has nothing to say: no pit stop, no forecast …); `summary` is the short text shown

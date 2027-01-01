@@ -28,6 +28,13 @@ const RECORD_RANK = { WR: 0, TEAM_BEST: 1, PR: 2 };
 
 export async function renderLanding(container) {
   const signedIn = store.isSignedIn();
+  // V1.2.1.1: the sample analysis, when the admin chose one; not awaited
+  const sampleSlot = el("span", { class: "hero__sample" });
+  if (!signedIn) {
+    api.analysisSample().then((sample) => {
+      if (sample.a && sample.b) sampleSlot.replaceWith(el("a", { href: link.analysis({ a: sample.a, b: sample.b }), class: "btn btn--ghost", "data-sample": "" }, t("See a sample analysis")));
+    }).catch(() => {});
+  }
 
   container.appendChild(
     el("div", { class: "hero" }, [
@@ -43,6 +50,7 @@ export async function renderLanding(container) {
         el("a", { href: "/account", class: "btn" }, t("Get Garage16")),
         el("a", { href: "/leaderboard", class: "btn btn--ghost" }, t("Explore Leaderboards")),
         el("a", { href: "/setup", class: "btn btn--ghost" }, t("How it works")),
+        sampleSlot,
       ]),
     ])
   );

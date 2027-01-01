@@ -135,6 +135,16 @@ export const ROUTES = [
     },
   },
   {
+    // V1.2.1.1: a race with driver changes as one race, and one's own stints recorded apart as one
+    name: "team-races", load: mod("../pages/team_races.js", "renderTeamRaces"), title: () => t("Team races"), auth: true, nav: "stints",
+    paths: ["/team-races", "/team-races/:id#"],
+    query: async (p, search) => {
+      const q = new URLSearchParams(search);
+      if (p.id) q.set("id", p.id);
+      return q;
+    },
+  },
+  {
     // V1.0.5 WP-G: training history of one track + car model (a link "Verlauf" from the dashboard, stints, circuits)
     name: "training", load: mod("../pages/training.js", "renderTraining"), title: () => t("Training history"), auth: true,
     paths: ["/training", "/training/:track", "/training/:track/:car"],   // V1.0.6 WP-4: "/training" = the combination driven last
@@ -191,6 +201,7 @@ export function syncQuery(route, params, search) {
     else if (params.b && AGAINST[params.b]) q.set("ref", AGAINST[params.b]);
   }
   if (route.name === "stints" && params.lap) q.set("lap", params.lap);
+  if (route.name === "team-races" && params.id) q.set("id", params.id);
   return q;
 }
 
