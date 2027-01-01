@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 from array import array
+import hashlib
 
 from dataclasses import dataclass, field, replace
 from math import sqrt
@@ -26,6 +27,7 @@ from .channels import EXTENDED_COLUMNS, extract_extended
 from .lap_clock import LapGap, LapSpan
 from .position import LapDistance
 from .reader import Frame, _text, model_text
+from .standby import Standby
 from client.env import env
 
 logger = logging.getLogger("garage16.parser")
@@ -143,6 +145,7 @@ class LapParser:
         self._current_lap_number: Optional[int] = None
         self._lap_start_time: Optional[float] = None
         self._buffer: List[TelemetrySample] = []
+        self._standby = Standby(self._STANDBY_EVENTS)      # V1.2.1.1: one sample a second while the car stands
         self._pit_this_lap = False
         # Staleness detection (P0-7g): if elapsed_time hasn't moved since
         # the last frame, the game is likely paused/menu/replay — the
@@ -247,6 +250,7 @@ class LapParser:
         self._current_lap_number = None
         self._lap_start_time = None
         self._buffer = []
+        self._standby.begin()
         self._pit_this_lap = False
         self._last_elapsed_time = None
         self._stale_frame_count = 0
@@ -475,6 +479,7 @@ class LapParser:
         self._pending_lap_number = None
         self._lap_start_time = None
         self._buffer = []
+        self._standby.begin()
         self._tail_start = None
         self._pit_this_lap = False
         self._from_line = False
@@ -647,6 +652,7 @@ class LapParser:
                 completing_start = self._lap_start_time
                 self._lap_start_time = None
                 self._buffer = []
+                self._standby.begin()
                 self._pit_this_lap = False
                 if self._carry:
                     # The next lap had already begun (LMU reset the distance before
@@ -661,6 +667,7 @@ class LapParser:
                 # actual reset frame) becomes the new lap's first sample.
 
         elif tele.lap_number != self._current_lap_number:
+            self._standby.release(self._buffer)
             if _DEBUG:
                 logger.debug(
                     "BOUNDARY: telemetry.lap_number %d -> %d | scoring.last_lap_time=%.3f "
@@ -738,7 +745,7 @@ class LapParser:
         if self._lap_start_time is None:
             self._lap_start_time = tele.elapsed_time
 
-        self._buffer.append(self._build_sample(frame))
+        self._standby.add(self._buffer, self._build_sample(frame), tele.elapsed_time)
         if completed is None and self._pending is not None and self._late is not None \
                 and self._late.done(tele.elapsed_time):
             completed = self._release(complete=True)
@@ -829,6 +836,9 @@ class LapParser:
     _EXT_INDEX = {name: EXTENDED_COLUMNS.index(name) for name in (
         "lap_invalidated", "track_limits_steps", "count_lap_flag", "num_penalties",
     )}
+    # A change of one of these is recorded to the frame, also while the car stands (client/telemetry/standby.py)
+    _STANDBY_EVENTS = tuple(EXTENDED_COLUMNS.index(name) for name in (
+        "lap_invalidated", "track_limits_steps", "count_lap_flag", "num_penalties", "in_pits", "flag"))
     # The first second of a lap is left out of the flag checks: if LMU clears last lap's
     # flags a few frames late, they must not count against this lap.
     _SETTLE_SECONDS = 1.0
@@ -927,7 +937,8 @@ def lap_context(tele, scoring, session) -> dict:
       fuel_capacity_l  tank size
       damage           highest dent severity of the 8 body zones (0 none .. 2 heavy), engine
                        overheating, a detached part
-      session_left_s   time left in the session, max_laps (0 = time-limited session)"""
+      session_left_s   time left in the session, max_laps (0 = time-limited session)
+      slot, race_server   which car of which multiplayer session this is (V1.2.1.1, race_server())"""
     out: dict = {}
     for key, obj, name, lo, hi, digits in (
         ("pitstops", scoring, "num_pitstops", 0, 500, None),
@@ -945,6 +956,10 @@ def lap_context(tele, scoring, session) -> dict:
         text = _decode(getattr(tele, name, b""))
         if text:
             out[key] = text[:18]
+    where = race_server(session)
+    slot = _num(scoring, "id", 0, 255, None)
+    if where and slot is not None:
+        out["race_server"], out["slot"] = where, slot
     try:
         dents = [int(v) for v in tele.dent_severity]
         if dents and all(0 <= v <= 255 for v in dents):
@@ -953,6 +968,20 @@ def lap_context(tele, scoring, session) -> dict:
     except (AttributeError, TypeError, ValueError):
         pass
     return out
+
+
+def race_server(session) -> Optional[str]:
+    """The game server as a short fingerprint, None offline. Two drivers of one car see the same server and the same slot,
+    two cars that look alike never have the same slot: a team race is checked with it (server/analysis/linked_runs.py).
+    Only the fingerprint leaves the PC, not the address or the name of the server."""
+    try:
+        address, port = int(session.server_public_ip), int(session.server_port)
+        name = _decode(session.server_name)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if address == 0 and not name:
+        return None
+    return hashlib.sha256(f"garage16|{address}|{port}|{name}".encode("utf-8", "replace")).hexdigest()[:16]
 
 
 def _decode(raw) -> str:

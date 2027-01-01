@@ -248,7 +248,7 @@ def _setup_data(db: Session, viewer: Driver, lap_ids: Sequence[int]) -> dict:
         except AnalysisError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Lap {row.id}: {exc}")
         t = series.raw["t"]
-        w = sample_weights(t)
+        w = sample_weights(t, series.raw.get("speed"))
         speed = channel_values(series, "speed")
         if speed is None:
             continue

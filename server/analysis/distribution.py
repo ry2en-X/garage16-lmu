@@ -8,6 +8,7 @@ from typing import List, Optional, Sequence, Tuple
 import numpy as np
 
 from server.analysis.distance_axis import distance_axis, fill_short_gaps  # noqa: F401  (re-exported)
+from server.analysis.standing import time_weights
 from server.analysis.telemetry_analysis import LapSeries, channel_values, json_series
 from server.analysis.telemetry_channels import (
     WHEEL_POSITIONS,
@@ -22,16 +23,10 @@ MAX_HIST_BINS = 80
 MIN_HIST_BINS = 6
 
 
-def sample_weights(t: np.ndarray) -> np.ndarray:
+def sample_weights(t: np.ndarray, speed: Optional[np.ndarray] = None) -> np.ndarray:
     """Seconds each sample stands for, so a histogram shows SHARE OF TIME (a stretch the
     game recorded more densely does not count more). Gaps are capped at 5 typical steps."""
-    if len(t) < 2:
-        return np.ones(len(t))
-    dt = np.diff(t)
-    positive = dt[dt > 0]
-    typical = float(np.median(positive)) if positive.size else 1.0
-    dt = np.clip(dt, 0.0, typical * 5.0)
-    return np.append(dt, typical)
+    return time_weights(t, speed, lone=1.0)
 
 
 def _weighted_quantiles(values: np.ndarray, weights: np.ndarray, qs: Sequence[float]) -> List[float]:
@@ -81,7 +76,7 @@ def distribution(series: "LapSeries", key: str, edges: np.ndarray, knee: float =
     values = channel_values(series, key)
     if values is None:
         return None
-    weights = sample_weights(series.raw["t"])
+    weights = sample_weights(series.raw["t"], series.raw.get("speed"))
     finite = np.isfinite(values)
     if not finite.any():
         return None

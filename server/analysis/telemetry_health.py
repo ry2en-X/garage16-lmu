@@ -25,6 +25,7 @@ from typing import List, Optional
 import numpy as np
 
 from server.analysis.distance_axis import distance_axis
+from server.analysis.standing import standing_steps
 from server.analysis.telemetry_analysis import (
     TIME_RESTART_S,
     AnalysisError,
@@ -118,14 +119,23 @@ def file_health(path: Path, lap_time: Optional[float]) -> dict:
     dt = np.diff(finite_t)
     frames = int(np.sum(dt > 1e-9)) + 1
     duration = float(finite_t[-1] - finite_t[0]) if len(finite_t) > 1 else 0.0
-    rate = frames / duration if duration > 0 else 0.0
+    # V1.2.1.1: a car that stands is recorded once a second. That time says nothing about the frame rate, and is no gap
+    speed = raw.get("speed")
+    finite = np.isfinite(t)
+    stands = standing_steps(finite_t, speed[finite] if speed is not None else None, lap_dist[finite])
+    stood, still = float(np.sum(dt[stands])), int(np.sum(stands & (dt > 1e-9)))
+    if stood < duration:
+        rate = (frames - still) / (duration - stood)
+    else:
+        rate = frames / duration if duration > 0 else 0.0
     checks.append(_check("samples", "ok" if rate >= RATE_OK_HZ else ("warn" if rate >= RATE_BAD_HZ else "bad"),
                          rows=n, frames=frames, duration_s=duration, frame_rate_hz=rate,
                          duplicate_share=1.0 - frames / n if n else 0.0))
 
     # --- gaps (no new frame for a while)
-    fresh_t = finite_t[np.concatenate(([True], dt > 1e-9))]
-    fdt = np.diff(fresh_t)
+    fresh = np.concatenate(([True], dt > 1e-9))
+    fresh_t = finite_t[fresh]
+    fdt = np.where(stands[fresh[1:]], 0.0, np.diff(fresh_t))
     gaps = np.flatnonzero(fdt > GAP_S)
     longest = float(fdt.max()) if fdt.size else 0.0
     where = None
@@ -156,9 +166,8 @@ def file_health(path: Path, lap_time: Optional[float]) -> dict:
                          end_m=float(body[-1]) if body.size else None))
 
     # --- the distance axis: how well it is anchored
-    speed = raw.get("speed")
     keep, dist, axis = distance_axis(lap_dist, t, speed)
-    anchor_rate = axis["anchors"] / duration if duration > 0 else 0.0
+    anchor_rate = axis["anchors"] / (duration - stood) if duration > stood else 0.0
     kept_share = axis["kept"] / n if n else 0.0
     checks.append(_check("axis", "ok" if anchor_rate >= ANCHOR_OK_HZ else "warn",
                          anchors=axis["anchors"], anchor_rate_hz=anchor_rate, kept=axis["kept"], kept_share=kept_share,

@@ -167,6 +167,8 @@ def _window_mean(values: np.ndarray, t: np.ndarray, seconds: float) -> np.ndarra
     dt = dt[dt > 0]
     if not dt.size:
         return values
+    usual = dt[dt < 0.5]           # a car that stands is recorded once a second (server/analysis/standing.py)
+    dt = usual if usual.size else dt
     window = int(round(seconds / float(np.median(dt))))
     if window <= 1:
         return values

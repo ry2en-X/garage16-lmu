@@ -137,6 +137,9 @@ class LapContext(BaseModel):
     session_left_s: Optional[float] = Field(default=None, ge=0, le=10 * 86400)
     max_laps: Optional[int] = Field(default=None, ge=0, le=100000)
     damage: Optional[LapDamage] = None
+    # V1.2.1.1: which car of which multiplayer session (a fingerprint of the game server, the car's slot there)
+    race_server: Optional[str] = Field(default=None, pattern="^[0-9a-f]{16}$")
+    slot: Optional[int] = Field(default=None, ge=0, le=255)
 
     @field_validator("compound_front_name", "compound_rear_name")
     @classmethod

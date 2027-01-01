@@ -31,6 +31,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from server.analysis.distance_axis import distance_axis
+from server.analysis.standing import time_weights
 from server.analysis.telemetry_channels import G, _to_celsius, _to_kpa
 from server.laps.official import lap_counts
 
@@ -80,16 +81,6 @@ def _round(value: Optional[float], digits: int = 2) -> Optional[float]:
     if value is None or not math.isfinite(value):
         return None
     return round(float(value), digits)
-
-
-def _weights(t: np.ndarray) -> np.ndarray:
-    """Seconds each sample stands for (time-weighted shares, robust to frame gaps)."""
-    if len(t) < 2:
-        return np.ones(len(t))
-    dt = np.diff(t)
-    typical = float(np.median(dt[dt > 0])) if np.any(dt > 0) else 0.0
-    dt = np.clip(dt, 0.0, max(typical * 5.0, 1e-6))
-    return np.append(dt, typical)
 
 
 def _share(mask: np.ndarray, weights: np.ndarray) -> Optional[float]:
@@ -215,8 +206,8 @@ def compute(columns: Dict[str, np.ndarray], *, lap_time: float, tail_samples: in
         arr = np.asarray(values[:end], dtype=float)
         return arr if np.isfinite(arr).any() else None
 
-    weights = _weights(t)
     speed = col("speed")
+    weights = time_weights(t, speed, lap_dist, shortest=1e-6)      # seconds each sample stands for
     if speed is not None:
         mask = np.isfinite(speed) & np.isfinite(t)
         trapz = getattr(np, "trapezoid", None) or np.trapz
