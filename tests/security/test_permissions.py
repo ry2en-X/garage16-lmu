@@ -108,7 +108,9 @@ def test_admin_endpoints_refuse_drivers_and_wrong_tokens(client, monkeypatch):
             continue
         url = _concrete(path)
         assert client.request(method, url, headers=headers(driver)).status_code == 403, (method, path)
-        assert client.request(method, url, headers={"X-Admin-Token": "wrong"}).status_code == 403, (method, path)
+        # V1.2.1.1: /admin/session is for an appointed admin's own account, a token is nothing there
+        refused = 401 if path == "/api/v1/admin/session" else 403
+        assert client.request(method, url, headers={"X-Admin-Token": "wrong"}).status_code == refused, (method, path)
 
 
 BODIES = {

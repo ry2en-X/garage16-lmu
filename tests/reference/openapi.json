@@ -156,6 +156,15 @@
       "title": "Sign In Services",
       "type": "array"
      },
+     "team_races": {
+      "default": [],
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Team Races",
+      "type": "array"
+     },
      "teams": {
       "default": [],
       "items": {
@@ -329,6 +338,11 @@
       ],
       "title": "Email"
      },
+     "is_admin": {
+      "default": false,
+      "title": "Is Admin",
+      "type": "boolean"
+     },
      "is_locked": {
       "title": "Is Locked",
       "type": "boolean"
@@ -377,6 +391,19 @@
      "total_laps"
     ],
     "title": "AdminDriverOut",
+    "type": "object"
+   },
+   "AdminIn": {
+    "properties": {
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "enabled"
+    ],
+    "title": "AdminIn",
     "type": "object"
    },
    "AdminInvalidateRequest": {
@@ -2355,6 +2382,17 @@
       "title": "Driver Name",
       "type": "string"
      },
+     "game_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Game Version"
+     },
      "is_valid": {
       "title": "Is Valid",
       "type": "boolean"
@@ -2593,6 +2631,24 @@
     "title": "NoteIn",
     "type": "object"
    },
+   "OpenIn": {
+    "properties": {
+     "current_password": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Current Password"
+     }
+    },
+    "title": "OpenIn",
+    "type": "object"
+   },
    "OperatorOut": {
     "properties": {
      "address": {
@@ -2646,6 +2702,20 @@
      "lap_time"
     ],
     "title": "PaceStepOut",
+    "type": "object"
+   },
+   "PartIn": {
+    "properties": {
+     "lap_id": {
+      "minimum": 1.0,
+      "title": "Lap Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "lap_id"
+    ],
+    "title": "PartIn",
     "type": "object"
    },
    "PasswordResetConfirmRequest": {
@@ -2897,6 +2967,39 @@
      "client_browser_sign_in"
     ],
     "title": "ProvidersOut",
+    "type": "object"
+   },
+   "RaceIn": {
+    "properties": {
+     "lap_id": {
+      "minimum": 1.0,
+      "title": "Lap Id",
+      "type": "integer"
+     },
+     "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "team_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Team Id"
+     }
+    },
+    "required": [
+     "lap_id",
+     "name"
+    ],
+    "title": "RaceIn",
     "type": "object"
    },
    "RaceRuleSetIn": {
@@ -3462,6 +3565,23 @@
      "auth_token"
     ],
     "title": "RotateTokenResponse",
+    "type": "object"
+   },
+   "SampleIn": {
+    "properties": {
+     "laps": {
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 2,
+      "title": "Laps",
+      "type": "array"
+     }
+    },
+    "required": [
+     "laps"
+    ],
+    "title": "SampleIn",
     "type": "object"
    },
    "ServiceAddressOut": {
@@ -4436,6 +4556,11 @@
      "email_verified": {
       "default": false,
       "title": "Email Verified",
+      "type": "boolean"
+     },
+     "is_admin": {
+      "default": false,
+      "title": "Is Admin",
       "type": "boolean"
      },
      "terms_required": {
@@ -6795,7 +6920,7 @@
   },
   "/api/v1/admin/access": {
    "get": {
-    "description": "V1.0.9: what is weak about the admin access itself, for the notice on every admin page. \"short\": the token has\nfewer than MIN_ADMIN_TOKEN_LENGTH characters. V1.1 \"placeholder_settings\": .env lines that still hold a\nplaceholder from a guide. Only for somebody who has the token.",
+    "description": "V1.0.9: what is weak about the admin access itself, for the notice on every admin page. \"short\": the token has\nfewer than MIN_ADMIN_TOKEN_LENGTH characters. V1.1 \"placeholder_settings\": .env lines that still hold a\nplaceholder from a guide. Only for somebody who has the token. V1.2.1.1 \"role\": head | admin (an appointed one, who\nlearns nothing about the token).",
     "operationId": "admin_access_api_v1_admin_access_get",
     "parameters": [
      {
@@ -6812,6 +6937,38 @@
         }
        ],
        "title": "X-Admin-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
       }
      }
     ],
@@ -6840,6 +6997,57 @@
      }
     },
     "summary": "Admin Access",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/accounts": {
+   "get": {
+    "operationId": "admin_accounts_api_v1_admin_accounts_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Admin Accounts Api V1 Admin Accounts Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Admin Accounts",
     "tags": [
      "admin"
     ]
@@ -7341,6 +7549,77 @@
     ]
    }
   },
+  "/api/v1/admin/drivers/{driver_id}/admin": {
+   "put": {
+    "description": "Only an account that can sign in on the website can become an admin. Taken away, it ends at once.",
+    "operationId": "appoint_api_v1_admin_drivers__driver_id__admin_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "driver_id",
+      "required": true,
+      "schema": {
+       "title": "Driver Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Appoint Api V1 Admin Drivers  Driver Id  Admin Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Appoint",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
   "/api/v1/admin/drivers/{driver_id}/llm": {
    "put": {
     "operationId": "admin_llm_driver_api_v1_admin_drivers__driver_id__llm_put",
@@ -7635,6 +7914,38 @@
        ],
        "title": "X-Admin-Token"
       }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
      }
     ],
     "responses": {
@@ -7782,6 +8093,38 @@
        ],
        "title": "X-Admin-Token"
       }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
      }
     ],
     "requestBody": {
@@ -7852,6 +8195,38 @@
         }
        ],
        "title": "X-Admin-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
       }
      }
     ],
@@ -8151,6 +8526,38 @@
        ],
        "title": "X-Admin-Token"
       }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
      }
     ],
     "responses": {
@@ -8221,6 +8628,38 @@
         }
        ],
        "title": "X-Admin-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
       }
      }
     ],
@@ -8296,6 +8735,38 @@
         }
        ],
        "title": "X-Admin-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
       }
      }
     ],
@@ -8513,6 +8984,38 @@
        ],
        "title": "X-Admin-Token"
       }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
      }
     ],
     "requestBody": {
@@ -8687,6 +9190,38 @@
        ],
        "title": "X-Admin-Token"
       }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
      }
     ],
     "responses": {
@@ -8749,6 +9284,38 @@
         }
        ],
        "title": "X-Admin-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
       }
      }
     ],
@@ -9130,6 +9697,267 @@
     ]
    }
   },
+  "/api/v1/admin/sample": {
+   "get": {
+    "operationId": "sample_get_api_v1_admin_sample_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Sample Get Api V1 Admin Sample Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Sample Get",
+    "tags": [
+     "admin"
+    ]
+   },
+   "put": {
+    "description": "V1.2.1.1: the two laps visitors may open without an account (server/analysis/sample.py); [] takes them away.",
+    "operationId": "sample_set_api_v1_admin_sample_put",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "x-admin-token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SampleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Sample Set Api V1 Admin Sample Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Sample Set",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/session": {
+   "delete": {
+    "operationId": "close_admin_api_v1_admin_session_delete",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Close Admin Api V1 Admin Session Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Close Admin",
+    "tags": [
+     "admin"
+    ]
+   },
+   "post": {
+    "description": "403 for everybody who is not appointed; otherwise the same proof as before the ways to sign in are changed.",
+    "operationId": "open_admin_api_v1_admin_session_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/OpenIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Open Admin Api V1 Admin Session Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Open Admin",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
   "/api/v1/admin/track-limits/rules": {
    "get": {
     "description": "Every track-limits rule with its tier (LMU verdict / Garage16 rule /\nheuristic), its effect and whether its meaning is confirmed \u2014 plus which heuristics this\nserver lets invalidate (GARAGE16_TRACK_LIMITS_INVALIDATING; default: none).",
@@ -9149,6 +9977,38 @@
         }
        ],
        "title": "X-Admin-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "x-admin-session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Admin-Session"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
       }
      }
     ],
@@ -16307,6 +17167,30 @@
     ]
    }
   },
+  "/api/v1/public/sample": {
+   "get": {
+    "description": "V1.2.1.1: the two laps a visitor may open without an account ({\"a\": null, \"b\": null}: none).",
+    "operationId": "sample_api_v1_public_sample_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Sample Api V1 Public Sample Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sample",
+    "tags": [
+     "analysis"
+    ]
+   }
+  },
   "/api/v1/public/stats": {
    "get": {
     "description": "Official laps, drivers with an official lap, tracks, and the newest track records (per track and\nclass) \u2014 for the start page, so it says something even before the first session of the day \u2014 and\nthe footer's server version and links (GitHub releases, Discord invitation).",
@@ -17475,6 +18359,577 @@
     "summary": "Stint Sessions",
     "tags": [
      "stints"
+    ]
+   }
+  },
+  "/api/v1/team-races": {
+   "get": {
+    "operationId": "list_races_api_v1_team_races_get",
+    "parameters": [
+     {
+      "description": "Only races the session of this lap of yours could be part of",
+      "in": "query",
+      "name": "lap_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Only races the session of this lap of yours could be part of",
+       "title": "Lap Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response List Races Api V1 Team Races Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Races",
+    "tags": [
+     "team-races"
+    ]
+   },
+   "post": {
+    "operationId": "make_race_api_v1_team_races_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RaceIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Make Race Api V1 Team Races Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Make Race",
+    "tags": [
+     "team-races"
+    ]
+   }
+  },
+  "/api/v1/team-races/{race_id}": {
+   "delete": {
+    "description": "Only the combination goes, every lap stays.",
+    "operationId": "delete_race_api_v1_team_races__race_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "race_id",
+      "required": true,
+      "schema": {
+       "title": "Race Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Race Api V1 Team Races  Race Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Race",
+    "tags": [
+     "team-races"
+    ]
+   },
+   "get": {
+    "description": "Like GET /stints/session, over all drivers, plus: race, parts, drivers (figures per driver), driver_changes.",
+    "operationId": "read_race_api_v1_team_races__race_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "race_id",
+      "required": true,
+      "schema": {
+       "title": "Race Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Read Race Api V1 Team Races  Race Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Read Race",
+    "tags": [
+     "team-races"
+    ]
+   }
+  },
+  "/api/v1/team-races/{race_id}/parts": {
+   "post": {
+    "description": "Your own session, nobody else's. {\"status\": \"in\" | \"waiting\"}: waiting means the owner has to confirm it. 409 with a\ncode of REFUSALS when it cannot have been this car.",
+    "operationId": "add_part_api_v1_team_races__race_id__parts_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "race_id",
+      "required": true,
+      "schema": {
+       "title": "Race Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PartIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Add Part Api V1 Team Races  Race Id  Parts Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Add Part",
+    "tags": [
+     "team-races"
+    ]
+   }
+  },
+  "/api/v1/team-races/{race_id}/parts/{part_id}": {
+   "delete": {
+    "operationId": "remove_part_api_v1_team_races__race_id__parts__part_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "race_id",
+      "required": true,
+      "schema": {
+       "title": "Race Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "part_id",
+      "required": true,
+      "schema": {
+       "title": "Part Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Remove Part Api V1 Team Races  Race Id  Parts  Part Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remove Part",
+    "tags": [
+     "team-races"
+    ]
+   }
+  },
+  "/api/v1/team-races/{race_id}/parts/{part_id}/confirm": {
+   "post": {
+    "description": "The owner says it was the car of this race. What cannot be stays refused: somebody else may be in by now.",
+    "operationId": "confirm_part_api_v1_team_races__race_id__parts__part_id__confirm_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "race_id",
+      "required": true,
+      "schema": {
+       "title": "Race Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "part_id",
+      "required": true,
+      "schema": {
+       "title": "Part Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "garage16_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Garage16 Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Confirm Part Api V1 Team Races  Race Id  Parts  Part Id  Confirm Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Confirm Part",
+    "tags": [
+     "team-races"
     ]
    }
   },

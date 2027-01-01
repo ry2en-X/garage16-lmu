@@ -159,3 +159,16 @@ def test_who_can_become_an_admin(client):
     client.put(f"/api/v1/admin/drivers/{account['driver_id']}/admin", json={"enabled": True}, headers=HEAD)
     answer = TestClient(app).post("/api/v1/admin/session", json={"current_password": PASSWORD}, headers=headers(account))
     assert answer.json()["detail"]["code"] == "browser_only"
+
+
+def test_outside_a_request_nobody_is_an_appointed_admin():
+    """Scripts and background work have no request to note it in."""
+    import contextvars
+
+    from server.core import request_context
+
+    def outside():
+        request_context.set_admin(5)
+        return request_context.admin_actor()
+
+    assert contextvars.Context().run(outside) == "admin"
