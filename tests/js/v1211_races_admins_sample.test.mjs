@@ -77,6 +77,12 @@ assert.ok([...lapsTable.querySelectorAll("th")].some((th) => th.textContent === 
 assert.ok(lapsTable.querySelector("a[href='/analysis/10']") && !lapsTable.querySelector("a[href='/analysis/11']"), "a team mate's invalid lap opens nowhere");
 assert.match(app().querySelector("#stint-stints").textContent, de ? /Fahrerwechsel/ : /driver change/);
 assert.ok(!app().querySelector("#stint-sessions") && !app().querySelector("#stint-drivers"));
+// the file for a spreadsheet names the driver, and a name is never a formula there
+const { lapsCsv } = await import("../../web/js/stints/section_compare.js");
+const named = race({ drivers: [{ driver_id: 1, name: "=HYPERLINK(1)" }, { driver_id: 2, name: "Bert" }] });
+const csv = lapsCsv(named, new Set()).split("\r\n");
+assert.ok(csv[0].startsWith("driver;lap;") && csv[1].startsWith("'=HYPERLINK(1);1;") && csv[6].startsWith("Bert;7;"), csv.slice(0, 2).join("|"));
+assert.ok(lapsCsv({ ...named, race: undefined }, new Set()).startsWith("lap;stint;"));
 // only the owner has the button; a refusal is said in the visitor's language and changes nothing
 const confirm = () => app().querySelectorAll("[data-confirm]");
 assert.equal(confirm().length, 1);

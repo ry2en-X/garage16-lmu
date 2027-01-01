@@ -497,11 +497,19 @@ Rechner keine Tankzeit. Weniger als vier Reifen und Reparaturen sind nicht gemes
 Stint um weniger als 10 %, eine Gerade passt. Beispiel Indianapolis, Hard, vorn links: rund 0,72 % je Runde.
 **Offen:** Unter 48 % gibt es keine Daten. Dass die Gerade bis 20 % weitergeht, ist eine Annahme. Mischungen werden nicht unterschieden.
 
+## (z) V1.2.1.1 — Fahrerwechsel: bleibt das Auto für LMU dasselbe?
+
+**Annahme:** Beim Fahrerwechsel behält das Auto seinen Platz (`VehicleScoringInfoV01.id`), und beide PCs sehen dieselbe Sitzungszeit. Darauf beruht, dass ein
+Stint sofort zum Teamrennen gehört. Mit echten Daten ist das **noch nicht geprüft**.
+**Prüfen:** zwei Fahrer mit Client ab 1.2.1.1, ein Online-Rennen, ein Wechsel. Danach ein Teamrennen anlegen und den zweiten Stint hineingeben.
+**Erwartet:** „laut LMU dasselbe Auto“, beide Stints hintereinander, keine doppelten Runden.
+**Wenn nicht:** Garage16 lehnt den Stint mit Grund ab, es mischt nie. Dann diesen Grund melden. Wird ein Stint mit „anderes Auto“ abgelehnt, ändert LMU den Platz beim Wechsel.
+
 ---
 
 ## Nach Abschluss aller Punkte
 
-Trage die Ergebnisse hier oder in einem Issue nach: für jeden Punkt (a)–(y)
+Trage die Ergebnisse hier oder in einem Issue nach: für jeden Punkt (a)–(z)
 „bestätigt wie erwartet" / „Abweichung gefunden: ..." mit einem Verweis auf
 die zugehörige CSV/Logdatei. Nur bestätigte Abweichungen rechtfertigen
 Codeänderungen — nicht auf Verdacht ändern.

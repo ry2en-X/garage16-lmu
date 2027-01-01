@@ -167,6 +167,14 @@ Auf der **Fahrerseite** sieht jeder: hochgeladene, gültige und ungültige Runde
 
 - **Beitreten:** mit dem Einladungscode auf der Seite **Teams**, oder ein Teammitglied lädt dich über deinen Fahrernamen ein.
 - **Gründen:** Seite **Teams** → Team erstellen. Du wirst Besitzer.
+- **Teamrennen (V1.2.1.1):** ein Rennen mit Fahrerwechsel als Ganzes.
+  1. Einer öffnet seine Session in der **Stint-Analyse** → **„Teamrennen / Stints verbinden“** → Team wählen → **Anlegen**.
+  2. Jeder weitere Fahrer öffnet **seine** Session, tippt auf denselben Knopf und wählt das Rennen.
+  3. Mit Client ab 1.2.1.1 ist er sofort dabei. Sonst bestätigt derjenige, der das Rennen angelegt hat.
+
+  Zwei gleiche Autos im selben Rennen bleiben getrennt: Für jedes Auto legt ihr ein eigenes Rennen an, und was nicht dasselbe Auto sein kann, lehnt Garage16 ab.
+  Das Team sieht dann alle deine Runden dieses Rennens, auch ungültige. Herausnehmen geht jederzeit.
+- **Eigene Stints verbinden:** derselbe Knopf, aber „nur du“.
 - Die Team-Seite zeigt die Team-Bestzeiten, wer sie hält und deinen Abstand.
 
 ## Discord verknüpfen (optional)

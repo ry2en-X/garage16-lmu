@@ -373,6 +373,7 @@ defaults apply otherwise. Full list with production notes: `.env.example`.
 | `GARAGE16_MAX_UPLOAD_BYTES` | Per-upload size cap | 50 MB |
 | `GARAGE16_SECRET_KEY` | Fernet key encrypting `client_secret` at rest — **REQUIRED in production** | insecure built-in dev key (loudly logged) |
 | `GARAGE16_REGISTRATION_SECRET` | If set (and registration is not open), sign-up needs this secret (`X-Registration-Secret`) — production needs it **or** `GARAGE16_OPEN_REGISTRATION=1` | unset — registration open |
+| `GARAGE16_LLM_MAX_CONCURRENT` | V1.2.1.1: requests of AI assistants answered at the same time, all drivers together, one per driver (`server/llm/places.py`); more wait up to 20 s, then `503` / `429` with `Retry-After` | 2 |
 | `GARAGE16_UPLOAD_MAX_CONCURRENT` / `GARAGE16_UPLOAD_MAX_PER_DRIVER` | V1.0.9: laps received and checked at the same time, in total / per driver (`server/api/upload_gate.py`); more wait up to 8 s, then `503` / `429` with `Retry-After` | 6 / 2 |
 | `GARAGE16_UPLOAD_TIMEOUT_S` | V1.0.9: the longest time one upload may take, then `408` (the client tries again) | 600 |
 | `GARAGE16_DRIVER_QUOTA_GB` | V1.1.2: disk space the laps of one driver may use; above it `503` and the laps wait on his PC. 0 = no limit | 20 |

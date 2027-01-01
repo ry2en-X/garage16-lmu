@@ -129,10 +129,12 @@ export function lapsCsv(data, clean) {
   const labels = FLAG_LABELS();
   const num = (v, d) => (fin(v) ? v.toFixed(d) : "");
   const quote = (v) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const head = ["lap", "stint", "tyre_set", "tyre_age", "lap_time_s", "s1_s", "s2_s", "s3_s", "clean", "flags", "fuel_start_l", "fuel_used_l",
+  const names = driverNames(data);
+  const plain = (v) => (/^[=+\-@\t]/.test(v) ? `'${v}` : v);      // a driver's name must not become a formula in a spreadsheet
+  const head = [...(names ? ["driver"] : []), "lap", "stint", "tyre_set", "tyre_age", "lap_time_s", "s1_s", "s2_s", "s3_s", "clean", "flags", "fuel_start_l", "fuel_used_l",
     "fuel_end_l", "energy_used_pct", "tread_left_avg_pct", "tyre_temp_avg_c", "tyre_pressure_avg_kpa", "track_temp_c", "position", "compound"];
   const rows = data.laps.map((l) => [
-    String(l.lap_number ?? ""), String(l.stint ?? ""), String(l.tyre_set ?? ""), String(l.tyre_age ?? ""), num(l.lap_time, 3),
+    ...(names ? [plain(names[l.driver_id] || "")] : []), String(l.lap_number ?? ""), String(l.stint ?? ""), String(l.tyre_set ?? ""), String(l.tyre_age ?? ""), num(l.lap_time, 3),
     ...(l.sector_times || [null, null, null]).map((v) => num(v, 3)), clean.has(l.id) ? "1" : "0", l.flags.map((x) => labels[x] || x).join(", "),
     num(l.fuel_start_l, 2), num(l.fuel_used_l, 3), num(l.fuel_end_l, 2), num(l.energy_used_pct, 2), num(l.wear_left_avg, 1),
     num(l.tyre_temp_avg, 1), num(l.tyre_pressure_avg, 1), num(l.track_temp, 1), l.place ? String(l.place) : "", l.compound || "",

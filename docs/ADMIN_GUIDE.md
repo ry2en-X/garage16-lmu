@@ -76,6 +76,8 @@ Die wichtigsten Variablen (vollständige Liste mit Erklärung: `.env.example`):
 | `GARAGE16_SECRET_KEY` | Verschlüsselt Client-Secrets in der DB — einmal generieren, nie ändern (sonst werden bestehende Secrets unlesbar) |
 | `GARAGE16_ADMIN_TOKEN` | Dein Zugang zur Admin-Oberfläche (`/admin`). Mindestens 32 zufällige Zeichen (Befehl unten). V1.0.9: Ein kürzeres gilt weiter, der Server warnt aber bei jedem Start und im Admin-Bereich |
 | `GARAGE16_RATELIMIT_ADMINTOKEN_MAX` / `_WINDOW` | V1.0.9: falsche Admin-Token je Adresse (20) und das Zeitfenster in Sekunden (900). Danach wartet diese Adresse bis zum Ende des Fensters. Richtige Zugriffe zählen nicht, ein Token ab 32 Zeichen kommt immer durch |
+| `GARAGE16_LLM_MAX_CONCURRENT` | V1.2.1.1: so viele Anfragen von KI-Assistenten beantwortet der Server gleichzeitig, alle Fahrer zusammen (2), je Fahrer eine. Weitere warten bis zu 20 Sekunden |
+| `GARAGE16_RATELIMIT_LLM_MAX` / `_WINDOW` | Anfragen von KI-Assistenten je Fahrer und je Adresse im Zeitfenster (600 in 3600 Sekunden). Fahrer mit demselben Assistenten kommen womöglich von denselben Adressen: anheben, wenn viele ihn nutzen und „Rate limit exceeded“ melden |
 | `GARAGE16_UPLOAD_MAX_CONCURRENT` / `GARAGE16_UPLOAD_MAX_PER_DRIVER` | V1.0.9: so viele Runden nimmt der Server gleichzeitig an, insgesamt (6) und je Fahrer (2). Weitere warten kurz, dann versucht es der Client später noch einmal. Keine Runde geht verloren |
 | `GARAGE16_UPLOAD_TIMEOUT_S` | V1.0.9: so lange darf ein einzelner Upload höchstens dauern (600 Sekunden) |
 | `GARAGE16_REGISTRATION_SECRET` | Verhindert, dass Fremde sich registrieren können, sobald die Instanz öffentlich erreichbar ist |
@@ -331,7 +333,7 @@ Browser den neuen Server. Umgekehrt laden Clients ab 1.0.6 am neuen Server norma
    sudo docker compose exec -T server sh -c 'GARAGE16_DB_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" alembic current'
    ```
    Erwartet: `"status":"ready"`, `"version":"1.1.0"` und `0031 (head)`. Ohne den Teil `GARAGE16_DB_URL=…` sieht `alembic` eine leere Ersatz-Datenbank und
-   zeigt keine Nummer. **Ab V1.1.2:** `"version":"1.1.2"` und `0032 (head)`, die Migration läuft beim Umschalten von selbst. **V1.2.0:** `"version":"1.2.0"`, weiter `0032 (head)`, keine neue `.env`-Zeile; erst die NAS, dann den Client-Tag. **V1.2.1:** `"version":"1.2.1"`, weiter `0032 (head)`, keine neue `.env`-Zeile. Steht noch `GARAGE16_LATEST_CLIENT_VERSION` in der `.env`, diese Zeile entfernen: Sonst erfährt kein Fahrer von neuen Clients. Server-Log und Admin → Fahrer warnen davor. Nach dem Start rechnet der Server die Kennzahlen aller Runden einmal im Hintergrund neu.
+   zeigt keine Nummer. **Ab V1.1.2:** `"version":"1.1.2"` und `0032 (head)`, die Migration läuft beim Umschalten von selbst. **V1.2.0:** `"version":"1.2.0"`, weiter `0032 (head)`, keine neue `.env`-Zeile; erst die NAS, dann den Client-Tag. **V1.2.1:** `"version":"1.2.1"`, weiter `0032 (head)`, keine neue `.env`-Zeile. Steht noch `GARAGE16_LATEST_CLIENT_VERSION` in der `.env`, diese Zeile entfernen: Sonst erfährt kein Fahrer von neuen Clients. Server-Log und Admin → Fahrer warnen davor. Nach dem Start rechnet der Server die Kennzahlen aller Runden einmal im Hintergrund neu. **V1.2.1.1:** `"version":"1.2.1.1"` und `0033 (head)`, die Migration läuft beim Umschalten von selbst und fügt nur hinzu. Keine neue `.env`-Zeile. Vorher wie immer ein Backup.
 6. **Backup-Aufgabe** im DSM-Aufgabenplaner auf den neuen Ordner umstellen und einmal ausführen.
 7. **Referenzzeiten:** etwa 2 Minuten nach dem Start:
    ```
@@ -576,7 +578,7 @@ sie aus).
 
 ## 12. Review-Warteschlange und Fair Play
 
-Admin (`/admin`, mit `GARAGE16_ADMIN_TOKEN`) → **Track-Limit-Prüfung** listet jede Runde, die
+Admin (`/admin`, mit `GARAGE16_ADMIN_TOKEN` oder als ernannter Admin) → **Track-Limit-Prüfung** listet jede Runde, die
 erst nach deiner Entscheidung zählt:
 
 - **Track Limits / Datenqualität** (seit V0.9.9): die Prüfung konnte die Runde nicht sicher
@@ -599,6 +601,10 @@ Grund. Die Runde ist in der Zwischenzeit sichtbar und analysierbar, nur nicht in
 **Warteschlange aufräumen (V1.1):** Runden, die nur die Strecke verlassen haben und langsamer sind als die eigene Bestzeit (gleiches Auto, gleiche Klasse), kommen nicht mehr in die Prüfung, sondern gelten als „nicht gewertet“. Für Runden, die schon warten: Karte **„Warteschlange aufräumen“** → **„Diese Runden zeigen“**
 (ändert nichts) → Liste ansehen → **„… Runden auf ‚nicht gewertet‘ setzen“**. Runden mit einem Verdacht (Zeit, Kopie, Fahrzeugwerte) bleiben immer. Jede geänderte
 Runde steht im Protokoll. Fällt später die Bestzeit weg, kommen die schnelleren davon von selbst in die Prüfung. **Seit V1.1.2 direkt in der Analyse:** Ist im selben Tab der Admin-Bereich offen, steht über einer wartenden Runde ein Feld: Ungültig, Gültig oder Weitere Prüfung (zählt vorerst, bleibt markiert). Den freiwilligen Grund liest nur der Fahrer. Danach öffnet sich die nächste wartende Runde. **Neue Klasse für dieses Auto:** Das Auto hat gewertete Runden, aber keine in der gemeldeten Klasse. Eine Freigabe macht die Klasse bekannt. **Speicherplatz (V1.1.2):** 20 GB je Fahrer, mindestens 5 GB frei. Sonst warten die Runden auf den PCs (`GARAGE16_DRIVER_QUOTA_GB`, `GARAGE16_UPLOAD_MIN_FREE_GB`, 0 = keine Grenze). **Seit V1.2.1** sieht jeder Fahrer unter Konto → Speicherplatz, was seine Runden belegen, und kann ungültige, nicht gewertete und übrige Runden endgültig löschen. Bestrunden, Referenzrunden und Runden in Prüfung bleiben immer. Im Protokoll steht `laps.deleted` mit den Rundennummern, ohne Fahrer.
+
+**Admins mit eigenem Konto (V1.2.1.1):** Mit dem `GARAGE16_ADMIN_TOKEN` bist du der Head-Admin und darfst alles. Gib das Token niemandem. Ernennen: Admin → **Fahrer** → **„Admin: nein“** anklicken (der Fahrer braucht eine Anmeldung auf der Website). Er ruft danach `/admin` auf und bestätigt sich mit Passwort oder Anmeldedienst, das gilt 8 Stunden in diesem Browser. Er darf Meldungen bearbeiten und wartende Runden entscheiden, nie die eigenen; alles andere bleibt bei dir. **„Admin: ja“** beendet es sofort. Im Protokoll steht, wer was entschieden hat.
+
+**Probeanalyse für Besucher (V1.2.1.1):** Zwei Runden eines Fahrers in der Rundenanalyse vergleichen, die Adresse kopieren und unter Admin → **System** → **„Probeanalyse für Besucher“** einfügen. Jeder öffnet diese zwei Runden dann ohne Konto und sieht den Namen des Fahrers. Nimm deine eigenen oder Runden, deren Fahrer einverstanden ist.
 
 ## 13. Alarm: Störungen in Discord melden (V1.0.9)
 

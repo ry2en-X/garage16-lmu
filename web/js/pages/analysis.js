@@ -125,7 +125,7 @@ export async function renderAnalysis(container) {
       return;
     }
     container.appendChild(el("div", { class: "notice sample-notice", "data-sample": "" }, [
-      el("strong", {}, t("Sample analysis.")), " ", t("This is what Garage16 shows for every lap you drive."), " ", el("a", { href: "/account" }, t("Get Garage16")),
+      el("strong", {}, t("Sample analysis.")), " ", t("This is what Garage16 shows for every lap you drive."), " ", el("a", { class: "btn btn--sm", href: "/account" }, t("Get Garage16")),
     ]));
   }
   container.appendChild(el("h1", {}, t("LapTime Analyzer")));
@@ -486,7 +486,7 @@ function renderResult(container, baseData, catalog, ids, env) {
   // a tap on an action closes the menu again (the page changes or a picker opens below)
   lapActions.addEventListener("click", () => { lapMenu.classList.remove("analysis-lapmenu--open"); lapMenuButton.setAttribute("aria-expanded", "false"); });
   container.appendChild(el("div", { class: "analysis-toolbar" }, [
-    el("button", { type: "button", class: "btn btn--sm analysis-compare-open", onclick: () => openCompareDialog({
+    !store.isSignedIn() ? null : el("button", { type: "button", class: "btn btn--sm analysis-compare-open", onclick: () => openCompareDialog({
       lapA: baseData.laps.a,
       onCompare: (lapB, note) => go(ids.a, lapB, note ? { note } : {}),
     }) }, T.compareButton),

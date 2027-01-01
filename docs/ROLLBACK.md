@@ -24,8 +24,9 @@ Migrationslogik, der Unterschied ist nur die Port-Freigabe auf
 
    **Von 1.2 zurück auf 1.1.2 oder älter: nicht mehr, sobald ein Client ab 1.2 eine Runde hochgeladen hat.** Diese Runden liegen im neuen,
    kleinen Dateiformat (`telemetry_format` 2). Server bis 1.1.2 lesen es nicht: Analyse und Neuberechnung dieser Runden schlagen fehl. Dann
-   den Fehler mit einer neueren Version beheben, oder auf die letzte 1.2 zurückgehen. Zwischen 1.2.0, 1.2.1 und 1.2.1.1 geht es in beide
-   Richtungen, die Datenbank ist dieselbe (`0032`). Eine Seite, die vor dem Wechsel geladen wurde, muss neu geladen werden, bevor man dort Runden löscht. 1.2.0 rechnet die Kennzahlen der Runden nicht zurück; das stört nicht.
+   den Fehler mit einer neueren Version beheben, oder auf die letzte 1.2 zurückgehen. Zwischen 1.2.0 und 1.2.1 geht es in beide
+   Richtungen, die Datenbank ist dieselbe (`0032`). **Von 1.2.1.1 zurück auf 1.2.1 oder 1.2.0:** zuerst im neuen Ordner die Migration `0033` zurücknehmen (Befehl unter 2.),
+   sonst startet der ältere Server nicht. Dabei gehen nur die Teamrennen und die Ernennung der Admins verloren, keine Runde. Eine Seite, die vor dem Wechsel geladen wurde, muss neu geladen werden, bevor man dort Runden löscht. 1.2.0 rechnet die Kennzahlen der Runden nicht zurück; das stört nicht.
 
 2. **Falls das Problem eine fehlerhafte Migration war:**
    ```
@@ -170,6 +171,7 @@ Datenbank-URL, weil `exec` sie nicht erbt), dann den neuen Stack stoppen und den
 
 | Zurück auf | `alembic downgrade` | Was dabei verloren geht |
 |---|---|---|
+| V1.2.1, V1.2.0 | `0032` | Teamrennen (nur die Zusammenstellung, keine Runde) und die Ernennung der Admins (0033) |
 | V1.0.9 | `0026` | verknüpfte Anmeldungen (Google, Discord, Steam), Referenzrunden, LMU-Version und Herkunft der Zeit je Runde, gespeicherte Referenzzeiten (0027–0031). NASCAR-Runden bekommen ihren alten Klassennamen zurück |
 | V1.0.6 bis V1.0.8 | `0025` | nichts: Runden der Klasse „LMP2“ bekommen ihren alten Klassennamen zurück (Migration 0026) |
 | V1.0.5 | `0023` | Blockier-Stellen je Runde (Migration 0025) und Client-Version/letzter Upload je PC (0024); beides füllt sich nach einem erneuten Update bzw. mit den nächsten Uploads wieder |

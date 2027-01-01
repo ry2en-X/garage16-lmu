@@ -29,10 +29,12 @@ ROOT = Path(__file__).resolve().parents[2]
 PAGES = [
     ("start", "/"), ("leaderboard", "/leaderboard/circuit-de-la-sarthe/hypercar"), ("circuits", "/circuits"),
     ("download", "/download"), ("setup", "/setup"), ("discord", "/discord"), ("whats-new", "/whats-new"), ("legal", "/impressum"), ("driver", "/driver/alex-weber"), ("drivers", "/drivers"),
-    ("dashboard", "/dashboard"), ("teams", "/teams"), ("laptime", "/analysis/1/vs/2"), ("stints", "/stints/lap/14"),
+    ("dashboard", "/dashboard"), ("teams", "/teams"), ("laptime", "/analysis/1/vs/2"), ("stints", "/stints/lap/14"), ("team-races", "/team-races"), ("team-race", "/team-races/1"),
     ("account", "/account"), ("not-found", "/gibt-es-nicht"),
     ("training", "/training/circuit-de-la-sarthe/ferrari-499p"),   # V1.0.5: the training history
 ]
+# V1.2.1.1: what somebody without an account sees
+GUEST_PAGES = [("guest-start", "/"), ("guest-sample", "/analysis/1/vs/2"), ("guest-other-lap", "/analysis/3")]
 THEMES = ("dark", "light")
 # Every visible text against the first opaque background behind it (WCAG contrast). A text over a picture or a canvas
 # cannot be judged this way and is left out.
@@ -109,46 +111,47 @@ def main() -> int:
             browser = p.chromium.launch(executable_path=args.chrome) if args.chrome else p.chromium.launch()
             for theme, size, viewport in [(theme, size, SIZES[size]) for theme in THEMES for size in SIZES]:
                 size_name = size if theme == "dark" else f"{size}-{theme}"
-                ctx = browser.new_context(viewport=viewport, is_mobile=size == "phone")
-                ctx.add_init_script(f"localStorage.setItem('lmu_garage_session', {json.dumps(session)});"
-                                    "localStorage.setItem('garage16_language', 'en');"
-                                    "localStorage.setItem('garage16_seen_version', '9999');"   # no "New in Garage16" window
-                                    f"localStorage.setItem('garage16_theme', '{theme}');")
-                page = ctx.new_page()
-                errors: list = []
-                page.on("pageerror", lambda e: errors.append(str(e)))
-                # a 404 is expected (the not-found page asks for itself); every other console error counts
-                page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "404" not in m.text else None)
-                for name, path in PAGES:
-                    errors.clear()
-                    page.goto(f"http://127.0.0.1:5765{path}")
-                    page.wait_for_load_state("networkidle")
-                    time.sleep(1.0)
-                    page.screenshot(path=str(out / f"{size_name}-{name}.png"), full_page=True)
-                    found = page.evaluate("""() => ({
-                        overflow: document.documentElement.scrollWidth - window.innerWidth,
-                        errorBox: [...document.querySelectorAll('#app .notice--error')].map(n => n.textContent.trim()).slice(0, 2),
-                        menuColumn: getComputedStyle(document.querySelector('.frame')).backgroundImage,
-                    })""")
-                    faint = page.evaluate(CONTRAST)
-                    if faint:
-                        problems.append(f"{size_name} {path}: hard to read: {faint[:6]}")
-                    if errors:
-                        problems.append(f"{size_name} {path}: JavaScript errors {errors[:3]}")
-                    if found["overflow"] > 2:
-                        problems.append(f"{size_name} {path}: {found['overflow']} px wider than the screen")
-                    if found["errorBox"]:
-                        problems.append(f"{size_name} {path}: error shown: {found['errorBox']}")
-                    if size == "desktop" and "gradient" not in found["menuColumn"]:
-                        problems.append(f"{size_name} {path}: the menu column is not painted below the menu")
-                ctx.close()
+                for guest, pages in ((False, PAGES), (True, GUEST_PAGES)):
+                    ctx = browser.new_context(viewport=viewport, is_mobile=size == "phone")
+                    ctx.add_init_script(("" if guest else f"localStorage.setItem('lmu_garage_session', {json.dumps(session)});") +
+                                        "localStorage.setItem('garage16_language', 'en');"
+                                        "localStorage.setItem('garage16_seen_version', '9999');"   # no "New in Garage16" window
+                                        f"localStorage.setItem('garage16_theme', '{theme}');")
+                    page = ctx.new_page()
+                    errors: list = []
+                    page.on("pageerror", lambda e: errors.append(str(e)))
+                    # a 404 is expected (the not-found page asks for itself); every other console error counts
+                    page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "404" not in m.text else None)
+                    for name, path in pages:
+                        errors.clear()
+                        page.goto(f"http://127.0.0.1:5765{path}")
+                        page.wait_for_load_state("networkidle")
+                        time.sleep(1.0)
+                        page.screenshot(path=str(out / f"{size_name}-{name}.png"), full_page=True)
+                        found = page.evaluate("""() => ({
+                            overflow: document.documentElement.scrollWidth - window.innerWidth,
+                            errorBox: [...document.querySelectorAll('#app .notice--error')].map(n => n.textContent.trim()).slice(0, 2),
+                            menuColumn: getComputedStyle(document.querySelector('.frame')).backgroundImage,
+                        })""")
+                        faint = page.evaluate(CONTRAST)
+                        if faint:
+                            problems.append(f"{size_name} {path}: hard to read: {faint[:6]}")
+                        if errors:
+                            problems.append(f"{size_name} {path}: JavaScript errors {errors[:3]}")
+                        if found["overflow"] > 2:
+                            problems.append(f"{size_name} {path}: {found['overflow']} px wider than the screen")
+                        if found["errorBox"]:
+                            problems.append(f"{size_name} {path}: error shown: {found['errorBox']}")
+                        if size == "desktop" and "gradient" not in found["menuColumn"]:
+                            problems.append(f"{size_name} {path}: the menu column is not painted below the menu")
+                    ctx.close()
             browser.close()
     finally:
         api.terminate()
         web.terminate()
     for line in problems:
         print("PROBLEM:", line)
-    print(f"{len(PAGES) * len(SIZES) * len(THEMES)} page views, {len(problems)} problems; screenshots in {out}")
+    print(f"{(len(PAGES) + len(GUEST_PAGES)) * len(SIZES) * len(THEMES)} page views, {len(problems)} problems; screenshots in {out}")
     return 1 if problems else 0
 
 

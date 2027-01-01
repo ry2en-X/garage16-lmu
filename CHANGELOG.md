@@ -1,9 +1,25 @@
 # Changelog
 
-## V1.2.1.1 — reference laps stay, a proven strategy
+## V1.2.1.1 — team races, reference laps stay, a proven strategy
 
-Server and desktop client `1.2.1.1` (`LATEST_CLIENT_VERSION` 1.2.1.1). No migration, no `.env` line needed. Update the server first, then release the client.
+Server and desktop client `1.2.1.1` (`LATEST_CLIENT_VERSION` 1.2.1.1). Migration `0033`
+(additions only: `drivers.is_admin`, `sessions.admin_until`, two tables for team races). No `.env` line needed. Update the server first, then release the client.
 
+- **Team races:** a race with driver changes as one race (Stint Analyzer → a session of yours → "Team race / join stints"): every driver's stints in one line,
+  figures per driver, the changes and the time nobody recorded. Two cars are never mixed, also not two equal ones in the same livery at the same time in the same
+  race: nothing is put together by itself, every driver gives only his own session, and the server refuses what one car cannot do (another race, server or
+  slot, two people driving at once). Clients from this version on record which car of which server it is (a fingerprint, never the address). Without that
+  the driver who made the race has to confirm a session. Every lap is checked again each time the race is read. Your own stints that were recorded apart
+  can be joined the same way, for yourself. Rules: `server/analysis/team_races.py`; `/team-races` is new.
+- **Standby (client):** a car that has not moved for 10 seconds is recorded once a second. Ten minutes in the garage take a few MB of memory instead of 70, and the
+  lap file gets smaller. Standing time, refuelling, tyre changes and the lap time stay as exact as before (`client/telemetry/standby.py`).
+- **Admins with their own account:** the holder of `GARAGE16_ADMIN_TOKEN` stays the head admin and appoints drivers (Admin → Drivers). They open the admin area with
+  their account, confirm who they are, and decide about reports and waiting laps, never about their own. Everything else stays with the head admin. The audit
+  log names them (`admin:<driver id>`); resolving a report is logged, too.
+- **Sample analysis:** the head admin can choose two laps of one driver (Admin → System) that visitors open without an account. Without a choice nothing changes.
+- **AI assistants:** at most two requests are answered at the same time, one per driver (`GARAGE16_LLM_MAX_CONCURRENT`); the others wait up to 20 seconds. So they can be
+  switched on for all drivers without slowing down uploads and the website. `GARAGE16_RATELIMIT_LLM_MAX` and `_WINDOW` now reach the container.
+- **Leaderboard:** the LMU version of the lap, small below the car, where it is known.
 - **Storage:** a lap that anybody keeps as a reference stays, whatever else it is: invalid, not scored, waiting for review. So does the best confirmed lap while a
   faster one waits. The preview has a row for them. `POST /accounts/me/storage/preview` answers with a `selection`, and `POST …/delete` wants it back: when the
   choice has changed in the meantime, by one lap or by a changed file, nothing is deleted and the answer is 409. The laps and what belongs to them go in one
