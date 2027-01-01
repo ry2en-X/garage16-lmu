@@ -245,7 +245,7 @@ assert.deepEqual([...new Set([...app.querySelectorAll(".update__kind")].map(text
 for (let i = 1; i < ALL.length; i += 1) assert.ok(G.compareVersions(ALL[i - 1].version, ALL[i].version) > 0, ALL[i].version);
 for (const r of ALL) {
   assert.ok(r.points.length && r.title.de && r.title.en, r.version);
-  assert.ok(!r.date || /^2026-\d\d-\d\d$/.test(r.date), r.version);
+  assert.ok(!r.date || /^20\d\d-\d\d-\d\d$/.test(r.date), r.version);
   for (const p of r.points) assert.ok(["new", "better", "fixed"].includes(p.kind) && p.de && p.en && p.de !== p.en, `${r.version}: ${p.en}`);
 }
 for (const r of WHATS_NEW) {
