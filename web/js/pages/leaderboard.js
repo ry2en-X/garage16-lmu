@@ -435,6 +435,8 @@ export function carCell(entry, { inline = false } = {}) {
   return el(inline ? "div" : "td", { class: inline ? "lb-car lb-car--inline" : "lb-car" }, [
     el("div", { class: "lb-car__model" }, model),
     livery ? el("div", { class: "lb-car__livery subtitle" }, livery) : null,
+    // V1.2.1.1: small, without a column of its own; nothing where it is not known (laps of clients before 1.1)
+    entry.game_version != null ? el("div", { class: "lb-car__version subtitle" }, t("LMU version {0}", [entry.game_version])) : null,
   ]);
 }
 

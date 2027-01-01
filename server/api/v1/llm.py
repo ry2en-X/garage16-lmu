@@ -26,6 +26,7 @@ from server.core.rate_limit import rate_limit
 from server.core.request_context import current_request_id
 from server.laps.official import VALIDITY_HELP, VALIDITY_PATTERN
 from server.llm import access, digest, mcp
+from server.llm.places import llm_place
 from server.ops import audit
 
 router = APIRouter(tags=["llm"])
@@ -52,13 +53,17 @@ def _json(request: Request, data, status_code: int = 200) -> Response:
 _llm_limit = rate_limit("llm", per_driver=True)
 
 
+def _llm_use(_counted: None = Depends(_llm_limit), _place: None = Depends(llm_place)) -> None:
+    """The rate limit, then a place (server/llm/places.py)."""
+
+
 # ---------------------------------------------------------------------------
 # REST
 # ---------------------------------------------------------------------------
 
 @router.get("/llm/overview")
 def llm_overview(request: Request, driver: Driver = Depends(access.llm_driver), db: Session = Depends(get_db),
-                 _rl: None = Depends(_llm_limit)) -> Response:
+                 _rl: None = Depends(_llm_use)) -> Response:
     """Who the key belongs to and what they have driven (best valid lap per track and car)."""
     return _json(request, digest.overview(db, driver))
 
@@ -72,7 +77,7 @@ def llm_laps(request: Request,
              limit: int = Query(default=20, ge=1, le=100),
              before_id: Optional[int] = Query(default=None, ge=1),
              driver: Driver = Depends(access.llm_driver), db: Session = Depends(get_db),
-             _rl: None = Depends(_llm_limit)) -> Response:
+             _rl: None = Depends(_llm_use)) -> Response:
     """Your laps, newest first (a table: columns + rows)."""
     return _json(request, digest.list_laps(db, driver, track=track, car=car, valid_only=valid_only,
                                            limit=limit, before_id=before_id, validity=validity))
@@ -80,7 +85,7 @@ def llm_laps(request: Request,
 
 @router.get("/llm/laps/{lap_id}")
 def llm_lap(request: Request, lap_id: int, driver: Driver = Depends(access.llm_driver),
-            db: Session = Depends(get_db), _rl: None = Depends(_llm_limit)) -> Response:
+            db: Session = Depends(get_db), _rl: None = Depends(_llm_use)) -> Response:
     """One lap: times, conditions, validity, figures, available channels."""
     return _json(request, digest.lap_summary(db, driver, lap_id))
 
@@ -94,7 +99,7 @@ def llm_telemetry(request: Request, lap_id: int,
                   max_rows: int = Query(default=digest.MAX_ROWS, ge=20, le=digest.MAX_ROWS),
                   mode: str = Query(default="sample", pattern="^(sample|minmax)$"),
                   driver: Driver = Depends(access.llm_driver), db: Session = Depends(get_db),
-                  _rl: None = Depends(_llm_limit)) -> Response:
+                  _rl: None = Depends(_llm_use)) -> Response:
     """One lap's channels on a distance grid, as CSV text. mode=minmax: + min/max of the raw samples per row."""
     return _json(request, digest.lap_telemetry(db, driver, lap_id, channels=channels, step_m=step_m,
                                                start_m=start_m, end_m=end_m, max_rows=max_rows, mode=mode))
@@ -105,7 +110,7 @@ def llm_setup(request: Request,
               laps: str = Query(min_length=1, max_length=300, pattern=r"^\d+(,\d+)*$",
                                 description="One lap id or a stint: up to 20 ids, comma-separated."),
               driver: Driver = Depends(access.llm_driver), db: Session = Depends(get_db),
-              _rl: None = Depends(_llm_limit)) -> Response:
+              _rl: None = Depends(_llm_use)) -> Response:
     """Setup figures from every sample of one lap or a stint (server/llm/setup_data.py)."""
     return _json(request, digest.setup_data(db, driver, laps.split(",")))
 
@@ -118,7 +123,7 @@ def llm_compare(request: Request,
                 scope: str = Query(default="model", pattern="^(model|class)$"),
                 segment_m: float = Query(default=100.0, ge=25, le=1000),
                 driver: Driver = Depends(access.llm_driver), db: Session = Depends(get_db),
-                _rl: None = Depends(_llm_limit)) -> Response:
+                _rl: None = Depends(_llm_use)) -> Response:
     """Lap A against lap B or a reference: sectors, corners, delta along the lap."""
     return _json(request, digest.compare_laps(db, driver, lap_a, lap_b=lap_b, reference=reference, scope=scope,
                                               segment_m=segment_m))
@@ -126,7 +131,7 @@ def llm_compare(request: Request,
 
 @router.get("/llm/laps/{lap_id}/session")
 def llm_session(request: Request, lap_id: int, driver: Driver = Depends(access.llm_driver),
-                db: Session = Depends(get_db), _rl: None = Depends(_llm_limit)) -> Response:
+                db: Session = Depends(get_db), _rl: None = Depends(_llm_use)) -> Response:
     """The session (stints, pit stops, tyre sets) a lap belongs to."""
     return _json(request, digest.stint_session(db, driver, lap_id))
 
@@ -138,20 +143,20 @@ def llm_leaderboard(request: Request,
                     car: Optional[str] = Query(default=None, max_length=100),
                     limit: int = Query(default=10, ge=1, le=50),
                     driver: Driver = Depends(access.llm_driver), db: Session = Depends(get_db),
-                    _rl: None = Depends(_llm_limit)) -> Response:
+                    _rl: None = Depends(_llm_use)) -> Response:
     """The public leaderboard of a track, by class or car model."""
     return _json(request, digest.leaderboard(db, track=track, car_class=car_class, car=car, limit=limit))
 
 
 @router.get("/llm/tracks")
 def llm_tracks(request: Request, driver: Driver = Depends(access.llm_driver), db: Session = Depends(get_db),
-               _rl: None = Depends(_llm_limit)) -> Response:
+               _rl: None = Depends(_llm_use)) -> Response:
     return _json(request, digest.tracks(db))
 
 
 @router.get("/llm/channels")
 def llm_channels(request: Request, driver: Driver = Depends(access.llm_driver),
-                 _rl: None = Depends(_llm_limit)) -> Response:
+                 _rl: None = Depends(_llm_use)) -> Response:
     return _json(request, digest.channels())
 
 
@@ -195,14 +200,14 @@ def _mcp_by_path(key: str, request: Request, db: Session = Depends(get_db)) -> D
 
 @router.post("/llm/mcp")
 def llm_mcp(request: Request, message=Body(...), driver: Driver = Depends(_mcp_by_header),
-            db: Session = Depends(get_db)) -> Response:
+            db: Session = Depends(get_db), _place: None = Depends(llm_place)) -> Response:
     """MCP endpoint (Streamable HTTP, JSON answers). Key in `Authorization: Bearer g16_…`."""
     return _mcp(request, db, driver, message)
 
 
 @router.post("/llm/mcp/k/{key}")
 def llm_mcp_keyed(request: Request, message=Body(...), driver: Driver = Depends(_mcp_by_path),
-                  db: Session = Depends(get_db)) -> Response:
+                  db: Session = Depends(get_db), _place: None = Depends(llm_place)) -> Response:
     """MCP with the key in the address, for clients that cannot send headers."""
     return _mcp(request, db, driver, message)
 

@@ -31,6 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from server.accounts.auth import get_current_driver
+from server.analysis.sample import lap_viewer, sample_laps
 from server.analysis.analysis_cache import (
     ANALYSIS_CACHE_VERSION,
     AnalysisCache,
@@ -135,10 +136,17 @@ def list_channels(request: Request) -> Response:
 # ---------------------------------------------------------------------------
 
 
+@router.get("/public/sample")
+def sample(db: Session = Depends(get_db)) -> dict:
+    """V1.2.1.1: the two laps a visitor may open without an account ({"a": null, "b": null}: none)."""
+    ids = sample_laps(db) or (None, None)
+    return {"a": ids[0], "b": ids[1]}
+
+
 @router.get("/laps/{lap_id}/analysis")
 def lap_info(
     lap_id: int,
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
@@ -171,7 +179,7 @@ def lap_info(
 def lap_health(
     lap_id: int,
     request: Request,
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> Response:
@@ -335,7 +343,7 @@ def compare_laps(
     max_points: Optional[int] = Query(default=None, ge=50, le=8000, description="Upper bound for points per series."),
     extra: Optional[str] = Query(default=None, max_length=40, description="V0.9.4: up to two more lap ids, comma-separated."),
     include: Optional[str] = Query(default=None, max_length=60, description="V1.0.5: health, events, corner_history — embedded as `included`."),
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> Response:
@@ -508,7 +516,7 @@ def racing_line(
     start: Optional[float] = Query(default=None, ge=0),
     end: Optional[float] = Query(default=None, ge=0),
     step: float = Query(default=LINE_MIN_STEP_M, ge=LINE_MIN_STEP_M, le=20.0),
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> Response:
@@ -591,7 +599,7 @@ def track_surface(
     lap_a: int = Query(ge=1),
     lap_b: Optional[int] = Query(default=None, ge=1),
     extra: Optional[str] = Query(default=None, max_length=40),
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> Response:
@@ -669,7 +677,7 @@ def channel_distribution(
     lo: Optional[float] = Query(default=None, ge=-1e6, le=1e6),
     hi: Optional[float] = Query(default=None, ge=-1e6, le=1e6),
     knee: float = Query(default=DAMPER_KNEE_MM_S, ge=1.0, le=500.0),
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> Response:
@@ -733,7 +741,7 @@ def lap_events(
     request: Request,
     lap_a: int = Query(ge=1),
     lap_b: Optional[int] = Query(default=None, ge=1),
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> Response:

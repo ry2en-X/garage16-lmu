@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,7 @@ from server.accounts.team_lifecycle import (
     TeamOwnershipConflict,
     resolve_owned_teams_before_driver_deletion,
 )
+from server.analysis import sample
 from server.catalog import car_identity
 from server.core.client_ip import client_ip, limit_address
 from server.core.config import MIN_ADMIN_TOKEN_LENGTH, settings
@@ -412,6 +414,24 @@ def verify_lap_integrity(lap_id: int, release: bool = Query(False), note: Option
         released = True
     db.commit()
     return {"lap_id": lap_id, "result": result.as_dict(), "review_status": lap.review_status, "released": released}
+
+
+class SampleIn(BaseModel):
+    laps: List[int] = Field(max_length=2)
+
+
+@router.get("/sample", dependencies=[Depends(require_admin)])
+def sample_get(db: Session = Depends(get_db)) -> dict:
+    return {"laps": list(sample.sample_laps(db))}
+
+
+@router.put("/sample", dependencies=[Depends(require_admin)])
+def sample_set(body: SampleIn, db: Session = Depends(get_db)) -> dict:
+    """V1.2.1.1: the two laps visitors may open without an account (server/analysis/sample.py); [] takes them away."""
+    ids = sample.set_sample(db, tuple(body.laps))
+    audit.append(db, "sample.set", actor="admin", request_id=current_request_id(), detail={"laps": list(ids)})
+    db.commit()
+    return {"laps": list(ids)}
 
 
 @router.get("/audit", dependencies=[Depends(require_admin)])

@@ -21,6 +21,7 @@ from server.analysis.lap_insights import (
     theoretical_best,
 )
 from server.analysis.racing_line import resolve_mirror, track_xy
+from server.analysis.sample import lap_viewer
 from server.analysis.session_cut import lap_dicts, read_cut, read_session
 from server.analysis.telemetry_analysis import (
     AnalysisError,
@@ -505,7 +506,7 @@ CORNER_HISTORY_MAX = 20
 def corner_history(
     lap_id: int = Query(ge=1),
     limit: int = Query(default=10, ge=1, le=CORNER_HISTORY_MAX),
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:
@@ -569,7 +570,7 @@ def _best_sectors(laps: Sequence[Lap]) -> Optional[List[dict]]:
 @router.get("/analysis/lap-sectors")
 def lap_sectors(
     lap_id: int = Query(ge=1),
-    viewer: Driver = Depends(get_current_driver),
+    viewer: Driver = Depends(lap_viewer),
     db: Session = Depends(get_db),
     _rl: None = Depends(rate_limit("analysis", per_driver=True)),
 ) -> dict:

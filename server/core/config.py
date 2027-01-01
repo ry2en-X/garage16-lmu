@@ -102,6 +102,8 @@ class Settings:
     # the longest time one upload may take. Six at once keep a NAS usable; two per driver leave room for a second PC.
     upload_max_concurrent: int = field(default_factory=lambda: int(env("UPLOAD_MAX_CONCURRENT", 6)))
     upload_max_per_driver: int = field(default_factory=lambda: int(env("UPLOAD_MAX_PER_DRIVER", 2)))
+    # V1.2.1.1: requests of AI assistants answered at the same time, all drivers together (server/llm/places.py)
+    llm_max_concurrent: int = field(default_factory=lambda: int(env("LLM_MAX_CONCURRENT", 2)))
     upload_timeout_s: float = field(default_factory=lambda: float(env("UPLOAD_TIMEOUT_S", 600)))
     # If set, /accounts/register requires a matching X-Registration-Secret
     # header — closes the "anyone can mint themselves a driver identity"

@@ -367,6 +367,7 @@ class LeaderboardEntry(BaseModel):
     # V1.0.6 WP-4: the car of the ranked lap (model = the name, car_name = the livery / number of that lap)
     car_model: Optional[str] = None
     car_name: Optional[str] = None
+    game_version: Optional[int] = None      # V1.2.1.1: the number LMU gives as its version, null = unknown
 
 
 class RecentActivityEntry(BaseModel):

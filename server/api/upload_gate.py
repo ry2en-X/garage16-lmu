@@ -77,6 +77,21 @@ class UploadPlaces:
         self._drivers: Dict[int, int] = {}
         self._waiting = 0
 
+    def _in_total(self) -> int:
+        return self._total or max(1, settings.upload_max_concurrent)
+
+    def _per_driver(self) -> int:
+        return max(1, settings.upload_max_per_driver)
+
+    def _busy(self, full: str) -> HTTPException:
+        """What somebody hears who got no place in time."""
+        code, name, text = (
+            (status.HTTP_429_TOO_MANY_REQUESTS, "TOO_MANY_UPLOADS", "Too many laps of this account are being uploaded at once")
+            if full == "driver" else
+            (status.HTTP_503_SERVICE_UNAVAILABLE, "UPLOADS_BUSY", "The server is busy with other uploads"))
+        return HTTPException(code, {"code": name, "message": f"{text}. The lap is kept and sent again shortly."},
+                             headers={"Retry-After": str(BUSY_RETRY_AFTER_S)})
+
     @property
     def running(self) -> int:
         with self._lock:
@@ -85,9 +100,9 @@ class UploadPlaces:
     def take(self, driver_id: int) -> Optional[str]:
         """None = you have a place now (give_back() is due); otherwise what is full: "driver" or "server"."""
         with self._lock:
-            if self._drivers.get(driver_id, 0) >= max(1, settings.upload_max_per_driver):
+            if self._drivers.get(driver_id, 0) >= self._per_driver():
                 return "driver"
-            if sum(self._drivers.values()) >= (self._total or max(1, settings.upload_max_concurrent)):
+            if sum(self._drivers.values()) >= self._in_total():
                 return "server"
             self._drivers[driver_id] = self._drivers.get(driver_id, 0) + 1
             return None
@@ -119,12 +134,7 @@ class UploadPlaces:
                     self._waiting -= 1
         if full is None:
             return
-        code, name, text = (
-            (status.HTTP_429_TOO_MANY_REQUESTS, "TOO_MANY_UPLOADS", "Too many laps of this account are being uploaded at once")
-            if full == "driver" else
-            (status.HTTP_503_SERVICE_UNAVAILABLE, "UPLOADS_BUSY", "The server is busy with other uploads"))
-        raise HTTPException(code, {"code": name, "message": f"{text}. The lap is kept and sent again shortly."},
-                            headers={"Retry-After": str(BUSY_RETRY_AFTER_S)})
+        raise self._busy(full)
 
 
 places = UploadPlaces()

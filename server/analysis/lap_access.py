@@ -12,6 +12,7 @@ from fastapi import HTTPException, Request, status
 from sqlalchemy.orm import Session, object_session
 
 from server.analysis.lap_insights import public_stats
+from server.analysis.sample import GUEST_ID, sample_laps
 from server.analysis.telemetry_analysis import logical_columns, recording_level
 from server.analysis.telemetry_channels import (
     CATALOG,
@@ -63,10 +64,14 @@ PAIR_CHANNELS: Dict[str, dict] = {
 
 def _lap_for_viewer(db: Session, lap_id: int, viewer: Driver) -> Lap:
     lap = db.get(Lap, lap_id)
+    if lap is None and viewer.id == GUEST_ID:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to open this lap.")
     if lap is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Lap {lap_id} not found.")
     if lap.driver_id == viewer.id:
         return lap
+    if viewer.id == GUEST_ID and lap_id not in sample_laps(db):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to open this lap.")
     if not is_visible(lap):
         # Same answer as a missing lap: no hint that an invalidated lap exists.
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Lap {lap_id} not found.")
