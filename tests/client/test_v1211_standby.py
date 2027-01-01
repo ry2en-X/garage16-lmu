@@ -186,3 +186,40 @@ def test_the_lap_says_which_car_of_which_server_it_was():
     offline = SimpleNamespace(server_public_ip=0, server_port=0, server_name=b"")
     assert race_server(offline) is None and "slot" not in lap_context(tele, scoring, offline)
     assert race_server(SimpleNamespace()) is None and parser_module.race_server is race_server
+
+
+def test_the_lap_check_judges_a_lap_with_a_standstill_as_before(client):
+    """The steps are a little longer than a second (60 samples a second, kept after at least one): that was "a gap in the
+    telemetry", and a lap that counts would have waited for an admin."""
+    from tests.helpers.v093 import clean_lap, lap_row, register, upload_df
+
+    step = 61 / 60
+    lap = clean_lap()
+    half = len(lap) // 2
+    stop = float(lap["t"].iloc[half])
+    found = []
+    for name, every, track in (("Full", 1 / 60, "Le Mans"), ("Thin", step, "Monza")):      # two tracks: no copy of each other
+        waiting = np.append(np.arange(0.0, 24.37, every), 24.38)                            # the last one before it moves is kept
+        still = pd.concat([lap.iloc[[half]]] * len(waiting), ignore_index=True)
+        still["t"], still["speed"] = stop + waiting, 0.0
+        after = lap.iloc[half:].copy()
+        after["t"] += 24.4
+        whole = pd.concat([lap.iloc[:half], still, after], ignore_index=True)
+        answer = upload_df(client, register(client, name), whole, lap_time=90.0 + 24.4, driven=False, track=track)
+        verdict = lap_row(answer["lap_id"]).validation
+        found.append(({f["code"] for f in verdict["findings"]}, verdict["status"]))
+    assert found[0] == found[1] and not {"coverage_gap", "low_frame_rate"} & found[1][0], found
+
+
+def test_the_lap_check_still_sees_a_real_gap():
+    from server.laps.lap_decision import _quality
+
+    t = np.concatenate((np.arange(0, 20, 0.02), np.arange(21.5, 40, 0.02)))
+    for speed in (np.full(len(t), 50.0), np.where(t < 20, 0.0, 50.0), None):
+        codes = [f.code for f in _quality(t, t * 50.0, speed, {})]
+        assert "coverage_gap" in codes
+    # an hour of standing says nothing about the frame rate while driving
+    t = np.concatenate((np.arange(0, 3600, 61 / 60), np.arange(3600, 3690, 0.02)))
+    speed = np.where(t < 3600, 0.0, 50.0)
+    quality = {}
+    assert _quality(t, np.maximum(t - 3600, 0) * 50.0, speed, quality) == [] and quality["frame_rate_hz"] > 45

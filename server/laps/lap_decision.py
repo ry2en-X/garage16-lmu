@@ -67,6 +67,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from server.analysis.standing import standing_steps
 from server.analysis.telemetry_health import GAP_BAD_S, RATE_BAD_HZ, SPEED_RATIO_BAD
 from server.core.versioning import parse_version
 from server.laps import lap_trace
@@ -190,9 +191,12 @@ def _quality(t: np.ndarray, d: np.ndarray, v: Optional[np.ndarray], quality: dic
     ft, fd = t[fresh], d[fresh]
     if ft.size < 2:
         return [_finding("low_frame_rate", detail={"frames": int(ft.size)})]
-    duration = float(ft[-1] - ft[0])
-    rate = ft.size / duration if duration > 0 else 0.0
     gaps = np.diff(ft)
+    # V1.2.1.1: a car that stands is recorded once a second (server/analysis/standing.py); nothing can be missed there
+    stands = standing_steps(ft, v[fresh] if v is not None else None, fd)
+    duration = float(gaps[~stands].sum()) if stands.any() else float(ft[-1] - ft[0])
+    rate = (ft.size - int(stands.sum())) / duration if duration > 0 else 0.0
+    gaps = np.where(stands, 0.0, gaps)
     k = int(np.argmax(gaps))
     quality.update({"frames": int(ft.size), "frame_rate_hz": round(rate, 2), "longest_gap_s": round(float(gaps[k]), 3)})
     if rate < RATE_REVIEW_HZ:
