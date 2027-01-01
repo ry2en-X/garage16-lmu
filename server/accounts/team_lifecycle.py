@@ -6,11 +6,11 @@ ownership guard). One implementation, not two copies that could drift.
 
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 
 from sqlalchemy.orm import Session
 
-from server.core.models import DiscordChannel, RecordEvent, Team, TeamInvitation, TeamMembership
+from server.core.models import DiscordChannel, RecordEvent, Team, TeamInvitation, TeamMembership, TeamRace, TeamRacePart
 
 
 def delete_team_cascade(db: Session, team: Team) -> None:
@@ -27,7 +27,41 @@ def delete_team_cascade(db: Session, team: Team) -> None:
     db.query(TeamMembership).filter(TeamMembership.team_id == team.id).delete(synchronize_session=False)
     # V1.1.2: every invitation, also accepted and revoked ones. PostgreSQL refused to delete the team before
     db.query(TeamInvitation).filter(TeamInvitation.team_id == team.id).delete(synchronize_session=False)
+    delete_races(db, [race_id for (race_id,) in db.query(TeamRace.id).filter(TeamRace.team_id == team.id)])   # V1.2.1.1
     db.delete(team)
+
+
+def delete_races(db: Session, race_ids: list) -> None:
+    """Team races with their parts. The laps stay as they are. Does not commit."""
+    if race_ids:
+        db.query(TeamRacePart).filter(TeamRacePart.race_id.in_(race_ids)).delete(synchronize_session=False)
+        db.query(TeamRace).filter(TeamRace.id.in_(race_ids)).delete(synchronize_session=False)
+
+
+def hand_over_races(db: Session, driver_id: int, team_id: Optional[int] = None) -> None:
+    """The races this driver made (in this team) go to the driver who has been in the race longest after him; a race without
+    anybody else is deleted. His own part must be gone already. Does not commit."""
+    races = db.query(TeamRace).filter(TeamRace.owner_id == driver_id)
+    if team_id is not None:
+        races = races.filter(TeamRace.team_id == team_id)
+    alone = []
+    for race in races.all():
+        heir = (db.query(TeamRacePart.driver_id).filter(TeamRacePart.race_id == race.id, TeamRacePart.driver_id != driver_id,
+                                                        TeamRacePart.confirmed.is_(True)).order_by(TeamRacePart.id).first())
+        if heir is None:
+            alone.append(race.id)
+        else:
+            race.owner_id = heir[0]
+    db.flush()
+    delete_races(db, alone)
+
+
+def leave_races(db: Session, driver_id: int, team_id: int) -> None:
+    """Somebody is no longer in the team: his part of its races goes with him. Does not commit."""
+    races = [race_id for (race_id,) in db.query(TeamRace.id).filter(TeamRace.team_id == team_id)]
+    if races:
+        db.query(TeamRacePart).filter(TeamRacePart.driver_id == driver_id, TeamRacePart.race_id.in_(races)).delete(synchronize_session=False)
+        hand_over_races(db, driver_id, team_id)
 
 
 def transfer_ownership_to_next_member(db: Session, team: Team, *, excluding_driver_id: int) -> TeamMembership:

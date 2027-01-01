@@ -196,7 +196,7 @@ def _whoami(driver: Driver) -> WhoAmIOut:
         driver_id=driver.id, display_name=driver.display_name,
         email=driver.email, email_verified=bool(driver.email_verified),
         terms_version=driver.terms_version, current_terms_version=TERMS_VERSION,
-        terms_required=terms_required(driver),
+        terms_required=terms_required(driver), is_admin=bool(driver.is_admin),
     )
 
 

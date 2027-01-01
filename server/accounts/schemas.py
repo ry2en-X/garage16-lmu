@@ -166,6 +166,7 @@ class WhoAmIOut(BaseModel):
     terms_version: Optional[str] = None
     current_terms_version: Optional[str] = None
     terms_required: bool = False
+    is_admin: bool = False   # V1.2.1.1: may open the admin area with this account
 
 
 class AppSessionResponse(BaseModel):
@@ -408,3 +409,4 @@ class AccountExport(BaseModel):
     # V1.1: linked sign-in services (service, its user id, dates), and PCs confirmed in the browser in the last hours
     sign_in_services: List[dict] = []
     client_sign_ins: List[dict] = []
+    team_races: List[dict] = []      # V1.2.1.1: races made, and sessions given into races

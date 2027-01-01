@@ -31,6 +31,7 @@ from server.api.v1 import (
     account_data,
     accounts,
     admin,
+    admin_accounts,
     analysis,
     auth_providers,
     circuits,
@@ -334,7 +335,7 @@ API_V1 = "/api/v1"
 HEALTH_PATHS = frozenset(p + s for p in ("", API_V1) for s in ("/health", "/health/live", "/health/ready"))
 for _router in (
     telemetry.router, analysis.router, circuits.router, stints.router, leaderboard.router, accounts.router,
-    web_sessions.router, account_data.router, teams.router, team_invitations_router, invitations_router, admin.router, drivers.router,
+    web_sessions.router, account_data.router, teams.router, team_invitations_router, invitations_router, admin.router, admin_accounts.router, drivers.router,
     legal.router, pages.router, page_content.router, llm.router, dashboard.router, notes_goals.router,
     references.router, my_laps.router, my_storage.router, auth_providers.router, overlays.router,
 ):

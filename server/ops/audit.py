@@ -44,6 +44,7 @@ from typing import Iterable, List, Optional
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from server.core import request_context
 from server.core.models import AuditEvent
 from server.laps import integrity
 from server.core.env import env
@@ -95,6 +96,8 @@ def append(db: Session, kind: str, *, actor: str = "system", lap_id: Optional[in
            detail: Optional[dict] = None) -> AuditEvent:
     """Appends one event in the caller's transaction (the caller commits). Call it LAST before
     the commit — the chain lock is held until the transaction ends."""
+    if actor == "admin":
+        actor = request_context.admin_actor()          # V1.2.1.1: which admin
     _lock(db)
     now = datetime.now(timezone.utc)
     body = {"ts": now.isoformat(timespec="microseconds"), **_clean(detail)}

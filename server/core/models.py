@@ -23,6 +23,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     event,
+    false,
     func,
 )
 from sqlalchemy.orm import Session as OrmSession, relationship
@@ -88,6 +89,9 @@ class Driver(Base):
     # V1.0.4: may this driver use the LLM interface (server/llm/)? Only read while the admin's mode
     # (AppSetting "llm_access") is "selected"; "all" lets every driver in, "off" nobody.
     llm_access = Column(Boolean, nullable=False, default=False, server_default="0")
+    # V1.2.1.1: may decide about laps and reports with his own account (server/api/v1/admin_accounts.py). Appointed by the
+    # holder of GARAGE16_ADMIN_TOKEN, who alone may do everything else.
+    is_admin = Column(Boolean, nullable=False, default=False, server_default=false())
 
     laps = relationship("Lap", back_populates="driver")
 
@@ -317,6 +321,8 @@ class Session(Base):
     # V1.1: when the driver last proved who he is in this browser (password or sign-in service). Asked for before
     # sign-in methods are changed (server/accounts/identities.py require_proof). NULL: a window of the desktop app.
     reauth_at = Column(DateTime, nullable=True)
+    # V1.2.1.1: an admin proved who he is and may use the admin area in this browser until then. NULL: not opened.
+    admin_until = Column(DateTime, nullable=True)
 
     driver = relationship("Driver")
 
@@ -824,6 +830,44 @@ class ReferenceLap(Base):
     lap_id = Column(Integer, ForeignKey("laps.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at = Column(DateTime, default=_utcnow)
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class TeamRace(Base):
+    """V1.2.1.1: recorded sessions looked at as ONE race of ONE car (server/analysis/team_races.py). `team_id` NULL: the
+    driver's own sessions only. What makes it this car and no other that looks the same comes from the lap it was made
+    with: track, car model, kind of session, when the session's clock stood at zero (`zero_at`, unix time) and, from
+    client 1.2.1.1 on, the game server and the car's slot there. Laps are never copied or changed."""
+
+    __tablename__ = "team_races"
+
+    id = Column(Integer, primary_key=True)
+    owner_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, index=True)
+    team_id = Column(Integer, ForeignKey("teams.id"), nullable=True, index=True)
+    name = Column(String(80), nullable=False)
+    track_name = Column(String, nullable=False)
+    car_model = Column(String, nullable=False)
+    session_type = Column(Integer, nullable=False)
+    race_server = Column(String(16), nullable=True)
+    slot = Column(Integer, nullable=True)
+    zero_at = Column(Float, nullable=False)
+    created_at = Column(DateTime, default=_utcnow)
+
+
+class TeamRacePart(Base):
+    """What one driver gave into a race: his session that was running at `anchor_at` (recorded_at of a lap; no reference to
+    the lap, which he may delete). Only the driver himself can add it. `proven`: LMU itself says it is the same car.
+    `confirmed` false: it waits for the owner of the race and is not part of it."""
+
+    __tablename__ = "team_race_parts"
+    __table_args__ = (UniqueConstraint("race_id", "driver_id", "anchor_at", name="uq_team_race_part"),)
+
+    id = Column(Integer, primary_key=True)
+    race_id = Column(Integer, ForeignKey("team_races.id"), nullable=False, index=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, index=True)
+    anchor_at = Column(Integer, nullable=False)
+    proven = Column(Boolean, nullable=False, default=False)
+    confirmed = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=_utcnow)
 
 
 class ReferenceTime(Base):

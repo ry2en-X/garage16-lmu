@@ -1,12 +1,12 @@
 """
 server/api/v1/admin.py — Moderation endpoints.
 
-Auth model: a single shared bearer token (GARAGE16_ADMIN_TOKEN), checked
-via a dependency separate from get_current_driver (this is operator
-access, not a driver identity). Deliberately simple for this project's
-scale (one or a few trusted operators) — if that stops being true, this
-is the place to replace the shared-token check with per-admin accounts
-and an audit log, not the endpoints themselves.
+Auth model, two levels:
+  * the head admin: GARAGE16_ADMIN_TOKEN (require_admin). May do everything. Operator access, not a driver identity.
+  * V1.2.1.1, an admin: a driver the head admin appointed (Driver.is_admin). He opens the admin area with his own
+    account (server/api/v1/admin_accounts.py) and may only decide about laps and reports (require_reviewer), never about
+    his own. The audit log names him ("admin:<driver id>").
+An endpoint is the head admin's unless it says require_reviewer: a new one is closed to the others by default.
 
 If GARAGE16_ADMIN_TOKEN is unset, every endpoint here 503s rather than
 either being silently open or silently protected by a guessable default.
@@ -19,12 +19,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from server.accounts import client_versions
 from server.accounts.driver_lifecycle import delete_driver_rows
+from server.accounts.sessions import SESSION_COOKIE_NAME, get_driver_for_session_token
 from server.accounts.team_lifecycle import (
     TeamOwnershipConflict,
     resolve_owned_teams_before_driver_deletion,
@@ -33,10 +34,10 @@ from server.catalog import car_identity
 from server.core.client_ip import client_ip, limit_address
 from server.core.config import MIN_ADMIN_TOKEN_LENGTH, settings
 from server.core.database import get_db
-from server.core.models import CarAlias, Driver, Lap, LapReport, RaceRuleSet
+from server.core.models import CarAlias, Driver, Lap, LapReport, RaceRuleSet, Session as WebSession
 from server.core.rate_limit import count_key, key_blocked, key_refusal
-from server.core.request_context import current_request_id
-from server.core.security import secret_matches
+from server.core.request_context import current_request_id, set_admin
+from server.core.security import hash_token, secret_matches
 from server.laps import integrity, review, scoring, track_limits
 from server.laps.official import HELD, QUARANTINED
 from server.laps.schemas import (
@@ -94,6 +95,35 @@ def require_admin(request: Request, x_admin_token: Optional[str] = Header(None))
     raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid or missing admin token.")
 
 
+def _opened_by(db: Session, session_cookie: Optional[str]) -> Driver:
+    """The appointed admin behind this browser session, or 403. Asked on every request: taking the right away, locking the
+    account and signing out work at once."""
+    found = db.query(WebSession).filter(WebSession.session_token_hash == hash_token(session_cookie)).one_or_none() if session_cookie else None
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    driver = get_driver_for_session_token(db, session_cookie) if found is not None else None
+    if driver is None or not driver.is_admin or found.admin_until is None or found.admin_until <= now:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "admin_closed", "message": "Open the admin area with your account again."})
+    return driver
+
+
+def require_reviewer(request: Request, x_admin_token: Optional[str] = Header(None), x_admin_session: Optional[str] = Header(None),
+                     session_cookie: Optional[str] = Cookie(None, alias=SESSION_COOKIE_NAME), db: Session = Depends(get_db)) -> None:
+    """The head admin, or an appointed admin with an opened browser session. The header X-Admin-Session has to be there:
+    another website cannot send it along with somebody's cookie."""
+    if x_admin_token or not x_admin_session:
+        return require_admin(request, x_admin_token)
+    driver = _opened_by(db, session_cookie)
+    request.state.driver_id = request.state.admin_id = driver.id
+    set_admin(driver.id)
+
+
+def _not_his_own(request: Request, *driver_ids: Optional[int]) -> None:
+    """An appointed admin never decides about his own laps, nor about a report he made or that is about him."""
+    admin_id = getattr(request.state, "admin_id", None)
+    if admin_id is not None and admin_id in driver_ids:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "own_lap", "message": "Another admin has to decide about your own laps and reports."})
+
+
 def _lap_summary(lap: Lap, driver_name: str) -> AdminLapSummary:
     return AdminLapSummary(
         id=lap.id, driver_id=lap.driver_id, driver_name=driver_name,
@@ -105,16 +135,19 @@ def _lap_summary(lap: Lap, driver_name: str) -> AdminLapSummary:
     )
 
 
-@router.get("/access", dependencies=[Depends(require_admin)])
-def admin_access() -> dict:
+@router.get("/access", dependencies=[Depends(require_reviewer)])
+def admin_access(request: Request) -> dict:
     """V1.0.9: what is weak about the admin access itself, for the notice on every admin page. "short": the token has
     fewer than MIN_ADMIN_TOKEN_LENGTH characters. V1.1 "placeholder_settings": .env lines that still hold a
-    placeholder from a guide. Only for somebody who has the token."""
-    return {"token_problem": settings.admin_token_problem(), "min_length": MIN_ADMIN_TOKEN_LENGTH,
+    placeholder from a guide. Only for somebody who has the token. V1.2.1.1 "role": head | admin (an appointed one, who
+    learns nothing about the token)."""
+    if getattr(request.state, "admin_id", None) is not None:
+        return {"role": "admin", "token_problem": None, "min_length": MIN_ADMIN_TOKEN_LENGTH, "placeholder_settings": []}
+    return {"role": "head", "token_problem": settings.admin_token_problem(), "min_length": MIN_ADMIN_TOKEN_LENGTH,
             "placeholder_settings": settings.placeholder_settings}
 
 
-@router.get("/reports", response_model=List[AdminLapReportOut], dependencies=[Depends(require_admin)])
+@router.get("/reports", response_model=List[AdminLapReportOut], dependencies=[Depends(require_reviewer)])
 def list_reports(
     unresolved_only: bool = True,
     db: Session = Depends(get_db),
@@ -144,8 +177,9 @@ def list_reports(
     return out
 
 
-@router.post("/reports/{report_id}/resolve", dependencies=[Depends(require_admin)])
+@router.post("/reports/{report_id}/resolve", dependencies=[Depends(require_reviewer)])
 def resolve_report(
+    request: Request,
     report_id: int,
     resolution: str,
     db: Session = Depends(get_db),
@@ -153,14 +187,17 @@ def resolve_report(
     report = db.query(LapReport).filter(LapReport.id == report_id).one_or_none()
     if report is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Report not found.")
+    _not_his_own(request, report.reported_by_driver_id, db.query(Lap.driver_id).filter(Lap.id == report.lap_id).scalar())
     report.resolved_at = datetime.now(timezone.utc)
     report.resolution = resolution
     db.add(report)
+    audit.append(db, "report.resolved", actor="admin", lap_id=report.lap_id, request_id=current_request_id(),
+                 detail={"report": report.id, "resolution": resolution[:100]})
     db.commit()
     return {"status": "ok"}
 
 
-@router.get("/laps/{lap_id}", response_model=AdminLapSummary, dependencies=[Depends(require_admin)])
+@router.get("/laps/{lap_id}", response_model=AdminLapSummary, dependencies=[Depends(require_reviewer)])
 def get_lap(lap_id: int, db: Session = Depends(get_db)) -> AdminLapSummary:
     """The "View" action on a report, or standalone lap lookup for direct
     moderation outside of any report (§15's "Lap moderation: View,
@@ -172,8 +209,9 @@ def get_lap(lap_id: int, db: Session = Depends(get_db)) -> AdminLapSummary:
     return _lap_summary(lap, driver.display_name if driver else "(deleted driver)")
 
 
-@router.patch("/laps/{lap_id}/invalidate", dependencies=[Depends(require_admin)])
+@router.patch("/laps/{lap_id}/invalidate", dependencies=[Depends(require_reviewer)])
 def invalidate_lap(
+    request: Request,
     lap_id: int,
     body: AdminInvalidateRequest,
     db: Session = Depends(get_db),
@@ -187,6 +225,7 @@ def invalidate_lap(
     lap = db.query(Lap).filter(Lap.id == lap_id).one_or_none()
     if lap is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lap not found.")
+    _not_his_own(request, lap.driver_id)
     lap.is_valid = False
     lap.invalid_reason = [f"admin: {body.reason}"]
     db.add(lap)
@@ -199,7 +238,7 @@ def invalidate_lap(
 
 # ---------------------------------------------------------------- V0.9.3: track-limits review
 
-@router.get("/review", response_model=List[AdminLapSummary], dependencies=[Depends(require_admin)])
+@router.get("/review", response_model=List[AdminLapSummary], dependencies=[Depends(require_reviewer)])
 def review_queue(
     status_filter: str = Query(default="pending", alias="status",
                                pattern="^(pending|held|quarantined|cleared|invalidated|not_scored)$"),
@@ -222,8 +261,8 @@ def review_queue(
     return [_lap_summary(lap, names.get(lap.driver_id, "(deleted driver)")) for lap in laps]
 
 
-@router.post("/laps/{lap_id}/review", dependencies=[Depends(require_admin)])
-def review_lap(lap_id: int, body: AdminReviewDecision, db: Session = Depends(get_db)) -> dict:
+@router.post("/laps/{lap_id}/review", dependencies=[Depends(require_reviewer)])
+def review_lap(request: Request, lap_id: int, body: AdminReviewDecision, db: Session = Depends(get_db)) -> dict:
     """clear: the lap stays valid and leaves the queue. further (V1.1.2): the lap counts for now and
     stays in the queue, marked. invalidate: same effect as
     PATCH /laps/{id}/invalidate (leaderboards and records follow live), with the
@@ -238,6 +277,7 @@ def review_lap(lap_id: int, body: AdminReviewDecision, db: Session = Depends(get
     lap = db.query(Lap).filter(Lap.id == lap_id).with_for_update().populate_existing().one_or_none()
     if lap is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Lap not found.")
+    _not_his_own(request, lap.driver_id)
     try:
         records = review.apply_review(db, lap, body.decision, (body.note or "").strip())
     except review.ReviewError as exc:
@@ -248,7 +288,7 @@ def review_lap(lap_id: int, body: AdminReviewDecision, db: Session = Depends(get
 
 # ---------------------------------------------------------------- V1.0.5: review in bulk, map, automatic release
 
-@router.get("/review/groups", dependencies=[Depends(require_admin)])
+@router.get("/review/groups", dependencies=[Depends(require_reviewer)])
 def review_groups(db: Session = Depends(get_db)) -> dict:
     """The open laps (held + pending) grouped by session and by the place on the track, with the
     automatic-release setting. Opening this list also runs one block of the automatic release when it is
@@ -281,10 +321,11 @@ def review_own_rules_set(body: AdminOwnRules, db: Session = Depends(get_db)) -> 
     return {**_own_rules(db), "changed": len(changed)}
 
 
-@router.post("/review/batch", dependencies=[Depends(require_admin)])
-def review_batch(body: AdminReviewBatch, db: Session = Depends(get_db)) -> dict:
+@router.post("/review/batch", dependencies=[Depends(require_reviewer)])
+def review_batch(request: Request, body: AdminReviewBatch, db: Session = Depends(get_db)) -> dict:
     """One decision (clear | invalidate) for a list of laps, e.g. a group of the groups view. Each lap
     gets its own audit event (detail.batch = true). Laps that do not wait for a decision are skipped."""
+    _not_his_own(request, *db.execute(select(Lap.driver_id).where(Lap.id.in_(body.lap_ids)).distinct()).scalars())
     out = review.decide_many(db, body.lap_ids, body.decision, (body.note or "").strip())
     db.commit()
     return {"status": "ok", **out}
@@ -325,7 +366,7 @@ def review_auto_release_run(db: Session = Depends(get_db)) -> dict:
     return review.auto_release(db)
 
 
-@router.get("/review/outline", dependencies=[Depends(require_admin)])
+@router.get("/review/outline", dependencies=[Depends(require_reviewer)])
 def review_outline(track_name: str = Query(min_length=1, max_length=200), db: Session = Depends(get_db)) -> dict:
     """The outline of a layout for the map of a review group (the one the circuit library draws)."""
     from server.api.v1.circuits import circuit_outline
@@ -388,8 +429,10 @@ def audit_events(lap_id: Optional[int] = Query(None), kind: Optional[str] = Quer
     if request_id:
         query = query.filter(AuditEvent.request_id == request_id)
     rows = query.order_by(AuditEvent.id.desc()).limit(limit).all()
+    who = {int(r.actor[6:]) for r in rows if r.actor.startswith("admin:") and r.actor[6:].isdigit()}
+    names = {f"admin:{i}": name for i, name in db.execute(select(Driver.id, Driver.display_name).where(Driver.id.in_(who)))} if who else {}
     return {"events": [{"id": r.id, "at": r.created_at.isoformat() if r.created_at else None, "kind": r.kind,
-                        "actor": r.actor, "lap_id": r.lap_id, "driver_id": r.driver_id, "request_id": r.request_id,
+                        "actor": r.actor, "actor_name": names.get(r.actor), "lap_id": r.lap_id, "driver_id": r.driver_id, "request_id": r.request_id,
                         "detail": r.detail} for r in rows],
             "head": audit.head(db)}
 
@@ -400,7 +443,7 @@ def audit_verify(db: Session = Depends(get_db)) -> dict:
     return audit.verify_db(db)
 
 
-@router.get("/track-limits/rules", dependencies=[Depends(require_admin)])
+@router.get("/track-limits/rules", dependencies=[Depends(require_reviewer)])
 def track_limits_rules() -> dict:
     """Every track-limits rule with its tier (LMU verdict / Garage16 rule /
     heuristic), its effect and whether its meaning is confirmed — plus which heuristics this
@@ -543,7 +586,7 @@ def list_drivers(
         AdminDriverOut(
             driver_id=d.id, display_name=d.display_name, email=d.email,
             is_locked=d.is_locked, locked_reason=d.locked_reason,
-            total_laps=lap_counts.get(d.id, 0), llm_access=bool(d.llm_access),
+            total_laps=lap_counts.get(d.id, 0), llm_access=bool(d.llm_access), is_admin=bool(d.is_admin),
             **versions.get(d.id, {}),
         )
         for d in drivers

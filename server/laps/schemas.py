@@ -471,6 +471,7 @@ class AdminDriverOut(BaseModel):
     locked_reason: Optional[str] = None
     total_laps: int
     llm_access: bool = False   # V1.0.4: may use the LLM interface while the mode is "selected"
+    is_admin: bool = False     # V1.2.1.1: may decide about laps and reports with his own account
     # V1.0.6 WP-2: the version the driver uploaded with last (laps, upload log, connected PCs)
     client_version: Optional[str] = None
     last_upload_at: Optional[str] = None

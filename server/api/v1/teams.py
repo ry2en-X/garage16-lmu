@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from server.accounts.auth import get_current_driver
 from server.accounts.schemas import LinkCodeResponse
-from server.accounts.team_lifecycle import delete_team_cascade
+from server.accounts.team_lifecycle import delete_team_cascade, leave_races
 from server.accounts.team_schemas import (
     TeamActivityItem,
     TeamCreateRequest,
@@ -371,6 +371,7 @@ def remove_member(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Admins can't remove other admins.")
 
     db.delete(target)
+    leave_races(db, target_driver_id, team_id)      # V1.2.1.1
     if driver.id != target_driver_id:
         # V1.1.2: he knows the code and may have invitations of his own out
         team.invite_code = _generate_code()

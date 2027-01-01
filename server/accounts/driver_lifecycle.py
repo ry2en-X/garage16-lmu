@@ -33,6 +33,7 @@ from typing import List
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from server.accounts.team_lifecycle import hand_over_races
 from server.core.models import (
     ApiKey,
     ClientSignIn,
@@ -52,6 +53,7 @@ from server.core.models import (
     ReferenceLap,
     TeamInvitation,
     TeamMembership,
+    TeamRacePart,
     UploadEvent,
 )
 from server.core.models import (
@@ -80,6 +82,8 @@ HANDLED_DRIVER_REFERENCES = frozenset(
         ("driver_identities", "driver_id"),   # V1.1: sign-in with Google, Discord, Steam
         ("sign_in_flows", "driver_id"),
         ("client_sign_ins", "driver_id"),
+        ("team_races", "owner_id"),   # V1.2.1.1
+        ("team_race_parts", "driver_id"),
     }
 )
 
@@ -105,6 +109,9 @@ def delete_driver_rows(db: Session, driver: Driver) -> List[str]:
     db.query(LapReport).filter(LapReport.reported_by_driver_id == driver_id).delete(synchronize_session=False)
     db.query(Lap).filter(Lap.driver_id == driver_id).delete(synchronize_session=False)
     db.query(TeamMembership).filter(TeamMembership.driver_id == driver_id).delete(synchronize_session=False)
+    # V1.2.1.1: his part of the team races; those he made go to another driver of the race
+    db.query(TeamRacePart).filter(TeamRacePart.driver_id == driver_id).delete(synchronize_session=False)
+    hand_over_races(db, driver_id)
     db.query(TeamInvitation).filter(
         or_(TeamInvitation.invited_driver_id == driver_id, TeamInvitation.created_by_driver_id == driver_id)
     ).delete(synchronize_session=False)
