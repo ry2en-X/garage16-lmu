@@ -846,6 +846,7 @@ class TeamRace(Base):
     name = Column(String(80), nullable=False)
     track_name = Column(String, nullable=False)
     car_model = Column(String, nullable=False)
+    car_name = Column(String, nullable=False)          # with team, livery and number, as LMU writes it
     session_type = Column(Integer, nullable=False)
     race_server = Column(String(16), nullable=True)
     slot = Column(Integer, nullable=True)

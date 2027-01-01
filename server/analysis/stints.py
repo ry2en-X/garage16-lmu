@@ -160,6 +160,9 @@ def lap_row(lap: dict) -> dict:
     sectors = lap.get("sector_times")
     return {
         "id": lap["id"],
+        # V1.2.1.1: whose lap, and from which recording (server/analysis/team_races.py); one session has one of both
+        "driver_id": lap.get("driver_id"),
+        "part": lap.get("part"),
         "lap_number": lap.get("lap_number"),
         "lap_time": _num(lap.get("lap_time")),
         "is_valid": bool(lap.get("is_valid")),
@@ -236,7 +239,7 @@ def _flags(rows: List[dict], session_type: Optional[int]) -> None:
         before = ((previous or {}).get("damage") or {}).get("dent_max")
         if dent is not None and before is not None and dent > before:
             flags.append("damage")
-        if previous is not None and isinstance(row["lap_number"], int) and isinstance(previous["lap_number"], int) \
+        if previous is not None and row["part"] == previous["part"] and isinstance(row["lap_number"], int) and isinstance(previous["lap_number"], int) \
                 and row["lap_number"] - previous["lap_number"] > 1:
             flags.append("gap_before")
         row["flags"] = flags
@@ -287,7 +290,8 @@ def _changed_between(before: dict, after: dict) -> dict:
 
 
 def analyse_session(laps: Sequence[dict], session_type: Optional[int] = None) -> dict:
-    """laps: one session of one driver, in the order driven (see lap_row for the keys).
+    """laps: one session of one driver, in the order driven (see lap_row for the keys). V1.2.1.1: or a race of several
+    recordings, told apart by `part` and `driver_id`; each of them begins a stint (reason "driver" or "joined").
     Returns {"laps", "stints", "pit_stops", "tyre_sets", "reference_lap_time", "summary"}."""
     rows = [lap_row(lap) for lap in laps]
     if not rows:
@@ -298,6 +302,9 @@ def analyse_session(laps: Sequence[dict], session_type: Optional[int] = None) ->
 
     # --- pit stops (from pit lane data) -----------------------------------------------------
     starts = {0: ["session_start"]}
+    for i in range(1, len(rows)):       # V1.2.1.1: another driver, or the same one in a recording of its own
+        if rows[i]["part"] != rows[i - 1]["part"]:
+            starts[i] = ["driver" if rows[i]["driver_id"] != rows[i - 1]["driver_id"] else "joined"]
     pit_stops = []
     for visit in _pit_visits(rows):
         first, last = visit[0], visit[-1]

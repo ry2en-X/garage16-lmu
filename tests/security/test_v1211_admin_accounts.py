@@ -84,12 +84,13 @@ def test_never_about_his_own_laps_and_reports(client, admin):
     theirs = upload_df(client, other, clean_lap())["lap_id"]
     client.post(f"/telemetry/laps/{own}/report", json={"reason": "odd lap"}, headers=headers(other))
     client.post(f"/telemetry/laps/{theirs}/report", json={"reason": "odd lap"}, headers=headers(account))
-    answers = [browser.patch(f"/api/v1/admin/laps/{own}/invalidate", json={"reason": "x"}, headers=OPEN),
+    answers = [browser.patch(f"/api/v1/admin/laps/{own}/invalidate", json={"reason": "not fair"}, headers=OPEN),
                browser.post(f"/api/v1/admin/laps/{own}/review", json={"decision": "clear"}, headers=OPEN),
                browser.post("/api/v1/admin/review/batch", json={"lap_ids": [theirs, own], "decision": "clear"}, headers=OPEN)]
     answers += [browser.post(f"/api/v1/admin/reports/{r['id']}/resolve", params={"resolution": "dismissed"}, headers=OPEN)
                 for r in browser.get("/api/v1/admin/reports", headers=OPEN).json()]
-    assert len(answers) == 5 and {(a.status_code, a.json()["detail"]["code"]) for a in answers} == {(403, "own_lap")}
+    assert [a.status_code for a in answers] == [403] * 5, [a.text for a in answers]
+    assert {(a.status_code, a.json()["detail"]["code"]) for a in answers} == {(403, "own_lap")}
 
 
 def _admin_routes():

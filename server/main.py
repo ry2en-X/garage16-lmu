@@ -46,6 +46,7 @@ from server.api.v1 import (
     page_content,
     stints,
     dashboard,
+    team_races,
     teams,
     telemetry,
     web_sessions,
@@ -337,7 +338,7 @@ for _router in (
     telemetry.router, analysis.router, circuits.router, stints.router, leaderboard.router, accounts.router,
     web_sessions.router, account_data.router, teams.router, team_invitations_router, invitations_router, admin.router, admin_accounts.router, drivers.router,
     legal.router, pages.router, page_content.router, llm.router, dashboard.router, notes_goals.router,
-    references.router, my_laps.router, my_storage.router, auth_providers.router, overlays.router,
+    references.router, team_races.router, my_laps.router, my_storage.router, auth_providers.router, overlays.router,
 ):
     app.include_router(_router, prefix=API_V1)
 

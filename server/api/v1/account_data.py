@@ -13,6 +13,7 @@ from fastapi import (
     HTTPException,
     status,
 )
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -51,6 +52,8 @@ from server.core.models import (
     RecordEvent,
     Team,
     TeamMembership,
+    TeamRace,
+    TeamRacePart,
     UploadEvent,
 )
 from server.core.models import Session as SessionModel
@@ -201,6 +204,10 @@ def export_my_data(
         api_keys=[{"name": k.name, "prefix": k.prefix, "created_at": _iso(k.created_at),
                    "last_used_at": _iso(k.last_used_at), "revoked_at": _iso(k.revoked_at)}
                   for k in db.query(ApiKey).filter(ApiKey.driver_id == driver.id).order_by(ApiKey.id)],
+        team_races=[{"name": r.name, "track": r.track_name, "car_model": r.car_model, "started": int(r.zero_at), "made_by_you": r.owner_id == driver.id,
+                     "created_at": _iso(r.created_at)}
+                    for r in db.query(TeamRace).filter((TeamRace.owner_id == driver.id) | TeamRace.id.in_(
+                        select(TeamRacePart.race_id).where(TeamRacePart.driver_id == driver.id))).order_by(TeamRace.id)],
         # V1.0.5 WP-G: set-up diary and goals
         session_notes=[{"track": n.track_name, "car_model": n.car_model, "session_type": n.session_type,
                         "session_start": n.session_start, "setup_name": n.setup_name, "text": n.text,

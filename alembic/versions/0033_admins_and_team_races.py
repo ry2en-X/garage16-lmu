@@ -33,6 +33,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(80), nullable=False),
         sa.Column("track_name", sa.String(), nullable=False),
         sa.Column("car_model", sa.String(), nullable=False),
+        sa.Column("car_name", sa.String(), nullable=False),
         sa.Column("session_type", sa.Integer(), nullable=False),
         sa.Column("race_server", sa.String(16), nullable=True),
         sa.Column("slot", sa.Integer(), nullable=True),
